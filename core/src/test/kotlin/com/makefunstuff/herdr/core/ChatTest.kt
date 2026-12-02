@@ -239,6 +239,17 @@ class BlockedPromptTest {
         assertEquals(false, a.same(null))
     }
 
+    @Test
+    fun aCountdownIsStillTheSameQuestion() {
+        // Auto mode, on a request its check couldn't read: Claude Code warns that it will block it itself, counting down.
+        fun warning(left: String) = DEMO.replace("Apply the new migration", "⚠ Claude Code will automatically block this request in $left, to avoid holding up an unattended session")
+        val a = assertNotNull(BlockedPrompt.parse(warning("1:39")))
+        assertTrue(a.details.any { "automatically block this request in 1:39" in it }, a.details.toString())
+        // A second later: the same question, so the press goes through; about another command: not it.
+        assertTrue(a.same(BlockedPrompt.parse(warning("1:38"))))
+        assertEquals(false, a.same(BlockedPrompt.parse(warning("1:38").replace("npm run db:migrate", "rm -rf build"))))
+    }
+
     private companion object {
         val DEMO = """
             ────────────────────────────────────────────────────────
