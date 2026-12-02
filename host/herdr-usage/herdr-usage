@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version: 2
+# version: 3
 """herdr-usage: what the AI providers a machine uses have left, read on that machine.
 
 Herdr for Android copies it to a machine over SSH and runs it there, so the phone sees each
@@ -9,6 +9,9 @@ provider's limits without any key leaving the machine. It reads:
     Claude Code's own login (~/.claude/.credentials.json, or the macOS keychain).
   - Codex (subscription): its 5-hour and weekly limits, from ChatGPT's usage API with Codex's own
     login (~/.codex/auth.json); else the newest limits Codex wrote in its sessions.
+  - Z.ai (GLM Coding Plan): its 5-hour, weekly and monthly-tool limits, from Z.ai's usage API with
+    a key already on the machine ($ZAI_API_KEY / $GLM_API_KEY / $Z_AI_API_KEY, pi's or opencode's
+    zai auth).
   - API accounts whose keys are already on the machine (the environment, pi's and opencode's auth
     files): DeepSeek's balance, OpenRouter's spend and limit, Anthropic's costs (with an admin key),
     OpenCode Go's key and its limits estimated from what this machine's agents spent.
@@ -39,7 +42,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = "2"
+VERSION = "3"
 
 HOME = os.path.expanduser("~")
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "herdr-usage")
@@ -709,6 +712,26 @@ def read_codex(session_limits):
     return p
 
 
+def read_zai(key):
+    """Z.ai's GLM Coding Plan: its 5-hour, weekly and monthly-tool limits, from Z.ai's usage API."""
+    o = get("https://api.z.ai/api/monitor/usage/quota/limit", {"Authorization": "Bearer " + key})
+    data = o.get("data") or {}
+    windows = {3: ("session", "5-hour quota", 18000), 6: ("weekly", "Weekly quota", 604800), 5: ("monthly", "Monthly tool calls", None)}
+    limits = []
+    for l in data.get("limits") or []:
+        if not isinstance(l, dict) or l.get("unit") not in windows:
+            continue
+        lid, name, window = windows[l["unit"]]
+        resets = num(l.get("nextResetTime"))
+        limits.append(limit(lid, name, num(l.get("percentage")) or 0, resets / 1000 if resets else None, window))
+    if not limits:
+        raise ValueError("Z.ai's usage API said nothing about its limits")
+    p = {"limits": limits, "source": "Z.ai's usage API, with a key already on the machine"}
+    if data.get("level"):
+        p["plan"] = str(data["level"]).title() + " plan"
+    return p
+
+
 def read_deepseek(key):
     o = get("https://api.deepseek.com/user/balance", {"Authorization": "Bearer " + key})
     infos = [i for i in (o.get("balance_infos") or []) if isinstance(i, dict)]
@@ -826,7 +849,7 @@ def probe_local(url):
     return {"running": True}
 
 
-NAMES = {"claude": "Claude Code", "codex": "Codex", "anthropic": "Anthropic API", "deepseek": "DeepSeek", "openrouter": "OpenRouter", "opencode-go": "OpenCode Go",
+NAMES = {"claude": "Claude Code", "codex": "Codex", "zai": "Z.ai", "anthropic": "Anthropic API", "deepseek": "DeepSeek", "openrouter": "OpenRouter", "opencode-go": "OpenCode Go",
          "opencode": "OpenCode Zen", "openai": "OpenAI API", "google": "Google AI", "xai": "xAI", "mistral": "Mistral",
          "groq": "Groq", "zai": "Z.ai", "moonshot": "Moonshot"}
 
@@ -891,6 +914,9 @@ def live(fresh):
     k, src = key_for(["opencode-go", "opencode-go-claude"], ["OPENCODE_GO_API_KEY"], auth, oc)
     if k:
         out.append(dict(cached("opencode-go", lambda: read_opencode_go(k)), id="opencode-go", name="OpenCode Go", kind="api", key=src))
+    k, src = key_for(["zai", "glm"], ["ZAI_API_KEY", "GLM_API_KEY", "Z_AI_API_KEY"], auth, oc)
+    if k:
+        out.append(dict(cached("zai", lambda: read_zai(k)), id="zai", name="Z.ai", kind="subscription", key=src))
     k, src = key_for(["opencode"], ["OPENCODE_API_KEY"], auth, oc)
     if k:
         out.append({"id": "opencode", "name": "OpenCode Zen", "kind": "api", "key": src,

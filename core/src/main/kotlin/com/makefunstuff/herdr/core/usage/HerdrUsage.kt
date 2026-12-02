@@ -15,7 +15,7 @@ import java.io.IOException
  */
 object HerdrUsage {
     /** The script's `# version:` line; the app copies its own over an older one, never a newer one ([HostScript]). */
-    const val VERSION = "2"
+    const val VERSION = "3"
 
     const val DIR = "\$HOME/.local/share/herdr-usage"
     const val FILE = "$DIR/herdr-usage"

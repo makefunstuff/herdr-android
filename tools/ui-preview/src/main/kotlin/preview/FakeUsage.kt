@@ -1,5 +1,5 @@
 // A machine's AI providers as herdr-usage reads them there (host/herdr-usage), from fixed demo data:
-// Claude Code near its 5-hour limit, Codex, two API accounts, OpenCode Go's estimate and a local model.
+// Claude Code near its 5-hour limit, Codex, Z.ai, two API accounts, OpenCode Go's estimate and a local model.
 package preview
 
 import com.makefunstuff.herdr.core.ssh.CommandResult
@@ -65,6 +65,12 @@ class FakeUsage(
                 {"id": "herdr-android/9", "title": "Show when each machine last answered", "tokens": 640_000, "cost": 0}],
               "agents": [{"name": "codex · gpt-6.1-sol", "tokens": 3_580_000, "cost": 0}],
               "match": ["codex", "pi/openai-codex"]}""",
+            "zai" to """{"id": "zai", "name": "Z.ai", "kind": "subscription", "plan": "Pro", "key": "opencode", "readAt": ${now - 120},
+              "source": "Z.ai's usage API, with a key already on the machine",
+              "limits": [
+                {"id": "session", "name": "5-hour quota", "percent": 32.0, "resets": ${at(12, 20)}, "window": 18000},
+                {"id": "monthly", "name": "Monthly tool calls", "percent": 14.0, "resets": ${at(0, days = 12)}}],
+              "days": [], "tasks": [], "agents": []}""",
             "deepseek" to """{"id": "deepseek", "name": "DeepSeek", "kind": "api", "key": "pi", "readAt": ${now - 120},
               "source": "DeepSeek's balance API",
               "spend": {"currency": "USD", "balance": $deepseekBalance, "today": 0.31, "month": 4.12, "estimated": true},
