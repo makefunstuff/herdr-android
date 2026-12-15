@@ -124,7 +124,10 @@ private val NO_STATUS: StateFlow<TerminalStream.Status> = MutableStateFlow(Termi
 
 /** The URL under a viewport cell, read from the phone's own copy of the screen. */
 private fun urlAt(emu: TerminalEmulator?, cell: CellPoint): String? {
-    val line = emu?.lineText(cell.row) ?: return null
+    val e = emu ?: return null
+    // Opening the keyboard can resize the screen between the tap and this read; a stale cell reads nothing.
+    if (cell.row !in 0 until e.rows || cell.col !in 0 until e.cols) return null
+    val line = e.lineText(cell.row)
     return urlAt(line, cell.col)
 }
 
