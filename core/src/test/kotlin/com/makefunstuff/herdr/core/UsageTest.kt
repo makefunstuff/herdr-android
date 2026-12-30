@@ -271,6 +271,13 @@ class UsageTest {
                "secondary_window":{"used_percent":61,"limit_window_seconds":604800,"reset_at":${t + 86400}}}}""",
         )
         answer("/api.deepseek.com/user/balance", """{"is_available":true,"balance_infos":[{"currency":"USD","total_balance":"7.63"}]}""")
+        answer(
+            "/api.z.ai/api/monitor/usage/quota/limit",
+            """{"code":200,"msg":"Operation successful","success":true,"data":{"level":"PRO","limits":[""" +
+                """{"unit":3,"type":"TOKENS_LIMIT","percentage":47,"nextResetTime":${(t + 7980) * 1000}},""" +
+                """{"unit":6,"type":"TOKENS_LIMIT","percentage":23,"nextResetTime":${(t + 4 * 86400) * 1000}},""" +
+                """{"unit":5,"type":"TIME_LIMIT","percentage":38,"currentValue":38,"usage":100,"remaining":62,"nextResetTime":${(t + 16 * 86400) * 1000}}]}}""",
+        )
         server.start()
         try {
             val stamp = Instant.ofEpochSecond(t).toString()
@@ -292,7 +299,7 @@ class UsageTest {
                     """{"timestamp":"$stamp","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1700,"cached_input_tokens":400,"output_tokens":200}}}}""",
                 ).joinToString("\n", postfix = "\n"),
             )
-            write(".pi/agent/auth.json", """{"deepseek":{"type":"api_key","key":"!echo sk-deep"},"llama.cpp":{"type":"api_key","key":"none"}}""")
+            write(".pi/agent/auth.json", """{"deepseek":{"type":"api_key","key":"!echo sk-deep"},"zai":{"type":"api_key","key":"sk-zai"},"llama.cpp":{"type":"api_key","key":"none"}}""")
             write(".pi/agent/models.json", """{"providers":{"llama.cpp":{"baseUrl":"http://127.0.0.1:9","api":"openai-completions"}}}""")
             write(
                 ".pi/agent/sessions/--x--/s.jsonl",
@@ -310,7 +317,7 @@ class UsageTest {
             fun sh(command: String, input: String = "", extra: Map<String, String> = emptyMap()): CommandResult {
                 val pb = ProcessBuilder("sh", "-c", command).directory(dir)
                 pb.environment().putAll(env + extra)
-                listOf("ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+                listOf("ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "ZAI_API_KEY", "GLM_API_KEY", "Z_AI_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
                     "PI_CODING_AGENT_DIR", "HERDR_PROJECTS_DATA", "OPENCODE_GO_API_KEY").forEach {
                     pb.environment().remove(it)
                 }
@@ -338,6 +345,15 @@ class UsageTest {
             assertEquals(7, claude.days.size)
             assertEquals(listOf("herdr-android/7" to "Fix it"), claude.tasks.map { it.id to it.title })
             assertEquals("claude · claude-opus-5-5", claude.agents.single().name)
+
+            val zai = assertNotNull(by["zai"])
+            assertEquals(ProviderKind.Subscription, zai.kind)
+            assertEquals("Pro", zai.plan)
+            assertEquals(listOf("session" to 47.0, "weekly" to 23.0, "monthly" to 38.0), zai.limits.map { it.id to it.percent })
+            assertEquals(listOf(18000L, 604800L, null), zai.limits.map { it.window })
+            assertEquals(t + 7980, zai.limits[0].resets)
+            assertEquals("Bearer sk-zai", asked["/api.z.ai/api/monitor/usage/quota/limit"])
+            assertEquals("pi", zai.key)
 
             val codex = assertNotNull(by["codex"])
             assertEquals("Plus", codex.plan)
@@ -415,7 +431,7 @@ class UsageTest {
                         "HERDR_USAGE_API" to "http://127.0.0.1:${server.address.port}",
                     ),
                 )
-                listOf("ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+                listOf("ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY", "ZAI_API_KEY", "GLM_API_KEY", "Z_AI_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
                     "PI_CODING_AGENT_DIR", "HERDR_PROJECTS_DATA", "OPENCODE_GO_API_KEY", "HERDR_USAGE_TTL").forEach {
                     pb.environment().remove(it)
                 }
@@ -506,6 +522,73 @@ class UsageTest {
             write("cache/herdr-usage/codex-limits.json", """[${t + 6500},{"primary":{"used_percent":90.0,"window_minutes":300}}]""")
             assertTrue(usage("read").providers.single { it.id == "codex" }.limits.isEmpty())
             assertFalse(File(dir, "cache/herdr-usage/codex-limits.json").exists())
+        } finally {
+            server.stop(0)
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun zaiHandlesEdgeCasePayloads() {
+        assumeTrue(python(), "python3 isn't installed")
+        val dir = Files.createTempDirectory("herdr-usage-zai").toFile()
+        var body = ""
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api.z.ai/api/monitor/usage/quota/limit") { ex ->
+            val bytes = body.toByteArray()
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            fun read(payload: String): UsageReport {
+                body = payload
+                File(dir, "cache/herdr-usage/live.json").delete()
+                val pb = ProcessBuilder(listOf("python3", usageScript.path, "read")).directory(dir)
+                pb.environment().putAll(
+                    mapOf(
+                        "HOME" to dir.path, "XDG_CACHE_HOME" to File(dir, "cache").path, "XDG_DATA_HOME" to File(dir, "data").path,
+                        "HERDR_USAGE_API" to "http://127.0.0.1:${server.address.port}",
+                        "ZAI_API_KEY" to "sk-zai-env",
+                    ),
+                )
+                listOf("ANTHROPIC_API_KEY", "ANTHROPIC_ADMIN_KEY", "DEEPSEEK_API_KEY", "OPENROUTER_API_KEY", "OPENCODE_API_KEY",
+                    "GLM_API_KEY", "Z_AI_API_KEY", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "HERDR_PROJECTS_DATA",
+                    "OPENCODE_GO_API_KEY", "HERDR_USAGE_TTL").forEach { pb.environment().remove(it) }
+                val p = pb.redirectErrorStream(true).start()
+                val out = p.inputStream.readBytes().toString(Charsets.UTF_8)
+                assertTrue(p.waitFor(90, TimeUnit.SECONDS))
+                return UsageReader.parse(out)
+            }
+
+            // Null limits: clean provider error, no crash.
+            val nullLimits = read("""{"code":200,"success":true,"data":{"level":"PRO","limits":null}}""").providers.single { it.id == "zai" }
+            assertEquals(ProviderKind.Subscription, nullLimits.kind)
+            assertEquals("\$ZAI_API_KEY", nullLimits.key)
+            assertTrue(nullLimits.error.contains("limits"), nullLimits.error)
+            assertTrue(nullLimits.limits.isEmpty())
+
+            // API-level refusal with HTTP 200: surfaces the API's message.
+            val refused = read("""{"code":401,"success":false,"msg":"Invalid API key","data":null}""").providers.single { it.id == "zai" }
+            assertEquals("Invalid API key", refused.error)
+
+            // Malformed entries skipped; 0% preserved; non-numeric/negative reset times ignored; underscore plan formatted.
+            val mixed = read(
+                """{"code":200,"success":true,"data":{"level":"  coding_pro  ","limits":[""" +
+                    """null,"bad",{"unit":[3],"percentage":10},{"unit":true,"percentage":10},{"unit":99,"percentage":10},""" +
+                    """{"unit":3,"percentage":null},{"unit":3,"percentage":"bad"},{"unit":3,"percentage":true},""" +
+                    """{"unit":3,"percentage":0,"nextResetTime":"soon"},""" +
+                    """{"unit":6,"percentage":12.5,"nextResetTime":-1000}]}}""",
+            ).providers.single { it.id == "zai" }
+            assertEquals("", mixed.error)
+            assertEquals("Coding Pro", mixed.plan)
+            assertEquals(listOf("session" to 0.0, "weekly" to 12.5), mixed.limits.map { it.id to it.percent })
+            assertEquals(listOf<Long?>(null, null), mixed.limits.map { it.resets })
+
+            // Blank or non-string level leaves plan empty.
+            val noPlan = read("""{"code":200,"success":true,"data":{"level":"   ","limits":[{"unit":5,"percentage":9}]}}""").providers.single { it.id == "zai" }
+            assertEquals("", noPlan.plan)
+            assertEquals(listOf("monthly" to 9.0), noPlan.limits.map { it.id to it.percent })
         } finally {
             server.stop(0)
             dir.deleteRecursively()
