@@ -184,7 +184,7 @@ internal class LineSplitter {
         for (i in bytes.indices) {
             if (bytes[i] == '\n'.code.toByte()) {
                 partial.write(bytes, start, i - start)
-                lines += partial.toString(Charsets.UTF_8)
+                lines += partial.toString(Charsets.UTF_8.name())
                 partial.reset()
                 start = i + 1
             }

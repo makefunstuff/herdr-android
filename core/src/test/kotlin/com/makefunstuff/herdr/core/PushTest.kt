@@ -44,6 +44,8 @@ class PushSealTest {
         val sealed = PushSeal.sealText(key, "{\"v\":1,\"events\":[]}")
         assertTrue(sealed.startsWith("hp1."))
         assertEquals("{\"v\":1,\"events\":[]}", PushSeal.openText(key, sealed))
+        val utf8 = "{\"v\":1,\"host\":\"café-主机 ✓\"}"
+        assertEquals(utf8, PushSeal.openText(key, PushSeal.sealText(key, utf8)))
     }
 
     @Test

@@ -15,6 +15,7 @@ import com.makefunstuff.herdr.core.hc.HcSubscribed
 import com.makefunstuff.herdr.core.hc.HcTerminal
 import com.makefunstuff.herdr.core.hc.HcTerminalStream
 import com.makefunstuff.herdr.core.hc.HcView
+import com.makefunstuff.herdr.core.hc.LineSplitter
 import com.makefunstuff.herdr.core.host.Notice
 import com.makefunstuff.herdr.core.host.Notices
 import com.makefunstuff.herdr.core.ssh.Duplex
@@ -436,6 +437,37 @@ class HerdrCoreTest {
         assertEquals(2, back.channel)
         assertEquals(HcFrames.RESIZE, back.kind)
         assertNull(HcFrames.read(ByteArray(0).inputStream()))
+    }
+
+    @Test
+    fun lineSplitterDecodesUtf8AcrossSplitChunks() {
+        val splitter = LineSplitter()
+        val payload = "café ✓\n\n   \n中文 🚀\npartial".toByteArray(Charsets.UTF_8)
+        // Feed 1 byte at a time so multi-byte UTF-8 sequences span multiple chunks.
+        val out = mutableListOf<String>()
+        for (b in payload) out += splitter.feed(byteArrayOf(b))
+        assertEquals(listOf("café ✓", "中文 🚀"), out)
+        assertEquals(listOf("partial done"), splitter.feed(" done\n".toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun helloDecodesUtf8OnNewlineAndEof() = runBlocking {
+        val helloJson = """{"jsonrpc":"2.0","id":0,"result":{"version":"0.1.14","generation":1,"framed":true,"core":{"name":"café-主机"}}}"""
+        for (reply in listOf("$helloJson\n", helloJson)) {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val duplex = object : Duplex {
+                override val input: InputStream = reply.toByteArray(Charsets.UTF_8).inputStream()
+                override val output: OutputStream = ByteArrayOutputStream()
+                override fun close() {}
+            }
+            try {
+                val conn = HcConnection.open(duplex, scope)
+                assertEquals("café-主机", conn.hello.core.name)
+                conn.close()
+            } finally {
+                scope.cancel()
+            }
+        }
     }
 
     // --- detection ---

@@ -274,6 +274,6 @@ object CodeReader {
                 }
             }
         }
-        return bytes.toString(Charsets.UTF_8)
+        return bytes.toString(Charsets.UTF_8.name())
     }
 }
