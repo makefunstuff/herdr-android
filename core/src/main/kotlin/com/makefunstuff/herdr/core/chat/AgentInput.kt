@@ -82,8 +82,12 @@ object AgentInput {
     suspend fun choose(api: AgentPort, paneId: String, question: String, index: Int, label: String, details: List<String>) {
         if (api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
         val prompt = promptNow(api, paneId)
-        // The same question can ask about another command: what it shows of it ([details]) must match too.
-        if (prompt == null || prompt.question != question || prompt.details != details || prompt.options.getOrNull(index)?.label != label) {
+        // The same question can ask about another command: what it shows of it ([details]) must match too
+        // (a countdown in it, as Claude Code's auto mode writes, is left out of that).
+        if (prompt == null || prompt.question != question ||
+            prompt.details.map(BlockedPrompt::withoutCountdown) != details.map(BlockedPrompt::withoutCountdown) ||
+            prompt.options.getOrNull(index)?.label != label
+        ) {
             throw IOException("The question changed. Open the chat to answer it.")
         }
         keys(api, paneId, prompt.keysFor(index), named = true)

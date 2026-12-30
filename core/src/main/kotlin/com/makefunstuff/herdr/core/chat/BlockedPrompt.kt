@@ -111,11 +111,15 @@ data class BlockedPrompt(
     /**
      * Whether this is the same question about the same thing, with the same choices: what a press checks
      * before it presses. Claude asks "Do you want to proceed?" with the same options for every command, so
-     * the lines that say what it would do ([details]: the command, the file) count too.
+     * the lines that say what it would do ([details]: the command, the file) count too. Its auto mode's
+     * warning under a request it couldn't check counts down ("will automatically block this request in
+     * 1:39"): a second later it is still that question, so the time is left out.
      */
     fun same(other: BlockedPrompt?): Boolean =
-        other != null && other.question == question && other.details == details &&
+        other != null && other.question == question && other.details.map(::steady) == details.map(::steady) &&
             other.options.map { it.label } == options.map { it.label } && other.multiSelect == multiSelect
+
+    private fun steady(line: String): String = withoutCountdown(line)
 
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
@@ -129,6 +133,11 @@ data class BlockedPrompt(
         private val ALWAYS_ALLOW = Regex("always allow (.+)$", RegexOption.IGNORE_CASE)
         private val SESSION = Regex("(for|during) (this|the) session", RegexOption.IGNORE_CASE)
         private val SPACE_TOGGLES = Regex("\\b(space|␣)\\b[^·]*toggle", RegexOption.IGNORE_CASE)
+        /** [line] with the minutes and seconds left in Claude Code's countdown left out, for comparing details. */
+        internal fun withoutCountdown(line: String): String = COUNTDOWN.replace(line, "in m:ss")
+
+        /** "in 1:39", "in 12:05": the minutes and seconds left in Claude Code's warning. */
+        private val COUNTDOWN = Regex("\\bin \\d+:\\d{2}\\b")
         private val TICK = Regex("^(?:\\[([ xX✓✔])\\]|([☐☑☒]))\\s*(.*)$")
         /** Claude Code's question form: its footer, its question tabs and a single question's chip. */
         private val CLAUDE_ASK_HINT = Regex("enter to select.*(↑/↓|tab/arrow keys) to navigate.*esc to cancel", RegexOption.IGNORE_CASE)
