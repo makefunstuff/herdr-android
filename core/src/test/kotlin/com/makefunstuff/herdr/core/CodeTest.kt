@@ -204,6 +204,7 @@ class CodeTest {
 
     @Test fun unquotesGitsPaths() {
         assertEquals("café \"x\".txt", CodeReader.unquote("\"caf\\303\\251 \\\"x\\\".txt\""))
+        assertEquals("中文/✓.kt", CodeReader.unquote("\"\\344\\270\\255\\346\\226\\207/\\342\\234\\223.kt\""))
         assertEquals("plain.txt", CodeReader.unquote("plain.txt"))
     }
 
