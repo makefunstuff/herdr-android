@@ -123,8 +123,11 @@ private val NO_REVISION: StateFlow<Long> = MutableStateFlow(0L)
 private val NO_STATUS: StateFlow<TerminalStream.Status> = MutableStateFlow(TerminalStream.Status.Opening)
 
 /** The URL under a viewport cell, read from the phone's own copy of the screen. */
-private fun urlAt(emu: TerminalEmulator?, cell: CellPoint): String? {
-    val line = emu?.lineText(cell.row) ?: return null
+internal fun urlAt(emu: TerminalEmulator?, cell: CellPoint): String? {
+    val e = emu ?: return null
+    val line = synchronized(e.lock) {
+        if (cell.row !in 0 until e.rows || cell.col !in 0 until e.cols) null else e.lineText(cell.row)
+    } ?: return null
     return urlAt(line, cell.col)
 }
 
@@ -252,8 +255,10 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
     // it is answered or put away (then not again until the pane asks anew).
     val asks = remember(revision, stream) {
         stream?.emulator?.let { e ->
-            val line = e.cursorLineText()
-            if (line.drop(e.cursorX).isBlank()) PasswordPrompt.ask(line.take(e.cursorX)) else null
+            synchronized(e.lock) {
+                val line = e.cursorLineText()
+                if (line.drop(e.cursorX).isBlank()) PasswordPrompt.ask(line.take(e.cursorX)) else null
+            }
         }
     }
     var putAway by remember(paneId) { mutableStateOf<String?>(null) }
