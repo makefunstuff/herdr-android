@@ -386,6 +386,9 @@ fun scenes(): List<Scene> = listOf(
     // Every agent's chat keeps its whole composer (text, attach, mic, Send): a herdr-core agent at work, Shepherdr 3's
     // task worker and Assistant opened as agents, and the task's own chat.
     Scene("chat-core-working", route = Routes.agent(DEVBOX, DemoCore.CODEX), setup = { desktopApp() }),
+    // An fx agent in herdr-core: finished turns, live turn in progress, and subagent chips over the chat.
+    Scene("chat-fx", route = Routes.agent(DEVBOX, "hc:t6"), setup = { fxAgent() }),
+    Scene("chat-fx-sub", route = Routes.agent(DEVBOX, "hc:t6"), setup = { fxAgent() }, actions = { settle(); tapExact("claude") }),
     // A herdr-core agent whose transcript isn't found: its chat is its screen, with the question's card.
     Scene("chat-core-screen", route = Routes.agent(DEVBOX, DemoCore.CLAUDE), setup = { desktopApp() }),
     Scene("chat-shepherdr3-agent", route = Routes.agent(DEVBOX, "hc:t4"), setup = { shepherdr3() }),

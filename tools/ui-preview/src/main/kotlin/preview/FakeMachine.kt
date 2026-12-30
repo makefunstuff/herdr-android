@@ -91,6 +91,10 @@ class FakeMachine(
     var code: FakeCode? = null,
     /** Pictures on it by their path there (the files they are), for a chat that reads one back (`Images.fetchCommand`). */
     var pictures: Map<String, java.io.File> = emptyMap(),
+    /** fx's CLI answers (`fx sessions --live --json`, `fx session <id> --json`, and live log tail), when fx runs there. */
+    var fxLive: String? = null,
+    var fxDetails: Map<String, String> = emptyMap(),
+    var fxLogs: Map<String, String> = emptyMap(),
     /** What `herdr-agent-commands` prints there (AgentCommands.listCommand): the person's and the projects' own commands and skills. */
     var agentCommands: String = "",
     /** The agents whose programs are there, as `integration.list` reports them (Start work offers these). */
@@ -118,6 +122,15 @@ class FakeMachine(
         val inner = Shell.words(command).let { if (it.size == 5 && it[0] == "sh" && it[1] == "-c" && it[3] == "sh") it[4] else command }
         if (inner.contains("command -v shp")) return ok(if (shp != null) "/home/demo/.local/bin/shp\n" else "")
         if (inner.contains(" gh api ")) return github?.run(inner, stdin) ?: CommandResult(127, "", "sh: 1: gh: not found")
+        if (inner.contains("fx sessions --live --json")) return fxLive?.let(::ok) ?: CommandResult(127, "", "sh: 1: fx: not found")
+        if (inner.contains("fx session ")) {
+            val id = Regex("""fx session '([^']+)'""").find(inner)?.groupValues?.get(1)
+            return id?.let { fxDetails[it] }?.let(::ok) ?: CommandResult(1, "", "")
+        }
+        if (inner.contains("/.fx/sessions/v2/")) {
+            val id = Regex("""/\.fx/sessions/v2/([^/]+)/log\.jsonl""").find(inner)?.groupValues?.get(1)
+            return id?.let { fxLogs[it] }?.let(::ok) ?: CommandResult(1, "", "")
+        }
         shp?.run(inner, stdin)?.let { return it }
         shp?.hc(inner)?.let { return it }
         appBuild?.run(command)?.let { return it }
