@@ -194,3 +194,62 @@ fun SceneData.desktopApp() {
         core = DemoCore.mini()
     }
 }
+
+/** An fx agent running in devbox's herdr-core, with nested subagents and a turn in progress. */
+fun SceneData.fxAgent() {
+    desktopApp()
+    val core = host(Demo.DEVBOX).core!!
+    core.terminals = core.terminals + FakeCore.terminal(
+        "t6", listOf("fx"), "/home/demo/src/herdr-android", Demo.NOW - 12 * 60_000L,
+        space = "sp1" to "herdr-android", tab = "tb4" to "fx",
+        status = obj("state" to "working", "app" to "fx", "title" to "Fix retry loop"),
+        statusMs = Demo.NOW - 20_000L, turn = 2,
+    )
+    host(Demo.DEVBOX).apply {
+        fxLive = """
+            {"kind":"live_sessions","count":1,"sessions":[
+              {"id":"WW_3BCVrqX5w","title":"Fix retry loop","workspace_root":"/home/demo/src/herdr-android",
+               "saved_model":"deepseek-flash","state":"working","pid":4306,
+               "created_at_ms":1797042999184,"updated_at_ms":1797058568869,
+               "agents":[
+                 {"name":"claude","address":"WW_3BCVrqX5w/claude","id":"tuMNF1wWkMjn","state":"idle",
+                  "agents":[{"name":"reviewer","address":"WW_3BCVrqX5w/claude/reviewer","id":"zyFRTBGI75nF","state":"working","agents":[]}]},
+                 {"name":"codex","address":"WW_3BCVrqX5w/codex","id":"aaBBccDD1122","state":"idle","agents":[]}
+               ]}]}
+        """.trimIndent()
+        fxDetails = mapOf(
+            "WW_3BCVrqX5w" to """
+                {"kind":"session_detail","id":"WW_3BCVrqX5w","created_at_ms":1,"updated_at_ms":2,
+                 "history_len":1,"first_turn":1,"history":[
+                  {"kind":"assistant","user":{"text":"Run the core tests and check the retry loop","images":[]},
+                   "assistant":"The core suite is green. Next I'll inspect the retry backoff.",
+                   "execution":{"schema_version":3,"tool_steps":[
+                     {"assistant":"Running the core module tests first.","tool_calls":[
+                       {"id":"call_1","name":"shell","arguments_json":"{\"command\":\"./gradlew -p core test\"}"}
+                     ]}
+                   ],"files":[{"path":"/home/demo/src/herdr-android/core/Retry.kt","action":"write"}]}}
+                ]}
+            """.trimIndent(),
+            "WW_3BCVrqX5w/claude" to """
+                {"kind":"session_detail","id":"WW_3BCVrqX5w/claude","created_at_ms":1,"updated_at_ms":2,
+                 "history_len":1,"first_turn":1,"history":[
+                  {"kind":"assistant","user":{"text":"Audit Retry.kt for cancellation leaks","images":[]},
+                   "assistant":"Checked Retry.kt — CancellationException is rethrown cleanly before backoff.",
+                   "execution":{"schema_version":3,"tool_steps":[
+                     {"assistant":"Reading Retry.kt.","tool_calls":[
+                       {"id":"call_2","name":"read","arguments_json":"{\"path\":\"core/Retry.kt\"}"}
+                     ]}
+                   ],"files":[]}}
+                ]}
+            """.trimIndent(),
+        )
+        fxLogs = mapOf(
+            "WW_3BCVrqX5w" to """
+                {"kind":"item","seq":1,"turn":2,"type":"user","data":{"text":"Cap the backoff at 30 seconds","images":[]}}
+                {"kind":"item","seq":2,"turn":2,"type":"tool_running","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"command\":\"git diff core/Retry.kt\"}"}}
+                {"kind":"item","seq":3,"turn":2,"type":"tool_result","data":{"call_id":"c1","status":"ok"}}
+                {"kind":"item","seq":4,"turn":2,"type":"assistant_running","data":{"text":"Capping the exponential backoff at 30s and updating the test."}}
+            """.trimIndent(),
+        )
+    }
+}

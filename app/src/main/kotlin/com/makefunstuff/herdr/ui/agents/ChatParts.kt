@@ -136,6 +136,7 @@ fun chatRows(
     opened: Map<String, Boolean>,
     now: Long,
     thinking: String? = null,
+    liveFx: List<ChatItem> = emptyList(),
     time: (Long) -> String?,
 ): List<ChatRow> {
     val rows = mutableListOf<ChatRow>()
@@ -176,6 +177,8 @@ fun chatRows(
                 rows += ChatRow.Thinking("thinking/${turn.key}")
         }
     }
+    // fx's turn in progress, which its own view doesn't hold until it ends: the words and calls so far.
+    if (liveFx.isNotEmpty()) rows += workRows(liveFx, steps, quiet = true, opened)
     return rows
 }
 

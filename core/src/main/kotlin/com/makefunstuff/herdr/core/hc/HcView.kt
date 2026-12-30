@@ -109,11 +109,11 @@ object HcMapping {
     private const val TASK_SPACE = "herdr.task.space"
 
     /** The agents whose transcript is found from their process (Shepherdr 3.1's chat finds Claude Code's and codex's). */
-    private val BY_PID = setOf("claude", "codex", "qwen")
+    private val BY_PID = setOf("claude", "codex", "qwen", "fx")
 
     /** Agents people start in a terminal, by program name: shown before they report a status. */
     private val KNOWN = setOf(
-        "claude", "codex", "pi", "omp", "opencode", "gemini", "amp", "droid", "copilot", "cursor-agent", "goose", "grok", "aider", "crush", "qwen",
+        "claude", "codex", "pi", "omp", "opencode", "gemini", "amp", "droid", "copilot", "cursor-agent", "goose", "grok", "aider", "crush", "qwen", "fx",
     )
 
     /**
