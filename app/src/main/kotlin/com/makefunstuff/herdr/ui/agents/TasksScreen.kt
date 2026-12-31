@@ -185,6 +185,19 @@ fun TasksScreen(
         is Waiting.Secret -> "secret"
     }
     val askedCache = remember { mutableStateMapOf<String, Asked>() }
+    /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
+    fun refreshPrompt(q: Waiting.Question) {
+        scope.launch {
+            val session = container.hosts.session(q.machineId) ?: return@launch
+            runCatching {
+                val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+                val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
+                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt)
+                else askedCache.remove(key)
+            }
+        }
+    }
     /** The signature of a card as it stands now: a follow-up with a new prompt is never suppressed. */
     fun currentSig(w: Waiting): String = when (w) {
         is Waiting.Question -> sig(w) + "|" + askedCache["${w.agent.key}/${w.agent.agent.stateChangeSeq}"]?.prompt?.identity().orEmpty()
@@ -233,6 +246,7 @@ fun TasksScreen(
             }
                 .onSuccess {
                     handled[q.key] = currentSig(q)
+                    refreshPrompt(q)
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
@@ -288,7 +302,7 @@ fun TasksScreen(
                 session.refresh()
                 "Sent: $text"
             }
-                .onSuccess { handled[q.key] = currentSig(q); if (reply == r) reply = null; context.toast(it) }
+                .onSuccess { handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
@@ -591,7 +605,7 @@ fun TasksScreen(
                                 }
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                ((listState.layoutInfo.viewportSize.height - 260.dp.toPx()).coerceAtLeast(120.dp.toPx())).toFloat() / density
+                                ((listState.layoutInfo.viewportSize.height - (if (stackMode) 200.dp else 340.dp).toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
@@ -631,14 +645,14 @@ fun TasksScreen(
                         }
                     }
                 }
-                item(key = "task-filter") {
+                if (!stackMode) item(key = "task-filter") {
                     HerdrField(
                         query, { query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s, bottom = Space.xs),
                         placeholder = { Text("Filter tasks") }, leadingIcon = { Icon(HerdrIcons.Search, null, Modifier.size(18.dp)) },
                         singleLine = true,
                     )
                 }
-                item(key = "filters") { FilterRow(shown, counts) { shown = it } }
+                if (!stackMode) item(key = "filters") { FilterRow(shown, counts) { shown = it } }
                 boardProblems.forEach { (label, p) ->
                     item(key = "problem/$label") {
                         ErrorMessage("$label's tasks: $p", Modifier.padding(horizontal = Space.screen, vertical = Space.xs), onRetry = { readNow.trySend(Unit) })
@@ -772,7 +786,13 @@ fun TasksScreen(
                 PanelCancel(dismiss)
                 if (deniedReplyKey == "${r.item.key}/${r.item.agent.agent.stateChangeSeq}/${r.prompt?.identity()}") {
                     // The denial went through; only the message needs recovery in the chat.
-                    PrimaryButton("Open chat", onClick = { reply = null; (r as? Reply.ToAgent)?.let { openDecision(it.item) } })
+                    PrimaryButton("Open chat", onClick = {
+                        val q = (r as? Reply.ToAgent) ?: return@PrimaryButton
+                        if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.item.machineId, q.item.agent.agent.paneId), text)
+                        draftBackup = null
+                        reply = null
+                        openDecision(q.item)
+                    })
                 } else {
                     PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy) { say(r, text.trim()) }
                 }

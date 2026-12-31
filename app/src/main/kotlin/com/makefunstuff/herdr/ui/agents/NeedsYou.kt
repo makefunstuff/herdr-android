@@ -591,12 +591,18 @@ fun WaitingRow(
                         AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose?.invoke(prompt, prompt.denyIndex!!) }
                     }
                     else -> prompt.options.forEachIndexed { i, _ ->
-                        // A permanent allow carries the fingerprint, as it asks for one first.
-                        val always = prompt.role(i) == OptionRole.Always
-                        AnswerButton(
-                            prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
-                            if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,
-                        ) { onChoose?.invoke(prompt, i) }
+                        when (prompt.role(i)) {
+                            OptionRole.TellInstead -> if (onReply != null) AnswerButton(prompt.shortLabel(i), HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(prompt, ReplyMode.Deny) })
+                            OptionRole.Custom -> if (onReply != null) AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(prompt, ReplyMode.Custom) })
+                            OptionRole.Chat -> AnswerButton("Open", null, primary = false, enabled = true, onClick = onOpen)
+                            else -> {
+                                val always = prompt.role(i) == OptionRole.Always
+                                AnswerButton(
+                                    prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
+                                    if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,
+                                ) { onChoose?.invoke(prompt, i) }
+                            }
+                        }
                     }
                 }
             }
