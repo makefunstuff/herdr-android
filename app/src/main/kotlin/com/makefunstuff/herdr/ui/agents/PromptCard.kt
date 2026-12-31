@@ -184,7 +184,7 @@ fun PromptBar(question: String, telling: Boolean, onOpen: () -> Unit, onCancelTe
 
 /** A permission to give: few short choices with a yes among them, as buttons. Claude's own questions list their options. */
 private fun approval(p: BlockedPrompt): Boolean =
-    !p.multiSelect && p.steps.isEmpty() && p.customIndex == null && p.options.size <= 4 &&
+    !p.multiSelect && p.steps.isEmpty() && !p.fullRequest && p.customIndex == null && p.options.size <= 4 &&
         p.options.none { it.description != null } && p.approveIndex != null
 
 /** The command or the folder it asks about, in the one mono box; three lines until it is opened. */

@@ -309,7 +309,29 @@ PATCH
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
  Do you want to proceed?
  ❯ 1. Yes
-  2. No
+   2. No
+"""
+    }),
+    Scene("deck-patch-script", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration and push
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: a.sql
+@@
+-old
++new
+*** End Patch
+PATCH
+ git push
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
 """
     }),
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),

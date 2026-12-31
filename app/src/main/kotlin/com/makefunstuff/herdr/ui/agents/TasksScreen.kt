@@ -488,6 +488,10 @@ fun TasksScreen(
     val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = enabledHosts.filter { it.online }
+    val unverifiedHosts = enabledHosts.filter { !it.online || !it.agentsKnown || (it.hasBoard && !it.boardChecked) }
+    val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first }).distinct()
+    val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() &&
+        boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id })
     var fleetChooser by remember { mutableStateOf(false) }
     val openDrawer = LocalBarDrawer.current
     fun openFleet() { if (openDrawer != null) openDrawer() else fleetChooser = true }
@@ -630,11 +634,21 @@ fun TasksScreen(
                     LoadingState("Connecting to ${hosts.size} machine${if (hosts.size == 1) "" else "s"}")
                 }
 
-            agents.isEmpty() && boards.isEmpty() && !hosts.filter { it.machine.enabled }.all { it.online && it.agentsKnown } -> EmptyState(
-                if (hosts.any { it.online }) "Nothing to do" else "Couldn't connect",
-                if (hosts.any { it.online }) "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent."
-                else "None of your machines answered. Open the spaces list to see why.",
-                icon = if (hosts.any { it.online }) HerdrIcons.ClipboardList else HerdrIcons.Server,
+            agents.isEmpty() && boards.isEmpty() && !verificationComplete -> EmptyState(
+                "Tasks unavailable",
+                "Still checking ${verificationLabels.joinToString(", ").ifEmpty { "the selected task boards" }}. Fleet and retry are available.",
+                icon = HerdrIcons.Server,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    PrimaryButton("Retry") { readNow.trySend(Unit) }
+                    SecondaryButton("Fleet") { openFleet() }
+                }
+            }
+
+            agents.isEmpty() && boards.isEmpty() && verificationComplete -> EmptyState(
+                "Nothing to do",
+                "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent.",
+                icon = HerdrIcons.ClipboardList,
             )
 
             else -> Column(Modifier.padding(padding)) {
@@ -668,23 +682,28 @@ fun TasksScreen(
                                                 val session = container.hosts.session(w.machineId)
                                                 val board = session?.awaitWorkBoard()
                                                 val evidence = runCatching { board?.evidence(w.task) }.getOrNull()
-                                                readyEvidence = evidence
                                                 val body = evidence?.evidence
                                                 // A summary-only evidence answer does not suppress the
                                                 // optional diff/check lookup. Fetch whatever is missing.
                                                 val needsPr = body?.diff == null || body?.checks?.text.isNullOrBlank()
-                                                if (needsPr) {
+                                                val newPrAnswer = if (needsPr) {
                                                     val ref = PrRef.parse(w.task.pr)
                                                     val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
                                                     val boardPr = runCatching { board?.pullRequest(w.task) }.getOrNull()
-                                                    prAnswer = (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) } ?: boardPr
-                                                } else prAnswer = null
+                                                    (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) } ?: boardPr
+                                                } else null
+                                                // Publish one consistent snapshot; never pair new
+                                                // evidence with checks left over from an older response.
+                                                readyEvidence = evidence
+                                                prAnswer = newPrAnswer
                                             }
                                         } catch (c: kotlinx.coroutines.CancellationException) {
                                             throw c
                                         } catch (_: Exception) {
-                                            // A disconnected board or changed source must not crash
-                                            // the home screen; the next pass retries with no stats.
+                                            // Do not leave stale checks or line counts visible after
+                                            // a failed refresh; the next pass retries both together.
+                                            readyEvidence = null
+                                            prAnswer = null
                                         }
                                         delay(30_000)
                                     }
@@ -717,10 +736,7 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (home.needsYou.isEmpty() && hosts.any { it.machine.enabled } &&
-                        hosts.filter { it.machine.enabled }.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
-                        boardProblems.isEmpty() &&
-                        boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.machine.enabled && (it.onShepherdr || it.shpPresent == true) }.map { it.machine.id })) {
+                    } else if (home.needsYou.isEmpty() && verificationComplete) {
                         item(key = "deck-clear") {
                             val boardHost = boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }
                             QueueClearCard(
@@ -740,6 +756,13 @@ fun TasksScreen(
                     )
                 }
                 if (!stackMode) item(key = "filters") { FilterRow(shown, counts) { shown = it } }
+                if (!verificationComplete) item(key = "verification") {
+                    ErrorMessage(
+                        "Still checking ${verificationLabels.joinToString(", ").ifEmpty { "the selected task boards" }}",
+                        Modifier.padding(horizontal = Space.screen, vertical = Space.xs),
+                        onRetry = { readNow.trySend(Unit) },
+                    )
+                }
                 boardProblems.forEach { (label, p) ->
                     item(key = "problem/$label") {
                         ErrorMessage("$label's tasks: $p", Modifier.padding(horizontal = Space.screen, vertical = Space.xs), onRetry = { readNow.trySend(Unit) })

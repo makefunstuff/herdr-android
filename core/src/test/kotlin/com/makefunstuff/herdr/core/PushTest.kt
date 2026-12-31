@@ -146,6 +146,16 @@ class AlertsTest {
     }
 
     @Test
+    fun scopedAndUnknownChoicesUseExplicitReview() {
+        val scoped = " Allow for this project?\n\n→ Allow for this project\n  No\n"
+        val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
+        assertEquals("always", a.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val unknown = " Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
+        val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
+        assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
+    }
+
+    @Test
     fun aClaudeFormIsAnsweredInTheChat() {
         val screen = """
             ←  ☐ Route  ☐ Author  ✔ Submit  →

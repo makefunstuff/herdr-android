@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asSharedFlow
  */
 class DraftStore(context: Context) {
     private val prefs = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
+    private val liveAttempts = mutableSetOf<String>()
 
     fun get(key: String): String = prefs.getString(key, null).orEmpty()
 
@@ -46,6 +47,7 @@ class DraftStore(context: Context) {
             put(queueKey, (entries + "active:$attempt").joinToString("\n"))
         }
         put(pendingKey(chatKey, attempt), text)
+        liveAttempts += "$chatKey/$attempt"
     }
 
     /** Marks a send whose No may have gone through as safe to recover in chat. */
@@ -62,6 +64,7 @@ class DraftStore(context: Context) {
         }
         if (found) {
             put(queueKey, updated.joinToString("\n"))
+            liveAttempts -= "$chatKey/$attempt"
             _pendingAdded.tryEmit(chatKey)
         }
     }
@@ -74,26 +77,50 @@ class DraftStore(context: Context) {
             get(pendingKey(chatKey, attempt)).takeIf { it.isNotBlank() }?.let { attempt to it }
         }
 
+    /** Active sends left by a previous process. They are offered for manual review, not auto-sent. */
+    fun orphanedReplies(chatKey: String): List<Pair<String, String>> =
+        get(pendingQueueKey(chatKey)).lines().filter { it.isNotBlank() }.mapNotNull { entry ->
+            if (!entry.startsWith("active:")) return@mapNotNull null
+            val attempt = entry.removePrefix("active:")
+            if ("$chatKey/$attempt" in liveAttempts) return@mapNotNull null
+            get(pendingKey(chatKey, attempt)).takeIf { it.isNotBlank() }?.let { attempt to it }
+        }
+
     /** Clears only [attempt], leaving other failed messages queued. */
     @Synchronized
     fun clearPendingReply(chatKey: String, attempt: String) {
         put(pendingKey(chatKey, attempt), "")
+        liveAttempts -= "$chatKey/$attempt"
         val queueKey = pendingQueueKey(chatKey)
         val remaining = get(queueKey).lines().filter { it.isNotBlank() &&
             it != attempt && it != "active:$attempt" && it != "failed:$attempt" }
         put(queueKey, remaining.joinToString("\n"))
     }
 
-    /** Merges every failed reply once, in order, without replacing edits already in the draft. */
+    /** Merges failed replies into [current], preserving the live composer text. */
     @Synchronized
-    fun recoverPendingReplies(chatKey: String): String {
+    fun recoverPendingReplies(chatKey: String, current: String = get(chatKey)): String {
         val pending = recoverableReplies(chatKey)
+        var merged = current
         pending.forEach { (attempt, text) ->
-            put(chatKey, ShareText.intoDraft(get(chatKey), text))
+            merged = ShareText.intoDraft(merged, text)
+            put(chatKey, merged)
             clearPendingReply(chatKey, attempt)
         }
-        if (pending.isNotEmpty()) _added.tryEmit(chatKey)
-        return get(chatKey)
+        return merged
+    }
+
+    /** Recovers orphaned active sends into a draft for manual review after a process restart. */
+    @Synchronized
+    fun recoverOrphanedReplies(chatKey: String, current: String = get(chatKey)): String {
+        val pending = orphanedReplies(chatKey)
+        var merged = current
+        pending.forEach { (attempt, text) ->
+            merged = ShareText.intoDraft(merged, text)
+            put(chatKey, merged)
+            clearPendingReply(chatKey, attempt)
+        }
+        return merged
     }
 
     companion object {

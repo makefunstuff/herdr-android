@@ -34,6 +34,8 @@ data class BlockedPrompt(
     val command: String = "",
     /** The file or folder target to display separately from the command. */
     val target: String = "",
+    /** A script or multi-file patch that needs the full request rather than an inline approval. */
+    val fullRequest: Boolean = false,
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -85,7 +87,7 @@ data class BlockedPrompt(
     }
 
     private val grantScope = Regex(
-        """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""",
+        """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -126,15 +128,20 @@ data class BlockedPrompt(
     }
 
     /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
-    private fun ambiguousApproval(index: Int): Boolean {
+    fun isAmbiguousApproval(index: Int): Boolean {
         val label = options[index].label.trim()
         return role(index) == OptionRole.Yes && !isScopedOption(index) &&
-            label.matches(Regex("""(?i)(allow|approve)\b(?!\s+(once|proceed|this|for))\b.*"""))
+            label.matches(Regex("""(?i)(allow|approve)\b(?!\s+(once|proceed|this command|this time))\b.*"""))
+    }
+
+    /** The direct one-time approval, excluding scoped and unknown-scope choices. */
+    val directApproveIndex: Int? get() = options.indices.firstOrNull {
+        role(it) == OptionRole.Yes && !isScopedOption(it) && !isAmbiguousApproval(it)
     }
 
     /** The yes choice, when one exists; permanent grants are excluded, and bare Allow/Approve is ambiguous. */
     val approveIndex: Int? get() = options.indices.firstOrNull {
-        role(it) == OptionRole.Yes && !ambiguousApproval(it)
+        role(it) == OptionRole.Yes && !isAmbiguousApproval(it)
     }
 
     /** The option that says no ("No", "No, exit", "No, and tell Codex what to do differently"), when one does. */
@@ -297,12 +304,15 @@ data class BlockedPrompt(
                 val body = rest.takeWhile { !SOFT_RULE.matches(it.trim()) }
                 if (rest.size > body.size) body.filter { it.isNotBlank() } else emptyList()
             }
-            val commandEvidenceLines = above.filter { line ->
+            val structuredCommandRequest = above.any { it.contains("run the following command", ignoreCase = true) }
+            val commandEvidenceLines = if (commandBlockLines.isNotEmpty()) commandBlockLines else above.filter { line ->
                 val s = line.trim()
-                s.startsWith("$ ") || s.startsWith("/") || (!s.matches(toolHeader) && commandWord.containsMatchIn(s))
-            } + commandBlockLines
+                !s.startsWith("Reason:") && !s.endsWith("?") &&
+                    (s.startsWith("$ ") || s.startsWith("/") || (!s.matches(toolHeader) && commandWord.containsMatchIn(s)))
+            }
             val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
-            val questionCommandEvidence = if (permissionQuestion && commandMention.containsMatchIn(question)) question else null
+            val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
+                permissionQuestion && commandMention.containsMatchIn(question)) question else null
             val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
             val fileToolPrompt = above.any {
                 it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
@@ -323,14 +333,36 @@ data class BlockedPrompt(
                 permissionLike || generic -> commandLike || targetLike
                 else -> true
             }
-            val returnedDetails = (details + commandEvidenceLines + targetLines).distinctBy { it.trim() }
-            val evidence = (commandEvidenceLines + targetLines + listOfNotNull(questionCommandEvidence)).distinct().joinToString("\n")
+            // Keep the original ordered lines, including repeated commands and whitespace.
+            // The command block is extracted once; no distinctBy/distinct can erase a script change.
+            val returnedDetails = details
+            val patchText = requestLines.joinToString("\n")
+            val patchFiles = Regex("""\*\*\* (Add|Update|Delete) File:""").findAll(patchText).count()
+            val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
+            val patchBodyLines = patchBody.lines().map { it.trim() }.toSet()
+            val outsideCommand = Regex("""(?i)^(sudo\s+)?(git|npm|terraform|bash|sh|python3?|node|\./|\.\./|/)\b""")
+            val outsideCommands = requestLines.filter { line ->
+                val s = line.trim()
+                s.isNotBlank() && s !in patchBodyLines && !s.matches(toolHeader) && !s.endsWith("?") &&
+                    !s.startsWith("PATCH") && !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
+                    !s.contains("apply_patch") && outsideCommand.containsMatchIn(s)
+            }
+            val fullRequest = if (patchFiles > 0) patchFiles > 1 || outsideCommands.isNotEmpty()
+            else commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
+            val displayCommandLines = if (fullRequest && patchFiles > 0) {
+                val blockLines = commandBlockLines.map { it.trim() }.toSet()
+                requestLines.filter { line ->
+                    val s = line.trim()
+                    s in blockLines || s.contains("apply_patch") || (!toolHeader.matches(s) && outsideCommand.containsMatchIn(s))
+                }
+            } else commandEvidenceLines
+            val evidence = (displayCommandLines + targetLines + listOfNotNull(questionCommandEvidence)).joinToString("\n")
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(
                 question, returnedDetails, rows, selected, hint,
                 steps = tabsAbove(lines, start), multiSelect = multi, complete = complete,
                 hasCommand = commandLike, hasTarget = targetLike, evidence = evidence,
-                command = commandEvidenceLines.distinct().joinToString("\n"), target = targetLines.distinct().joinToString("\n"),
+                command = displayCommandLines.joinToString("\n"), target = targetLines.joinToString("\n"), fullRequest = fullRequest,
             )
         }
 

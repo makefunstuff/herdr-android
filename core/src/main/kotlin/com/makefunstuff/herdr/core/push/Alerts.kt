@@ -178,11 +178,12 @@ object Alerts {
         if (prompt == null) return emptyList()
         fun choose(i: Int, label: String) = AlertAction(
             AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
-            // A permanent "don't ask again" changes what the agent may do for good.
-            guard = if (prompt.role(i) == OptionRole.Always) Guarded.AlwaysAllow.key else "",
+            // Scoped, permanent, and unknown-scope choices all need explicit review.
+            guard = if (prompt.isScopedOption(i) || prompt.role(i) == OptionRole.Always || prompt.isAmbiguousApproval(i)) Guarded.AlwaysAllow.key else "",
         )
         // A multiple choice or a form of several questions is answered in the chat.
         if (prompt.multiSelect || prompt.steps.isNotEmpty()) return emptyList()
+        if (prompt.options.indices.any { prompt.isAmbiguousApproval(it) }) return emptyList()
         if (prompt.yesNo) return listOf(choose(prompt.approveIndex!!, "Approve"), choose(prompt.denyIndex!!, "Deny"))
         if (prompt.options.size <= 2) return prompt.options.indices.map { choose(it, short(prompt.shortLabel(it))) }
         return emptyList()

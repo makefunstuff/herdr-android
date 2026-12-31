@@ -315,9 +315,19 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             is PromptPress.Option -> {
                 if (asked == null) return
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
-                // Scoped and permanent grants use the same guard as the Decision Deck.
-                if (shouldGuardAlways(asked, p.index)) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
-                else if (!isAmbiguousApproval(asked, p.index)) choose()
+                when {
+                    asked.fullRequest -> {
+                        context.toast("Review the full request in the terminal menu before choosing")
+                        panes.open(nav, Routes.terminal(machineId, paneId))
+                    }
+                    // Scoped and permanent grants use the same guard as the Decision Deck.
+                    shouldGuardAlways(asked, p.index) -> guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
+                    isAmbiguousApproval(asked, p.index) -> {
+                        context.toast("Review the full request in the terminal menu before choosing")
+                        panes.open(nav, Routes.terminal(machineId, paneId))
+                    }
+                    else -> choose()
+                }
             }
             is PromptPress.Tell -> if (asked != null) { telling = Telling(asked, p.index); reply() }
             is PromptPress.Ticks -> if (asked != null) answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }

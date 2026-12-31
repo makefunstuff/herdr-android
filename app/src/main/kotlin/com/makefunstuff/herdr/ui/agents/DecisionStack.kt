@@ -320,7 +320,7 @@ fun shouldGuardAlways(prompt: BlockedPrompt, index: Int): Boolean =
 
 /** The only choice that may be submitted directly as an ordinary one-time approval. */
 fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
-    prompt.approveIndex == index && !prompt.isScopedOption(index)
+    prompt.directApproveIndex == index && !prompt.isScopedOption(index)
 
 /** A yes-looking row whose scope is not explicit enough for a direct press. */
 fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
@@ -383,7 +383,7 @@ fun DecisionCard(
                 }
             }
             val rawCommand = prompt?.command.orEmpty()
-            val commandText = if (patchDiff != null) {
+            val commandText = if (prompt?.fullRequest == true) rawCommand else if (patchDiff != null) {
                 rawCommand.lineSequence().takeWhile { !it.contains("*** Begin Patch") }
                     .filter { it.contains("apply_patch") || it.trim().startsWith("$ ") }.joinToString("\n")
                     .ifEmpty { rawCommand.lineSequence().firstOrNull().orEmpty() }
@@ -431,8 +431,11 @@ fun DecisionCard(
                     .flatMap { it.lines() }.filter { it.isNotBlank() }
                 if (commandLines.isNotEmpty()) CommandBlock(commandLines)
                 if (permission) {
-                    if (patchDiff != null) EditDiff(patchDiff, "decision-${w.key}")
-                    else Text("Diff preview unavailable", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    when {
+                        prompt?.fullRequest == true -> Text("Full request required in chat", style = MaterialTheme.typography.bodySmall, color = c.red)
+                        patchDiff != null -> EditDiff(patchDiff, "decision-${w.key}")
+                        else -> Text("Diff preview unavailable", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                    }
                 }
                 if (permission && alwaysIndex != null && prompt != null && isSimplePrompt(prompt)) {
                     // Staged only: the switch records the choice; the dock's primary button
@@ -579,7 +582,7 @@ private fun StatTile(value: String, label: String, color: Color, modifier: Modif
 /** One-tap answers are only safe for simple single-choice prompts: not multi-select forms,
  * multi-step questions, or forms with a "type something" row. Those stay in the chat. */
 fun isSimplePrompt(prompt: BlockedPrompt): Boolean =
-    prompt.complete && !prompt.multiSelect && prompt.steps.isEmpty()
+    prompt.complete && !prompt.multiSelect && prompt.steps.isEmpty() && !prompt.fullRequest
 
 /** Inline reply is only safe for simple prompts with a "tell it" or custom row; the rest go to chat. */
 fun replyEligible(prompt: BlockedPrompt?): Boolean =
@@ -609,7 +612,7 @@ fun DecisionDockFor(
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
             val actionable = if (simple) p?.approveIndex?.takeIf { isOneTimeApproval(p, it) } else null
-            val alwaysIndex = p?.grantIndex()
+            val alwaysIndex = if (simple) p?.grantIndex() else null
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",
                 // A "No, tell it..." choice collects words first; only a plain No submits at once.

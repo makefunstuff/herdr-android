@@ -57,6 +57,17 @@ class DecisionStackTest {
     }
 
     @Test
+    fun projectAndUnknownScopesAreNotDirectApprovals() {
+        val project = BlockedPrompt.parse(" Allow for this project?\n\n→ Allow for this project\n  No\n")!!
+        assertTrue(project.isScopedOption(0))
+        assertNull(project.directApproveIndex)
+        assertTrue(shouldGuardAlways(project, 0))
+        val unknown = BlockedPrompt.parse(" Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n")!!
+        assertTrue(unknown.isAmbiguousApproval(0))
+        assertNull(unknown.directApproveIndex)
+    }
+
+    @Test
     fun checksStatesAndPrFallbackAreDistinct() {
         val failed = V2Evidence(evidence = V2EvidenceBody(checks = V2Checks(state = "failed", text = "")))
         assertEquals("Failed", decisionChecksText(failed, null))

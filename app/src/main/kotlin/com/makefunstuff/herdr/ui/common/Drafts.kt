@@ -7,6 +7,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -18,14 +19,23 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable
 fun rememberDraft(key: String): MutableState<String> {
     val store = LocalContainer.current.drafts
+    val context = LocalContext.current
     val draft = remember(key) { mutableStateOf(store.get(key)) }
     /** What was last read from or written to the store: leaving the chat writes only what is newer. */
     val stored = remember(key) { arrayOf(draft.value) }
     // Recover only actual failed-send events, outside composition. An empty queue never
     // writes the persisted value back over text typed since the last debounce.
     LaunchedEffect(key) {
+        // Orphaned active sends belong to a previous process. Put them in the draft for
+        // manual review, with an explicit uncertain-delivery warning, never an auto-send.
+        if (store.orphanedReplies(key).isNotEmpty()) {
+            context.toast("Delivery uncertain — review the recovered reply before sending")
+            val recovered = store.recoverOrphanedReplies(key, draft.value)
+            stored[0] = recovered
+            draft.value = recovered
+        }
         if (store.recoverableReplies(key).isNotEmpty()) {
-            val recovered = store.recoverPendingReplies(key)
+            val recovered = store.recoverPendingReplies(key, draft.value)
             stored[0] = recovered
             draft.value = recovered
         }
@@ -33,7 +43,8 @@ fun rememberDraft(key: String): MutableState<String> {
     LaunchedEffect(key) {
         store.pendingAdded.collect { k ->
             if (k == key) {
-                val recovered = store.recoverPendingReplies(key)
+                // Merge into the composer's current value, not the older preferences value.
+                val recovered = store.recoverPendingReplies(key, draft.value)
                 stored[0] = recovered
                 draft.value = recovered
             }

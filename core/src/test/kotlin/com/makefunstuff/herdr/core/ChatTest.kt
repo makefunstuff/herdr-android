@@ -143,6 +143,22 @@ class BlockedPromptTest {
         assertTrue("apply_patch" in p.command, p.command)
         assertTrue("Apply the migration" !in p.command, p.command)
         assertEquals(1, com.makefunstuff.herdr.core.chat.EditCalls.patch(screen)?.size)
+        assertTrue(!p.fullRequest, p.toString())
+        val withPush = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n git push\n╌")))
+        assertTrue(withPush.fullRequest, withPush.toString())
+        assertTrue("git push" in withPush.command, withPush.command)
+    }
+
+    @Test
+    fun reasonTextAndRepeatedScriptsAreNotEvidenceOrIdentity() {
+        val reason = " Would you like to run the following command?\n Reason: Allow me to run git tests?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(reason)).complete)
+
+        fun script(command: String) = " Bash command\n╌╌╌╌╌╌╌╌\n $command\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val once = assertNotNull(BlockedPrompt.parse(script("./deploy")))
+        val twice = assertNotNull(BlockedPrompt.parse(script("./deploy\n ./deploy")))
+        assertTrue(once.command != twice.command)
+        assertTrue(!once.same(twice))
     }
 
     @Test
