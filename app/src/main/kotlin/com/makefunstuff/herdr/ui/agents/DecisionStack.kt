@@ -380,7 +380,7 @@ fun DecisionCard(
                     }
                 }
                 val answerRows = if (prompt != null && isSimplePrompt(prompt)) prompt.options.indices.filter { prompt.role(it) != OptionRole.Custom && prompt.role(it) != OptionRole.Chat } else emptyList()
-                if (prompt != null && answerRows.size in 1..6) {
+                if (!permission && prompt != null && answerRows.size in 1..6) {
                     val p = prompt
                     answerRows.forEach { i ->
                         OptionCard(

@@ -12,6 +12,8 @@ import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -162,6 +164,7 @@ fun TasksScreen(
     var stagedAlways by remember { mutableStateOf(false) }
     val deckContentTop = remember { androidx.compose.runtime.mutableStateOf(Float.NaN) }
     var deckScrollNonce by remember { mutableStateOf(0) }
+    val listBounds = remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var stagedKey by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var deniedReplyKey by remember { mutableStateOf<String?>(null) }
@@ -238,7 +241,7 @@ fun TasksScreen(
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
-        if (prompt.role(index) == OptionRole.Always || !prompt.options[index].description.isNullOrBlank()) {
+        if (prompt.role(index) == OptionRole.Always || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
@@ -282,7 +285,7 @@ fun TasksScreen(
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
                     if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
-                        deniedReplyKey = q.key
+                        deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
                     } else refusal = Refusal(it.message ?: "Couldn't send that")
@@ -498,7 +501,10 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset + deckInfo.size > 160) {
+                val bounds = listBounds.value
+                val minVisible = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
+                if (deckInfo != null && bounds != null && deckContentTop.value.isFinite() &&
+                    deckContentTop.value >= bounds.top && deckContentTop.value + minVisible <= bounds.bottom) {
                     androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
@@ -511,7 +517,7 @@ fun TasksScreen(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
-                        SecondaryButton("Back to decision", onClick = { deckScrollNonce++; scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
+                        SecondaryButton("Back to decision", onClick = { deckScrollNonce++; scope.launch { listState.scrollToItem(1) } }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -550,7 +556,7 @@ fun TasksScreen(
                 TasksDeckHeader(onlineHosts, activeCount, stackMode, { stackMode = it }, { openFleet() })
                 LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onGloballyPositioned { listBounds.value = it.boundsInRoot() },
                 // Room under the last row for the + button.
                 contentPadding = PaddingValues(bottom = if (deckShown) 180.dp else 96.dp),
             ) {
@@ -754,7 +760,7 @@ fun TasksScreen(
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy && deniedReplyKey != r.item.key) { say(r, text.trim()) }
+                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy && deniedReplyKey != "${r.item.key}/${r.item.agent.agent.stateChangeSeq}/${r.prompt?.identity()}") { say(r, text.trim()) }
             },
         ) {
             (r as? Reply.ToAgent)?.prompt?.question?.let {

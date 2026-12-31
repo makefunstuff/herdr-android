@@ -283,7 +283,7 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-always-confirm", setup = {
         home(); screenLock = false
         host(DEVBOX).screens += API_AGENT to " Allow the extension to run git push?\n\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
-    }, actions = { tapText("Always allow") }),
+    }, actions = { settle(); tapLabel("Always allow"); settle(); tapLowestExact("Always allow") }),
     // The Decision Stack: a bash permission card is the default home() queue; a question with
     // one-tap option cards, a ready PR card, the queue-clear card, and the List view toggle.
     Scene("deck-question", setup = {

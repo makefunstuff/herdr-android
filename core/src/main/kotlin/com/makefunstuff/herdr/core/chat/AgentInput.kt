@@ -58,18 +58,28 @@ object AgentInput {
      */
     suspend fun refuseAndTell(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, text: String, named: Boolean, waitMs: Long = 4_000) {
         choose(api, paneId, asked, index, named)
-        var status: AgentStatus? = AgentStatus.Blocked
-        val until = System.currentTimeMillis() + waitMs
-        while (status == AgentStatus.Blocked && System.currentTimeMillis() < until) {
-            delay(250)
-            status = api.status(paneId)
+        // Once the denial keys went, every later failure is a partial result: the draft stays
+        // and only the message needs recovery. Cancellation is never swallowed.
+        try {
+            var status: AgentStatus? = AgentStatus.Blocked
+            val until = System.currentTimeMillis() + waitMs
+            while (status == AgentStatus.Blocked && System.currentTimeMillis() < until) {
+                delay(250)
+                status = api.status(paneId)
+            }
+            // A null status means the agent is gone (its terminal is live but empty): never type
+            // into it, and never send while it is still blocked.
+            if (status == null) throw DeniedButUndelivered("The agent is gone. Look at it again before sending.")
+            if (status == AgentStatus.Blocked) throw DeniedButUndelivered("The agent is waiting on something else. Look at it again before sending.")
+            if (named && !api.prompt(paneId, text)) throw DeniedButUndelivered("The agent refused the message. Look at it again before sending.")
+            if (!named) api.type(paneId, text)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (e: DeniedButUndelivered) {
+            throw e
+        } catch (e: IOException) {
+            throw DeniedButUndelivered(e.message ?: "The message didn't go through")
         }
-        // A null status means the agent is gone (its terminal is live but empty): never type
-        // into it, and never send while it is still blocked.
-        if (status == null) throw IOException("The agent is gone. Look at it again before sending.")
-        if (status == AgentStatus.Blocked) throw DeniedButUndelivered("The agent is waiting on something else. Look at it again before sending.")
-        if (named && !api.prompt(paneId, text)) throw DeniedButUndelivered("The agent refused the message. Look at it again before sending.")
-        if (!named) api.type(paneId, text)
     }
 
     private suspend fun current(api: AgentPort, paneId: String, asked: BlockedPrompt): BlockedPrompt {
