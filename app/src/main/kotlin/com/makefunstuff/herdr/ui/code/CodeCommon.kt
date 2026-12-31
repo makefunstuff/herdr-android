@@ -58,6 +58,8 @@ data class CodeSpot(
     val board: String? = null,
     /** Inspection only: comments are kept for later, never sent to an agent. */
     val readOnly: Boolean = false,
+    /** Read fresh on entry, ignoring the cache (a decision inspection). */
+    val fresh: Boolean = false,
 ) {
     /** The route's query: `dir=…&task=…&tname=…&pane=…&board=…`. */
     fun query(): String = listOfNotNull(
@@ -67,11 +69,12 @@ data class CodeSpot(
         pane?.let { "pane=" + Uri.encode(it) },
         board?.let { "board=" + Uri.encode(it) },
         if (readOnly) "ro=1" else null,
+        if (fresh) "fresh=1" else null,
     ).joinToString("&")
 
     companion object {
         /** The query's part of a route pattern. */
-        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}"
+        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}&fresh={fresh}"
 
         fun of(machine: String, arg: (String) -> String?) = CodeSpot(
             machine,
@@ -81,6 +84,7 @@ data class CodeSpot(
             pane = arg("pane")?.let(Uri::decode)?.ifEmpty { null },
             board = arg("board")?.let(Uri::decode)?.ifEmpty { null },
             readOnly = arg("ro") == "1",
+            fresh = arg("fresh") == "1",
         )
     }
 }

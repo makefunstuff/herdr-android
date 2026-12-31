@@ -159,8 +159,9 @@ fun TasksScreen(
     val triageActions = rememberTriageActions()
     var reply by remember { mutableStateOf<Reply?>(null) }
     var askedNonce by remember { mutableStateOf(0) }
-    var stagedAlways by rememberSaveable { mutableStateOf(false) }
-    var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var stagedAlways by remember { mutableStateOf(false) }
+    val deckContentTop = remember { androidx.compose.runtime.mutableStateOf(Float.NaN) }
+    var stagedKey by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var allIdle by rememberSaveable { mutableStateOf(false) }
@@ -446,13 +447,13 @@ fun TasksScreen(
                 ?: container.hosts.session(machineId)?.state?.value?.view?.panes
                     ?.firstOrNull { it.paneId == localId || it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true, fresh = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
             val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id }
             if (folderInfo?.folder.isNullOrBlank() || (folderInfo?.machine != null && there == null)) openTask(w)
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(there ?: w.machineId, folderInfo.folder, task = w.task.id, taskName = w.task.name, board = w.machineId.takeIf { it != there }), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(there ?: w.machineId, folderInfo.folder, task = w.task.id, taskName = w.task.name, board = w.machineId.takeIf { it != there }, fresh = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         } else openTask(w)
         is Waiting.Coordinator, is Waiting.Secret -> openDecision(w)
     }
@@ -466,8 +467,7 @@ fun TasksScreen(
         bottomBar = {
             if (deckShown) {
                 val w = currentDecision!!
-                val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset >= -40 && deckInfo.offset + 120 <= listState.layoutInfo.viewportSize.height) {
+                if (deckContentTop.value >= 0f && deckContentTop.value + 200f <= listState.layoutInfo.viewportSize.height + 200f) {
                     androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
@@ -564,7 +564,7 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId),
+                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId), onContentPosition = { deckContentTop.value = it },
                                 onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
                                 onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {

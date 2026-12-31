@@ -519,7 +519,7 @@ fun WaitingRow(
     val question: String?
     val asked = if (w is Waiting.Question) rememberAsked(w.agent) else null
     // The answers its card could send in one tap: a yes/no, or a menu of two. More than that is read in the chat.
-    val prompt = asked?.prompt?.takeIf { onChoose != null && busy == null && (it.yesNo || it.options.size in 1..2) }
+    val prompt = asked?.prompt?.takeIf { onChoose != null && busy == null && isSimplePrompt(it) && (it.yesNo || it.options.size in 1..2) }
     val answers = if (prompt == null) emptyList() else if (prompt.yesNo) listOf(
         CustomAccessibilityAction("Answer yes") { onChoose?.invoke(prompt, prompt.approveIndex!!); true },
         CustomAccessibilityAction("Answer no") { onChoose?.invoke(prompt, prompt.denyIndex!!); true },

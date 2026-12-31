@@ -92,7 +92,7 @@ fun CheckoutScreen(nav: NavController, spot: CodeSpot, tab: CheckoutTab) {
         return
     }
     val host by session.state.collectAsStateWithLifecycle()
-    var again by remember { mutableIntStateOf(0) }
+    var again by remember { mutableIntStateOf(if (spot.fresh) 1 else 0) }
     val info = rememberLoad(infoKey(spot), container.code.cache, again) {
         session.code().info(spot.dir).also { i ->
             // Known under its top folder too, for the screens opened from here.

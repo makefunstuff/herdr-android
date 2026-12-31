@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -152,6 +154,7 @@ fun DecisionDeck(
     modifier: Modifier = Modifier,
     maxContentHeightDp: Float = 520f,
     scrollKey: Any? = null,
+    onContentPosition: (Float) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val c = Herdr.colors
@@ -165,7 +168,8 @@ fun DecisionDeck(
         androidx.compose.runtime.key(scrollKey) {
             androidx.compose.foundation.layout.Column(
                 Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .onGloballyPositioned { onContentPosition(it.positionInRoot().y) },
             ) { content() }
         }
         Row(
@@ -531,7 +535,7 @@ fun DecisionDockFor(
             val actionable = if (simple) p?.approveIndex else null
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
-                denyLabel = "Deny",
+                denyLabel = p?.denyIndex?.takeIf { simple && (it.let { i -> p.yesNo || permission } && p.denyIndex != null) }?.let { p.shortLabel(it) } ?: "Deny",
                 // An explicit denial choice is enough: Always+Deny menus have no ordinary approval.
                 onDeny = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
                 onVoice = {

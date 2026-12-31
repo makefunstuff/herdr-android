@@ -102,7 +102,8 @@ fun noteTargets(host: HostState, top: String, spot: CodeSpot, board: HostSession
 }
 
 /** Sends [text] to [target] on [session]'s machine. */
-suspend fun deliver(session: HostSession, target: NoteTarget, text: String) {
+suspend fun deliver(session: HostSession, target: NoteTarget, text: String, readOnly: Boolean = false) {
+    if (readOnly && target is NoteTarget.Agent) throw java.io.IOException("Read-only inspection: comments are kept for later, never sent to an agent.")
     when (target) {
         is NoteTarget.Agent -> AgentInput.send(session.awaitAgent(target.paneId), target.paneId, text, named = true, blocked = target.blocked)
         is NoteTarget.Task -> {
@@ -174,7 +175,7 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                     val to = target ?: return@PrimaryButton
                     sending = true
                     scope.launch {
-                        runCatching { deliver(session, to, ReviewNotes.message(listOf(note()))) }
+                        runCatching { deliver(session, to, ReviewNotes.message(listOf(note())), spot.readOnly) }
                             .onSuccess { context.toast("Sent to ${to.label}"); onDone() }
                             .onFailure { context.toast(it.message ?: "Couldn't send it") }
                         sending = false
@@ -243,6 +244,9 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                     NoteCard(n, onEdit = { editing = n }, onDrop = { container.code.remove(listOf(n.id)) })
                 }
                 item(key = "send:$root") {
+                    if (spot.readOnly) {
+                        Text("Read-only inspection: comments are kept for later, never sent to an agent.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                    } else {
                     val targets = noteTargets(host, root, spot, container.hosts.session(spot.board ?: spot.machine))
                     val target = targets.firstOrNull { it.key == chosen.value[root] } ?: targets.firstOrNull()
                     Column(Modifier.padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -271,12 +275,13 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                             val to = target ?: return@PrimaryButton
                             sending = root
                             scope.launch {
-                                runCatching { deliver(session, to, ReviewNotes.message(list)) }
+                                runCatching { deliver(session, to, ReviewNotes.message(list), spot.readOnly) }
                                     .onSuccess { container.code.remove(list.map { it.id }); context.toast("Sent to ${to.label}") }
                                     .onFailure { context.toast(it.message ?: "Couldn't send them") }
                                 sending = null
                             }
                         }
+                    }
                     }
                 }
             }
