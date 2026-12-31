@@ -56,6 +56,8 @@ data class CodeSpot(
     val pane: String? = null,
     /** The machine whose Shepherdr board holds [task], when it isn't [machine] (the task works on another machine). */
     val board: String? = null,
+    /** Inspection only: comments are kept for later, never sent to an agent. */
+    val readOnly: Boolean = false,
 ) {
     /** The route's query: `dir=…&task=…&tname=…&pane=…&board=…`. */
     fun query(): String = listOfNotNull(
@@ -64,11 +66,12 @@ data class CodeSpot(
         taskName?.let { "tname=" + Uri.encode(it) },
         pane?.let { "pane=" + Uri.encode(it) },
         board?.let { "board=" + Uri.encode(it) },
+        if (readOnly) "ro=1" else null,
     ).joinToString("&")
 
     companion object {
         /** The query's part of a route pattern. */
-        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}"
+        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}"
 
         fun of(machine: String, arg: (String) -> String?) = CodeSpot(
             machine,
@@ -77,6 +80,7 @@ data class CodeSpot(
             taskName = arg("tname")?.let(Uri::decode)?.ifEmpty { null },
             pane = arg("pane")?.let(Uri::decode)?.ifEmpty { null },
             board = arg("board")?.let(Uri::decode)?.ifEmpty { null },
+            readOnly = arg("ro") == "1",
         )
     }
 }

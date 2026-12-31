@@ -161,13 +161,16 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                     }
                 }
             }
+            if (spot.readOnly) {
+                Text("Read-only inspection: comments are kept for later, never sent to an agent.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+            }
             Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End)) {
                 SecondaryButton("Keep for later", enabled = text.isNotBlank() && !sending) {
                     container.code.add(note())
                     context.toast("Kept with the comments")
                     onDone()
                 }
-                PrimaryButton(if (sending) "Sending…" else "Send", enabled = text.isNotBlank() && target != null && !sending) {
+                if (!spot.readOnly) PrimaryButton(if (sending) "Sending…" else "Send", enabled = text.isNotBlank() && target != null && !sending) {
                     val to = target ?: return@PrimaryButton
                     sending = true
                     scope.launch {

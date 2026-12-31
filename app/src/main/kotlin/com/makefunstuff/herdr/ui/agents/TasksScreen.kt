@@ -254,7 +254,9 @@ fun TasksScreen(
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
-                    refusal = Refusal(it.message ?: "Couldn't send that")
+                    val msg = it.message ?: "Couldn't send that"
+                    if (msg.startsWith("The agent")) context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
+                    else refusal = Refusal(msg)
                 }
             busy.remove(q.key)
             readNow.trySend(Unit)
@@ -420,7 +422,7 @@ fun TasksScreen(
         }
     }
     val deckAsked = askedKey?.let { askedCache[it] }
-    val stagedPromptKey = askedKey?.let { "$it|${deckAsked?.prompt?.question}|${deckAsked?.prompt?.details?.firstOrNull()}" }
+    val stagedPromptKey = askedKey?.let { "$it|${deckAsked?.prompt?.identity()}" }
     LaunchedEffect(askedKey) { stagedAlways = false; stagedKey = null }
     fun openDecision(w: Waiting) = when (w) {
         is Waiting.Question -> openAgent(w.agent)
@@ -444,7 +446,7 @@ fun TasksScreen(
                 ?: container.hosts.session(machineId)?.state?.value?.view?.panes
                     ?.firstOrNull { it.paneId == localId || it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
@@ -466,7 +468,7 @@ fun TasksScreen(
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
                 if (deckInfo != null && deckInfo.offset >= -40 && deckInfo.offset + 120 <= listState.layoutInfo.viewportSize.height) {
-                    androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.question to deckAsked?.prompt?.options?.map { it.label }.toString() to stagedAlways)) {
+                    androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -586,7 +588,7 @@ fun TasksScreen(
                     } else if (handled.isEmpty() && needsYou.isNotEmpty().not() && hosts.any { it.machine.enabled } &&
                         hosts.filter { it.machine.enabled }.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
                         boardProblems.isEmpty() &&
-                        boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.onShepherdr || it.shpPresent == true }.map { it.machine.id })) {
+                        boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.machine.enabled && (it.onShepherdr || it.shpPresent == true) }.map { it.machine.id })) {
                         item(key = "deck-clear") {
                             val boardHost = boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }
                             QueueClearCard(

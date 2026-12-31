@@ -60,6 +60,10 @@ import com.makefunstuff.herdr.ui.theme.Mono
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 
+/** Full identity of a displayed prompt: every detail, choice, description and step. */
+fun BlockedPrompt.identity(): String =
+    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString()).joinToString("\u0001")
+
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
 private fun DeckBadge(text: String, color: Color) {
