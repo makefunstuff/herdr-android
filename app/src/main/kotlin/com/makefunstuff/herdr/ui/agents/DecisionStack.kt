@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +99,8 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
             Box(
                 Modifier.clip(HerdrShapes.Pill).background(if (on) c.selected else Color.Transparent)
                     .clickable(onClickLabel = "Show $label view", onClick = { onPick(isStack) })
-                    .padding(horizontal = Space.m, vertical = 5.dp),
+                    .semantics { this.selected = on; this.role = Role.Tab }
+                    .heightIn(min = 48.dp).padding(horizontal = Space.m),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) c.strong else c.muted)
@@ -285,8 +290,12 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
     }
 }
 
+private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
+
+/** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
 private fun isPermission(prompt: BlockedPrompt?): Boolean =
-    prompt != null && prompt.details.any { it.startsWith("$ ") }
+    prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
+        prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true)
 
 /**
  * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
@@ -374,7 +383,7 @@ fun DecisionCard(
             val pr = prNumberOf(t.pr)
             val ev = evidence?.evidence
             val diff = ev?.diff
-            val summary = evidence?.let { Accept.words(it.evidence).first }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
+            val summary = evidence?.let { com.makefunstuff.herdr.core.chat.Markdown.plain(Accept.words(it.evidence).first) }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
@@ -471,15 +480,13 @@ fun DecisionDockFor(
         is Waiting.Question -> {
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
-            val actionable = if (simple) p?.options?.indices?.firstOrNull { idx ->
-                p.role(idx) != OptionRole.Always && p.role(idx) != OptionRole.Custom && p.role(idx) != OptionRole.Chat
-            } else null
+            val actionable = if (simple) p?.approveIndex else null
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = "Deny",
                 onDeny = if (simple) p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
-                onVoice = { if (simple && onReply != null) onReply() else onOpen() },
-                voiceLabel = if (simple && onReply != null) "Reply" else "Open chat",
+                onVoice = { if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) onReply() else onOpen() },
+                voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) "Reply" else "Open chat",
                 primaryLabel = when {
                     p == null || !simple || actionable == null -> "Open chat"
                     alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)

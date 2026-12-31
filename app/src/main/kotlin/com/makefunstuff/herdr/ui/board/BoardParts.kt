@@ -91,9 +91,9 @@ internal fun AgentChip(agent: String, onClick: () -> Unit) {
             .clickable(onClickLabel = "Open agent", onClick = onClick).padding(horizontal = Space.s, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(HerdrIcons.MessageSquare, null, tint = c.accent, modifier = Modifier.size(14.dp))
+        Icon(HerdrIcons.MessageSquare, null, tint = c.accentOnTint, modifier = Modifier.size(14.dp))
         Text(
-            V2Board.agentKind(agent).ifEmpty { "agent" }, style = MaterialTheme.typography.labelMedium, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            V2Board.agentKind(agent).ifEmpty { "agent" }, style = MaterialTheme.typography.labelMedium, color = c.accentOnTint, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = Space.xs).widthIn(max = 110.dp),
         )
     }
