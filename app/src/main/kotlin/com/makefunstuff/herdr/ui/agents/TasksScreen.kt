@@ -398,6 +398,7 @@ fun TasksScreen(
     val currentDecision = deckQueue.getOrNull(deckIndex)
     val currentQuestion = currentDecision as? Waiting.Question
     val askedKey = currentQuestion?.let { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }
+    LaunchedEffect(focusedKey) { askedNonce++ }
     LaunchedEffect(askedKey, askedNonce) {
         if (askedKey == null || (askedCache.containsKey(askedKey) && askedNonce == 0)) return@LaunchedEffect
         val q = currentQuestion ?: return@LaunchedEffect
@@ -438,8 +439,10 @@ fun TasksScreen(
                 panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId)); return@launch
             }
             val machineId = target ?: w.machineId
-            val dir = container.hosts.session(machineId)?.state?.value?.view?.panes
-                ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
+            val localId = w.agent.agent.paneId.substringAfter('/', w.agent.agent.paneId)
+            val dir = w.agent.agent.cwd?.takeIf { it.isNotBlank() }
+                ?: container.hosts.session(machineId)?.state?.value?.view?.panes
+                    ?.firstOrNull { it.paneId == localId || it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
@@ -463,7 +466,7 @@ fun TasksScreen(
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
                 if (deckInfo != null && deckInfo.offset >= -40 && deckInfo.offset + 120 <= listState.layoutInfo.viewportSize.height) {
-                    androidx.compose.runtime.key(w.key to (askedKey to stagedAlways)) {
+                    androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.question to deckAsked?.prompt?.options?.map { it.label }.toString() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         onOpen = { openDecision(w) },

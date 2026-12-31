@@ -269,9 +269,9 @@ private fun OptionCard(label: String, detail: String?, primary: Boolean, onClick
             .clickable(onClickLabel = "Answer: $label", onClick = onClick)
             .padding(Space.m),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.strong)
         if (!detail.isNullOrBlank()) {
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted)
         }
     }
 }
@@ -436,7 +436,7 @@ fun DecisionCard(
                     }
                     Text(
                         needCard.question.title.ifEmpty { needCard.question.asks ?: "Waiting for your answer" },
-                        style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium, color = c.text,
                     )
                     needCard.question.choices.forEachIndexed { i, ch ->
                         OptionCard(ch.label, ch.description, primary = false) {
@@ -538,7 +538,7 @@ fun DecisionDockFor(
                 voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } xor (p.customIndex != null))) "Reply" else "Open chat",
                 primaryLabel = when {
                     p == null || !simple -> "Open chat"
-                    alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)
+                    alwaysAllow && alwaysIndex != null -> "Always allow"
                     actionable != null -> p.shortLabel(actionable)
                     else -> "Open chat"
                 },
