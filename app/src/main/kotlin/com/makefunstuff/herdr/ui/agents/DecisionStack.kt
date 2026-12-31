@@ -301,14 +301,15 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
-private val GRANT_SCOPE = Regex("""always allow|don'?t ask again|future sessions|for this session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""", RegexOption.IGNORE_CASE)
+private val GRANT_SCOPE = Regex("""always allow|don['’]?t ask again|future sessions|for this session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""", RegexOption.IGNORE_CASE)
 
 /** The option that grants permanently: its label or its described scope says so. */
 fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
 
 /** Whether an option carries a permanent or session grant scope (label or description). */
 fun BlockedPrompt.isScopedOption(index: Int): Boolean =
-    role(index) == OptionRole.Always || options[index].label.contains(GRANT_SCOPE) || options[index].description?.contains(GRANT_SCOPE) == true
+    role(index) == OptionRole.Always || options[index].label.replace('\u2019', '\u0027').contains(GRANT_SCOPE) ||
+        options[index].description?.replace('\u2019', '\u0027')?.contains(GRANT_SCOPE) == true
 
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
@@ -435,9 +436,9 @@ fun DecisionCard(
                 }
                 if (t.status == WorkStatus.Ready) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        StatTile(diff?.let { "+${it.added}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
-                        StatTile(diff?.let { "\u2212${it.removed}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(ev?.checks?.text ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
+                        StatTile(diff?.let { "+${it.added}" } ?: prAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
+                        StatTile(diff?.let { "\u2212${it.removed}" } ?: prAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
+                        StatTile(ev?.checks?.text ?: prAnswer?.pr?.checks?.let { "${it.size} checks" } ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
                     }
                     DeckFooter("Inspect diff" to onInspect)
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&

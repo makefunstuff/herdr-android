@@ -203,6 +203,7 @@ fun TasksScreen(
     fun refreshPrompt(q: Waiting.Question) {
         scope.launch {
             repeat(4) {
+                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
                 val found = runCatching {
                     val session = container.hosts.session(q.machineId) ?: return@runCatching null
                     val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
@@ -222,8 +223,10 @@ fun TasksScreen(
         while (true) {
             delay(10_000)
             handled.keys.filter { it.startsWith("agent/") }.forEach { key ->
-                val agent = agents.firstOrNull { "${it.key}/${it.agent.stateChangeSeq}" == key } ?: return@forEach
-                if (agent.agent.agentStatus == AgentStatus.Blocked) refreshPrompt(Waiting.Question(agent, null))
+                val agent = agents.firstOrNull { "agent/${it.key}" == key } ?: return@forEach
+                if (agent.agent.agentStatus == AgentStatus.Blocked && agent.machineId in hosts.filter { it.machine.enabled && it.online }.map { h -> h.machine.id }) {
+                    refreshPrompt(Waiting.Question(agent, null))
+                }
             }
         }
     }
@@ -321,6 +324,7 @@ fun TasksScreen(
                     if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
                         deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
                         draftBackup = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}" to text
+                        if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId), text)
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
                     } else refusal = Refusal(it.message ?: "Couldn't send that")
@@ -564,6 +568,12 @@ fun TasksScreen(
         },
     ) { padding ->
         when {
+            hosts.none { it.machine.enabled } -> EmptyState(
+                "No machines enabled",
+                "Enable a machine in Settings to see its tasks and agents here.",
+                icon = HerdrIcons.Server,
+            ) { PrimaryButton("Manage machines") { nav.navigate(Routes.SETTINGS) } }
+
             hosts.isEmpty() -> EmptyState(
                 "No machines yet",
                 "Add a machine that runs herdr. Its tasks and agents show up here, the ones waiting on you first.",
@@ -802,7 +812,6 @@ fun TasksScreen(
                     // The denial went through; only the message needs recovery in the chat.
                     PrimaryButton("Open chat", onClick = {
                         val q = (r as? Reply.ToAgent) ?: return@PrimaryButton
-                        if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.item.machineId, q.item.agent.agent.paneId), text)
                         draftBackup = null
                         reply = null
                         panes.open(nav, Routes.agent(q.item.machineId, q.item.agent.agent.paneId))

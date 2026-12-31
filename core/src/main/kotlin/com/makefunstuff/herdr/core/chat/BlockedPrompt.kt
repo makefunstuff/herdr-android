@@ -128,7 +128,7 @@ data class BlockedPrompt(
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
-        private val ALWAYS = Regex("don'?t ask again|\\balways\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
+        private val ALWAYS = Regex("don['’]?t ask again|\\balways\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
         private val TELL = Regex("\\btell\\b.*\\b(differently|instead)\\b|what to do", RegexOption.IGNORE_CASE)
         private val CUSTOM = Regex("^type something\\.?$", RegexOption.IGNORE_CASE)
         private val CHAT = Regex("^chat about this$", RegexOption.IGNORE_CASE)
@@ -237,8 +237,17 @@ data class BlockedPrompt(
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
             val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*"""))
-            val complete = !contextCut && content.isNotEmpty() &&
-                (content.size > 1 || (!generic && !permissionHeading))
+            // A permission needs to show its command or target, not just prose around it.
+            val commandLike = above.any { line ->
+                val s = line.trim()
+                s.startsWith("$ ") || (s.isNotEmpty() && !s.endsWith("?") && s.contains(" ") &&
+                    !s.matches(Regex("""(?i)(environment|working directory|cwd|reason|bash command)\s*:.*""")) &&
+                    !s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")))
+            }
+            val complete = !contextCut && content.isNotEmpty() && when {
+                grants || permissionHeading -> commandLike || (!generic && !permissionHeading)
+                else -> content.size > 1 || !generic
+            }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
         }
