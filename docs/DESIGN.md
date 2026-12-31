@@ -89,7 +89,7 @@ foreground/background pair holds ≥ 4.5:1 (`ContrastTest`); the fills keep the 
 | `off` | `#78716C` | `#8C857B` | Disabled, a resting LED (not text) |
 | `accent` | `#FF5A36` | `#B93414` (text variant) | Vermilion that reads as text and frames focus |
 | `primary` / `onPrimary` | `#FF5A36` / `#120906` | `#C93A18` / `#FFFFFF` | The fill of your own action, with ink |
-| `teal` | `#4FD1C5` | `#0B6B63` | The runtimes' chip ink |
+| `teal` | `#4FD1C5` | `#0A5A52` | The runtimes' chip ink |
 | `notice` | `#FACC15` | `#92400E` | Offline, stale, near a limit |
 | `scrim` | `#050606` 60% | `#281F16` 35% | Under sheets, dialogs, the drawer |
 
@@ -98,8 +98,8 @@ foreground/background pair holds ≥ 4.5:1 (`ContrastTest`); the fills keep the 
 | State | Dark | Light | Agent | Task |
 | --- | --- | --- | --- | --- |
 | Working | `#FACC15` | `#92400E` | working | working, merging |
-| Blocked | `#FB7185` | `#B91C3C` | needs you | needs you |
-| Done | `#4ADE80` | `#0E6B3D` | done | ready, done |
+| Blocked | `#FB7185` | `#A81A36` | needs you | needs you |
+| Done | `#4ADE80` | `#0B5E35` | done | ready, done |
 | Idle | `#A8A29A` | `#5A554E` | idle, other | queued, to do |
 
 A state shows as a badge (`DeckBadge`, `StatusBadge`) with its word in the state's colour on its

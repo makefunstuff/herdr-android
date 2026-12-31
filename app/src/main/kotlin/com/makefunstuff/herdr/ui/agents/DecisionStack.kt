@@ -139,20 +139,22 @@ fun DecisionDeck(
     content: @Composable () -> Unit,
 ) {
     val c = Herdr.colors
-    Box(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)) {
+    Box(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = 48.dp)) {
+        // Peeking rear cards: fixed 48dp strips inset from the front card, so a taller front
+        // card can never cover them completely.
         if (total > current + 2) {
             Box(
-                Modifier.fillMaxWidth().height(140.dp).offset(y = 14.dp).clip(HerdrShapes.Card)
+                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card)
                     .background(c.hover).border(1.dp, c.lineStrong, HerdrShapes.Card),
             )
         }
         if (total > current + 1) {
             Box(
-                Modifier.fillMaxWidth().height(140.dp).offset(y = 8.dp).clip(HerdrShapes.Card)
+                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card)
                     .background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Card),
             )
         }
-        Column {
+        Column(Modifier.fillMaxWidth().offset(y = (-36).dp)) {
             content()
             Row(
                 Modifier.fillMaxWidth().padding(top = Space.s),
@@ -162,7 +164,7 @@ fun DecisionDeck(
                 DeckNav(HerdrIcons.ChevronLeft, "Previous decision", enabled = current > 0, onClick = onPrev)
                 Text(
                     "Previous / next decision",
-                    style = MaterialTheme.typography.bodySmall, color = c.off, maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
                     modifier = Modifier.weight(1f).padding(horizontal = Space.m),
                 )
                 DeckNav(HerdrIcons.ChevronRight, "Next decision", enabled = current < total - 1, onClick = onNext)
@@ -190,6 +192,7 @@ fun DecisionDock(
     denyLabel: String,
     onDeny: (() -> Unit)?,
     onVoice: () -> Unit,
+    voiceLabel: String = "Reply",
     primaryLabel: String,
     onPrimary: () -> Unit,
     modifier: Modifier = Modifier,
@@ -208,7 +211,8 @@ fun DecisionDock(
         Box(
             Modifier.size(48.dp).clip(CircleShape).background(Herdr.colors.card)
                 .border(1.dp, Herdr.colors.lineStrong, CircleShape)
-                .clickable(onClickLabel = "Hold to answer by voice", onClick = onVoice),
+                .clickable(onClickLabel = voiceLabel, onClick = onVoice)
+                .semantics { contentDescription = voiceLabel },
             contentAlignment = Alignment.Center,
         ) {
             Icon(HerdrIcons.Mic, null, tint = Herdr.colors.text, modifier = Modifier.size(20.dp))
@@ -296,10 +300,13 @@ fun DecisionCard(
     showMachine: Boolean,
     busy: String?,
     onOpen: () -> Unit,
+    onInspect: () -> Unit,
     onMerge: () -> Unit,
     onGive: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)?,
     onReply: (() -> Unit)?,
+    alwaysAllow: Boolean,
+    onAlwaysAllowChange: (Boolean) -> Unit,
 ) {
     val c = Herdr.colors
     when (w) {
@@ -308,7 +315,6 @@ fun DecisionCard(
             val prompt = asked?.prompt
             val permission = isPermission(prompt)
             val alwaysIndex = prompt?.options?.indices?.firstOrNull { idx -> prompt?.role(idx) == OptionRole.Always }
-            var alwaysAllow by remember(w.key) { mutableStateOf(false) }
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(if (permission) "BASH PERMISSION" else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}", if (permission) c.working else c.accent)
@@ -328,21 +334,21 @@ fun DecisionCard(
                     maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 prompt?.details?.takeIf { it.isNotEmpty() }?.let { CommandBlock(it) }
-                if (permission) {
+                if (permission && alwaysIndex != null && prompt != null) {
+                    // Staged only: the switch records the choice; the dock's primary button
+                    // submits it through the guarded answer path, so a cancelled guard
+                    // never leaves a permanent allow half-applied.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                         Column(Modifier.weight(1f)) {
-                            Text("Always allow", style = MaterialTheme.typography.bodyMedium, color = c.strong)
+                            Text(prompt.shortLabel(alwaysIndex), style = MaterialTheme.typography.bodyMedium, color = c.strong)
                             Text(
-                                "Don't ask again for this command on this machine",
+                                "Don't ask again for this scope on this machine",
                                 style = MaterialTheme.typography.bodySmall, color = c.muted,
                             )
                         }
                         Switch(
                             checked = alwaysAllow,
-                            onCheckedChange = { on ->
-                                alwaysAllow = on
-                                if (on && alwaysIndex != null && prompt != null) onChoose?.invoke(prompt, alwaysIndex)
-                            },
+                            onCheckedChange = onAlwaysAllowChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary,
                                 uncheckedThumbColor = c.muted, uncheckedTrackColor = c.hover,
@@ -351,7 +357,7 @@ fun DecisionCard(
                         )
                     }
                 }
-                if (!permission && prompt != null && prompt.options.size in 1..4) {
+                if (!permission && prompt != null && isSimplePrompt(prompt) && prompt.options.size in 1..4) {
                     prompt.options.forEachIndexed { i, _ ->
                         OptionCard(
                             prompt.shortLabel(i),
@@ -360,35 +366,15 @@ fun DecisionCard(
                         ) { onChoose?.invoke(prompt, i) }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, "Inspect diff & steer" to onOpen)
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
-            // Dock: Deny / voice / primary. For a yes-no prompt Deny is the No option;
-            // otherwise Deny stays disabled and the voice button replies or opens the chat.
-            val p = prompt
-            DecisionDock(
-                denyLabel = "Deny",
-                onDeny = p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } },
-                onVoice = { if (onReply != null) onReply() else onOpen() },
-                primaryLabel = when {
-                    p == null -> "Open chat"
-                    p.yesNo -> p.shortLabel(p.approveIndex!!)
-                    p.options.isNotEmpty() -> p.shortLabel(0)
-                    else -> "Open chat"
-                },
-                onPrimary = when {
-                    p == null -> onOpen
-                    p.yesNo -> { { if (onChoose != null) onChoose(p, p.approveIndex!!) } }
-                    p.options.isNotEmpty() -> { { if (onChoose != null) onChoose(p, 0) } }
-                    else -> onOpen
-                },
-            )
         }
         is Waiting.Task -> {
             val t = w.task!!
             val pr = prNumberOf(t.pr)
-            val added = Regex("""\+(\d+)""").find(t.line)?.groupValues?.get(1)
-            val removed = Regex("""-(\d+)""").find(t.line)?.groupValues?.get(1)
+            val added = Regex("""(?<!\w)\+(\d+)""").find(t.line)?.groupValues?.get(1)
+            val removed = Regex("""(?<!\w)-(\d+)""").find(t.line)?.groupValues?.get(1)
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
@@ -409,21 +395,14 @@ fun DecisionCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         StatTile("+${added ?: "—"}", "Added", c.done, Modifier.weight(1f))
                         StatTile("−${removed ?: "—"}", "Removed", c.red, Modifier.weight(1f))
-                        StatTile("—", "Checks", c.muted, Modifier.weight(1f))
+                        StatTile(pr?.let { "PR #$it" } ?: "—", "Pull request", c.muted, Modifier.weight(1f))
                     }
-                    DeckFooter("Inspect diff" to onOpen)
+                    DeckFooter("Inspect diff" to onInspect)
                 } else {
                     DeckFooter("Open chat" to onOpen)
                 }
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
-            DecisionDock(
-                denyLabel = if (t.status == WorkStatus.Ready) "Not yet" else "Deny",
-                onDeny = null,
-                onVoice = onOpen,
-                primaryLabel = if (t.status == WorkStatus.Ready) "Accept" else "Open",
-                onPrimary = if (t.status == WorkStatus.Ready) onMerge else onOpen,
-            )
         }
         is Waiting.Secret -> {
             DeckCardSurface {
@@ -437,7 +416,6 @@ fun DecisionCard(
                 }
                 DeckFooter("Open chat" to onOpen)
             }
-            DecisionDock("Deny", null, onOpen, "Give it", onGive)
         }
         is Waiting.Coordinator -> {
             DeckCardSurface {
@@ -449,7 +427,6 @@ fun DecisionCard(
                 Text("Its question is waiting in the Assistant chat.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 DeckFooter("Open chat" to onOpen)
             }
-            DecisionDock("Deny", null, onOpen, "Open", onOpen)
         }
     }
 }
@@ -465,6 +442,67 @@ private fun StatTile(value: String, label: String, color: Color, modifier: Modif
     ) {
         Text(value, style = MaterialTheme.typography.titleMedium, color = color)
         Text(label, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}
+
+/** One-tap answers are only safe for simple single-choice prompts: not multi-select forms,
+ * multi-step questions, or forms with a "type something" row. Those stay in the chat. */
+fun isSimplePrompt(prompt: BlockedPrompt): Boolean =
+    !prompt.multiSelect && prompt.steps.isEmpty() && prompt.customIndex == null
+
+/**
+ * The bottom-bar decision dock for the current deck card. For a question it answers through
+ * [onChoose] (the guarded path in TasksScreen); a staged Always-allow choice submits the
+ * Always option instead of the plain approval.
+ */
+@Composable
+fun DecisionDockFor(
+    w: Waiting,
+    alwaysAllow: Boolean,
+    onOpen: () -> Unit,
+    onMerge: () -> Unit,
+    onGive: () -> Unit,
+    onChoose: ((BlockedPrompt, Int) -> Unit)?,
+    onReply: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    when (w) {
+        is Waiting.Question -> {
+            val prompt = rememberAsked(w.agent)?.prompt
+            val p = prompt
+            val simple = p != null && isSimplePrompt(p)
+            val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
+            DecisionDock(
+                denyLabel = "Deny",
+                onDeny = if (simple) p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
+                onVoice = { if (onReply != null) onReply() else onOpen() },
+                voiceLabel = if (onReply != null) "Reply" else "Open chat",
+                primaryLabel = when {
+                    p == null || !simple -> "Open chat"
+                    alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)
+                    p.yesNo -> p.shortLabel(p.approveIndex!!)
+                    p.options.isNotEmpty() -> p.shortLabel(0)
+                    else -> "Open chat"
+                },
+                onPrimary = when {
+                    p == null || !simple -> onOpen
+                    alwaysAllow && alwaysIndex != null -> { { if (onChoose != null) onChoose(p, alwaysIndex) } }
+                    p.yesNo -> { { if (onChoose != null) onChoose(p, p.approveIndex!!) } }
+                    p.options.isNotEmpty() -> { { if (onChoose != null) onChoose(p, 0) } }
+                    else -> onOpen
+                },
+                modifier = modifier,
+            )
+        }
+        is Waiting.Task -> DecisionDock(
+            denyLabel = if (w.task!!.status == WorkStatus.Ready) "Not yet" else "Deny",
+            onDeny = null, onVoice = onOpen, voiceLabel = "Open chat",
+            primaryLabel = if (w.task!!.status == WorkStatus.Ready) "Accept" else "Open",
+            onPrimary = if (w.task!!.status == WorkStatus.Ready) onMerge else onOpen,
+            modifier = modifier,
+        )
+        is Waiting.Secret -> DecisionDock("Deny", null, onOpen, voiceLabel = "Open chat", primaryLabel = "Give it", onPrimary = onGive, modifier = modifier)
+        is Waiting.Coordinator -> DecisionDock("Deny", null, onOpen, voiceLabel = "Open chat", primaryLabel = "Open", onPrimary = onOpen, modifier = modifier)
     }
 }
 

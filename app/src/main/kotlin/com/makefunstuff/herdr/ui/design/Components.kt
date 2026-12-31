@@ -795,6 +795,7 @@ fun HerdrChip(
     ) {
         Row(
             Modifier.heightIn(min = 32.dp)
+                .clip(HerdrShapes.Pill)
                 .background(if (selected) c.accentTint else Color.Transparent)
                 .hairline(HerdrShapes.Pill, if (selected) c.accent else c.lineStrong)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1242,12 +1243,13 @@ fun HerdrSwitch(checked: Boolean, enabled: Boolean = true, modifier: Modifier = 
     val c = Herdr.colors
     Box(
         modifier.size(width = 40.dp, height = 22.dp)
+            .clip(HerdrShapes.Pill)
             .background(if (checked && enabled) c.primary else c.input)
             .hairline(HerdrShapes.Field, if (checked && enabled) c.primary else if (enabled) c.lineStrong else c.line)
             .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(16.dp).background(if (!enabled) c.off else if (checked) c.onPrimary else c.muted))
+        Box(Modifier.size(16.dp).clip(HerdrShapes.Pill).background(if (!enabled) c.off else if (checked) c.onPrimary else c.muted))
     }
 }
 

@@ -79,11 +79,11 @@ class ContrastTest {
             listOf("#121110", "#161413", "#1C1A18", "#131210", "#2A2724", "#3A3631", "#2B2724", "#EAE4DC", "#F5F2EC", "#A8A29A", "#FF5A36", "#FF5A36", "#120906", "#FB7185", "#FACC15", "#4ADE80"),
             DarkHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, accent, primary, onPrimary, red, working, done) }.map(::hex),
         )
+        // Light: the approved fills (#D9411E primary, #117A46 done) keep the prototype tones,
+        // while accent / working / done as text are darkened one step for 4.5:1 on panel.
         assertEquals(
-            listOf("#F2EFE9", "#EAE5DC", "#FAF8F4", "#FFFFFF", "#DDD7CC", "#C9C2B6", "#EBE7DF", "#262320", "#181614", "#5A554E", "#D9411E", "#FFFFFF", "#A81A36", "#117A46"),
-            // Light primary/accent/working/done fills keep the approved tones; the text variants
-            // (accent, working, done) are darkened one step for 4.5:1, asserted via the fills here.
-            LightHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, Color(0xFFD9411E), onPrimary, red, Color(0xFF117A46)) }.map(::hex),
+            listOf("#F2EFE9", "#EAE5DC", "#FAF8F4", "#FFFFFF", "#DDD7CC", "#C9C2B6", "#EBE7DF", "#262320", "#181614", "#5A554E", "#B93414", "#C93A18", "#FFFFFF", "#A81A36", "#92400E", "#0B5E35"),
+            LightHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, accent, primary, onPrimary, red, working, done) }.map(::hex),
         )
         assertEquals("#2B2724", hex(DarkHerdr.termSelection))
     }

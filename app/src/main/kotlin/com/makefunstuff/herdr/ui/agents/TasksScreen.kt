@@ -83,6 +83,8 @@ import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.HerdrFab
 import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
+import com.makefunstuff.herdr.ui.design.LocalBarDrawer
+import com.makefunstuff.herdr.core.api.AgentStatus
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.MenuRow
@@ -329,22 +331,55 @@ fun TasksScreen(
     var stackMode by rememberSaveable { mutableStateOf(true) }
     var deckIndex by rememberSaveable { mutableStateOf(0) }
     fun on(f: TaskFilter) = shown == TaskFilter.All || shown == f
-    // The Decision Stack queue: everything waiting, in needsYou order (the Needs you / Ready split below).
-    val deckQueue = needsYou.filter { it in waiting || it in ready }
+    // The Decision Stack queue follows the selected status filter (Needs you / Ready only).
+    val deckQueue = when (shown) {
+        TaskFilter.All -> needsYou
+        TaskFilter.NeedsYou -> waiting
+        TaskFilter.Ready -> ready
+        else -> emptyList()
+    }
+    // One deduplicated running count: working agents (pinned included) plus board-only work.
+    val activeCount = (home.working + home.pinned).distinctBy { it.agent.key }
+        .count { it.agent.agent.agentStatus == AgentStatus.Working } + workingTasks.size
     val onlineHosts = hosts.filter { it.online }
+    val openDrawer = LocalBarDrawer.current
+    fun openFleet() { if (openDrawer != null) openDrawer() else onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } }
+    var stagedAlways by rememberSaveable { mutableStateOf(false) }
     fun openDecision(w: Waiting) = when (w) {
         is Waiting.Question -> openAgent(w.agent)
         is Waiting.Task -> openTask(w)
         is Waiting.Coordinator -> panes.open(nav, Routes.coordinator(w.machineId, w.space.id))
         is Waiting.Secret -> { val t = w.task; if (t != null) panes.openBoard(nav, w.machineId, t.id) else panes.open(nav, Routes.coordinator(w.machineId, w.space?.id)) }
     }
-    LaunchedEffect(deckQueue.size) { if (deckIndex >= deckQueue.size.coerceAtLeast(1)) deckIndex = 0 }
+    LaunchedEffect(shown, deckQueue.size) {
+        stagedAlways = false
+        if (deckIndex >= deckQueue.size.coerceAtLeast(1)) deckIndex = 0
+    }
+    fun inspectDecision(w: Waiting) = when (w) {
+        is Waiting.Question -> panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
+        is Waiting.Task -> openTask(w)
+        is Waiting.Coordinator, is Waiting.Secret -> openDecision(w)
+    }
     var adding by remember { mutableStateOf(false) }
     val connecting = hosts.count { it.status is com.makefunstuff.herdr.core.host.HostStatus.Connecting }
 
+    val deckShown = stackMode && deckQueue.isNotEmpty()
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = Herdr.colors.ground,
+        bottomBar = {
+            if (deckShown) {
+                val w = deckQueue[deckIndex.coerceIn(0, deckQueue.lastIndex)]
+                DecisionDockFor(
+                    w = w, alwaysAllow = stagedAlways,
+                    onOpen = { openDecision(w) },
+                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                    onGive = { if (w is Waiting.Secret) giving = w },
+                    onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
+                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
+                )
+            }
+        },
         topBar = {
             HerdrTopBar("Tasks") {
                 BarIcon(HerdrIcons.Search, "Search tasks, agents and chats", { panes.open(nav, Routes.search()) })
@@ -379,23 +414,23 @@ fun TasksScreen(
                 state = listState,
                 modifier = Modifier.padding(padding),
                 // Room under the last row for the + button.
-                contentPadding = PaddingValues(bottom = 96.dp),
+                contentPadding = PaddingValues(bottom = if (deckShown) 180.dp else 96.dp),
             ) {
-                if (stackMode) {
-                    item(key = "deck-header") {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Space.s),
-                        ) {
-                            FleetPill(
-                                onlineHosts.size, home.working.size,
-                                onClick = { onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } },
-                                modifier = Modifier.weight(1f),
-                            )
-                            StackToggle(stackMode, onPick = { stackMode = it })
-                        }
+                item(key = "deck-header") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Space.s),
+                    ) {
+                        FleetPill(
+                            onlineHosts.size, activeCount,
+                            onClick = { openFleet() },
+                            modifier = Modifier.weight(1f),
+                        )
+                        StackToggle(stackMode, onPick = { stackMode = it })
                     }
+                }
+                if (stackMode) {
                     if (deckQueue.isNotEmpty()) {
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
@@ -408,18 +443,21 @@ fun TasksScreen(
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
                                     onOpen = { openDecision(w) },
+                                    onInspect = { inspectDecision(w) },
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                                     onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
+                                    alwaysAllow = stagedAlways,
+                                    onAlwaysAllowChange = { stagedAlways = it },
                                 )
                             }
                         }
-                    } else if (agents.isNotEmpty()) {
+                    } else if (needsYou.isEmpty() && (agents.isNotEmpty() || boards.isNotEmpty())) {
                         item(key = "deck-clear") {
                             QueueClearCard(
-                                active = home.working.size,
-                                onFleet = { onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } },
+                                active = activeCount,
+                                onFleet = { openFleet() },
                                 onNewTask = { adding = true },
                             )
                         }

@@ -275,8 +275,8 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-v2", heightDp = 1700, setup = { home(); v2() }),
     Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
     // A Ready task's Accept on its card: the Accept card first.
-    Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapExact("Accept") }),
-    Scene("agents-reply", setup = { home() }, actions = { tapText("Reply") }),
+    Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision"); settle(); tapExact("Accept") }),
+    Scene("agents-reply", setup = { home() }, actions = { tapText("List"); tapText("Reply") }),
     // Answered from its card: the question is read again and answered, the approved task leaves the list.
     Scene("agents-yes", setup = { home() }, actions = { tapText("Yes") }),
     // A two-option menu with a permanent allow on a card: it carries the fingerprint, and asks before it presses.
@@ -293,14 +293,16 @@ fun scenes(): List<Scene> = listOf(
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
     Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working") }),
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
+    // Stack -> List -> Stack: the toggle stays reachable in List view.
+    Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),
     Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("Working 3") }),
     Scene("tasks-new", setup = { home(); shepherdr() }, actions = { tapLabel("New task, Assistant or agent") }),
     // An agent asking for a secret by name: its own item under Needs you, then the masked box (empty, then dots: a
     // made-up value, never a real one), and the list once it is kept.
     Scene("tasks-secret", heightDp = 1700, setup = { home(); secretAsk() }),
-    Scene("secret-sheet", setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it") }),
-    Scene("secret-sheet-typed", setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it"); type("demo-not-a-real-token") }),
-    Scene("secret-kept", heightDp = 1700, setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it"); type("demo-not-a-real-token"); tapExact("Save") }),
+    Scene("secret-sheet", setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it") }),
+    Scene("secret-sheet-typed", setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it"); type("demo-not-a-real-token") }),
+    Scene("secret-kept", heightDp = 1700, setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it"); type("demo-not-a-real-token"); tapExact("Save") }),
     Scene("agents-seen", heightDp = 1500, setup = { home() }, actions = { tapText("Mark all seen") }),
     // Triage: the eval pinned on top, its space (llm-eval) set to Notify Off: a crossed-out bell; the profile still new in Done.
     Scene("agents-triage", heightDp = 1500, setup = { home(); triage = Demo.triage(); push = Demo.notify() }),
