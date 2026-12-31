@@ -389,7 +389,7 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
         ) {
             when (kind) {
                 ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(16.dp))
-                ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)))
+                ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.s)))
                 ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(16.dp))
                 ComposerActionKind.Writing -> CircularProgressIndicator(
                     Modifier.size(14.dp), color = c.ground, strokeWidth = 2.dp, trackColor = c.ground.copy(alpha = 0.25f),

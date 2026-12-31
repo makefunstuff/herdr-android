@@ -230,8 +230,15 @@ data class BlockedPrompt(
             // command or target behind it does not.
             val generic = question.matches(Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE))
             // A tool header or other metadata is not the request itself.
-            val content = above.filterNot { it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) }
-            val complete = !contextCut && content.isNotEmpty() && (content.size > 1 || !generic)
+            val content = above.filterNot {
+                it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) ||
+                    it.trim().matches(Regex("""(?i)(environment|working directory|cwd)\s*:.*"""))
+            }
+            // A recognized permission heading asks for a command or target; a bare heading with
+            // metadata and a Yes/No menu does not show them.
+            val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*"""))
+            val complete = !contextCut && content.isNotEmpty() &&
+                (content.size > 1 || (!generic && !permissionHeading))
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
         }

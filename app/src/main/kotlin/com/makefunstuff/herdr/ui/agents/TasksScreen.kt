@@ -160,7 +160,6 @@ fun TasksScreen(
     var swiped by remember { mutableStateOf<String?>(null) }
     val triageActions = rememberTriageActions()
     var reply by remember { mutableStateOf<Reply?>(null) }
-    var askedNonce by remember { mutableStateOf(0) }
     var stagedAlways by remember { mutableStateOf(false) }
     val deckContentTop = remember { androidx.compose.runtime.mutableStateOf(Float.NaN) }
     var deckScrollNonce by remember { mutableStateOf(0) }
@@ -185,44 +184,53 @@ fun TasksScreen(
         is Waiting.Secret -> "secret"
     }
     val askedCache = remember { mutableStateMapOf<String, Asked>() }
-    /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
-    fun refreshPrompt(q: Waiting.Question) {
-        scope.launch {
-            val session = container.hosts.session(q.machineId) ?: return@launch
-            repeat(4) {
-                val found = runCatching {
-                    val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-                    com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
-                }.getOrNull()
-                val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
-                if (found != null) askedCache[key] = Asked(found.question, found)
-                else askedCache.remove(key)
-                if (found != null && session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) return@launch
-                delay(1_500)
-            }
-        }
-    }
     /** The signature of a card as it stands now: a follow-up with a new prompt is never suppressed. */
     fun currentSig(w: Waiting): String = when (w) {
         is Waiting.Question -> sig(w) + "|" + askedCache["${w.agent.key}/${w.agent.agent.stateChangeSeq}"]?.prompt?.identity().orEmpty()
         else -> sig(w)
     }
     val needsYou = home.needsYou.filter { handled[it.key] != currentSig(it) }
-    // A card answered here shows again once it changed and waits anew: a task that asked again, worded the same.
-    LaunchedEffect(handled.toMap(), home.needsYou) {
-        // Only on the machines shown: one filtered out hasn't changed.
+    val showMachine = hosts.size > 1
+    // A card answered here shows again once it changed and waits anew.
+    LaunchedEffect(home.needsYou) {
         val now = home.needsYou.associate { it.key to currentSig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
-        // Answered and refreshed out of the queue: stop suppressing the key.
         handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
-        // Keep only prompts for questions still waiting.
         val live = home.needsYou.filterIsInstance<Waiting.Question>().map { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }.toSet()
         askedCache.keys.filter { it !in live }.forEach { askedCache.remove(it) }
     }
-    val showMachine = hosts.size > 1
+    /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
+    fun refreshPrompt(q: Waiting.Question) {
+        scope.launch {
+            repeat(4) {
+                val found = runCatching {
+                    val session = container.hosts.session(q.machineId) ?: return@runCatching null
+                    val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                    com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text) to session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
+                }.getOrNull() ?: return@repeat
+                val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
+                val (prompt, status) = found
+                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt) else askedCache.remove(key)
+                if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) return@launch
+                delay(1_500)
+            }
+        }
+    }
+
+    /** Suppressed questions stay under watch: a follow-up on the same sequence reappears. */
+    LaunchedEffect(handled.keys.toList()) {
+        while (true) {
+            delay(10_000)
+            handled.keys.filter { it.startsWith("agent/") }.forEach { key ->
+                val agent = agents.firstOrNull { "${it.key}/${it.agent.stateChangeSeq}" == key } ?: return@forEach
+                if (agent.agent.agentStatus == AgentStatus.Blocked) refreshPrompt(Waiting.Question(agent, null))
+            }
+        }
+    }
 
     val guard = com.makefunstuff.herdr.ui.common.LocalGuard.current
     val view = LocalView.current
+    var askedNonce by remember { mutableStateOf(0) }
 
     fun press(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         if (!isSimplePrompt(prompt)) { context.toast("Answer this one in the chat"); return }
@@ -312,7 +320,7 @@ fun TasksScreen(
                     stagedAlways = false; stagedKey = null
                     if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
                         deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
-                        draftBackup = q.key to text
+                        draftBackup = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}" to text
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
                     } else refusal = Refusal(it.message ?: "Couldn't send that")
@@ -779,7 +787,8 @@ fun TasksScreen(
     why?.let { a -> container.hosts.session(a.machineId)?.let { ExplainSheet(it, a.agent.paneId, onDismiss = { why = null }) } }
     reply?.let { r ->
         val backup = draftBackup
-        var text by remember(r) { mutableStateOf(if (backup?.first == r.item.key) backup.second else "") }
+        val recoveryKey = (r as? Reply.ToAgent)?.let { "${it.item.key}/${it.item.agent.agent.stateChangeSeq}/${it.prompt?.identity()}" }.orEmpty()
+        var text by remember(r) { mutableStateOf(if (backup?.first == recoveryKey) backup.second else "") }
         val dismiss = { reply = null }
         val denyReply = (r as? Reply.ToAgent)?.mode == ReplyMode.Deny
         BoardPanel(

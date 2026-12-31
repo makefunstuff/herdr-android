@@ -301,7 +301,7 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
-private val GRANT_SCOPE = Regex("""always allow|don'?t ask again|future sessions|for this session|during this session|\bremember\b""", RegexOption.IGNORE_CASE)
+private val GRANT_SCOPE = Regex("""always allow|don'?t ask again|future sessions|for this session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""", RegexOption.IGNORE_CASE)
 
 /** The option that grants permanently: its label or its described scope says so. */
 fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
