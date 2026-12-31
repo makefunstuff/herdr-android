@@ -15,6 +15,13 @@ class DecisionStackTest {
     }
 
     @Test
+    fun bareCommandIsAPermissionEvenWithoutAHeader() {
+        val p = BlockedPrompt.parse(" git push\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n")!!
+        assertTrue(p.hasCommand)
+        assertTrue(isPermission(p))
+    }
+
+    @Test
     fun scopedLabelIsClassifiedFromTheOptionItself() {
         val p = BlockedPrompt.parse(" Allow it?\n\n→ Allow for this session\n  Allow for future sessions\n  Deny\n")!!
         assertEquals(0, p.grantIndex())

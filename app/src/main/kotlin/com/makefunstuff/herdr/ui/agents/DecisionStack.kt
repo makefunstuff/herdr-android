@@ -64,7 +64,7 @@ import com.makefunstuff.herdr.ui.theme.Space
 
 /** Full identity of a displayed prompt: every detail, choice, description and step. */
 fun BlockedPrompt.identity(): String =
-    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString()).joinToString("\u0001")
+    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString()).joinToString("\u0001")
 
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
@@ -319,7 +319,8 @@ fun BlockedPrompt.isScopedOption(index: Int): Boolean =
         options[index].description?.replace('\u2019', '\u0027')?.contains(GRANT_SCOPE) == true)
 
 fun isPermission(prompt: BlockedPrompt?): Boolean =
-    prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
+    prompt != null && (prompt.hasCommand || prompt.hasTarget ||
+        prompt.details.any { it.startsWith("$ ") } ||
         prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true ||
         prompt.grantIndex() != null)
 
@@ -445,7 +446,19 @@ fun DecisionCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         StatTile(diff?.let { "+${it.added}" } ?: prAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: prAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(ev?.checks?.text ?: prAnswer?.pr?.checks?.let { com.makefunstuff.herdr.core.shepherdr.Worktree.checksLine(it) } ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
+                        StatTile(
+                            ev?.checks?.let { checks ->
+                                checks.text.takeIf { it.isNotBlank() }
+                                    ?: if (checks.state == "none") "No checks" else "Unavailable"
+                            } ?: prAnswer?.pr?.let { pr ->
+                                when {
+                                    !pr.checksError.isNullOrBlank() -> "Unavailable"
+                                    pr.checks.isEmpty() -> "No checks"
+                                    else -> com.makefunstuff.herdr.core.shepherdr.Worktree.checksLine(pr.checks).ifEmpty { "No checks" }
+                                }
+                            } ?: "\u2014",
+                            "Checks", c.muted, Modifier.weight(1f),
+                        )
                     }
                     DeckFooter("Inspect diff" to onInspect)
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&

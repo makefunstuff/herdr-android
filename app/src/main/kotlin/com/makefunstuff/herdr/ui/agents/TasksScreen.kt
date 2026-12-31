@@ -7,6 +7,7 @@ import com.makefunstuff.herdr.ui.manage.ExplainSheet
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.platform.LocalView
 import com.makefunstuff.herdr.ui.design.confirmTap
+import com.makefunstuff.herdr.ui.common.copyToClipboard
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.guard.Guarded
 
@@ -31,6 +32,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import com.makefunstuff.herdr.core.home.HomeBoard
 import com.makefunstuff.herdr.ui.design.HerdrChip
+import com.makefunstuff.herdr.ui.design.HerdrSheet
+import com.makefunstuff.herdr.ui.design.SheetTitle
 import com.makefunstuff.herdr.ui.design.LoadingState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -293,9 +296,9 @@ fun TasksScreen(
         if (q.key in busy) return
         busy[q.key] = "Sending"
         val draftKey = com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId)
-        val previousDraft = if (r.mode == ReplyMode.Deny) container.drafts.get(draftKey) else null
-        // Persist the pending reply before No is sent, so cancellation cannot lose it.
-        if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.add(draftKey, text)
+        val pendingKey = draftKey + "/pending-deny-reply"
+        // Keep the reply separate from the chat draft until recovery. No is not sent yet.
+        if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.put(pendingKey, text)
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
@@ -325,21 +328,27 @@ fun TasksScreen(
                 "Sent: $text"
             }
                 .onSuccess {
-                    if (r.mode == ReplyMode.Deny) container.drafts.put(draftKey, previousDraft.orEmpty())
+                    if (r.mode == ReplyMode.Deny) container.drafts.put(pendingKey, "")
                     handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
-                    if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
-                        deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
-                        draftBackup = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}" to text
-                        if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId), text)
-                        context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
-                        refusal = null
-                    } else {
-                        if (r.mode == ReplyMode.Deny) container.drafts.put(draftKey, previousDraft.orEmpty())
-                        refusal = Refusal(it.message ?: "Couldn't send that")
+                    when {
+                        // The coroutine was cancelled after No may have gone through. Keep the
+                        // separate pending copy; the chat recovers it once, without touching edits.
+                        it is kotlinx.coroutines.CancellationException -> Unit
+                        it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered -> {
+                            deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
+                            draftBackup = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}" to text
+                            context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
+                            refusal = null
+                        }
+                        else -> {
+                            // No was not sent, so there is nothing to recover in the chat.
+                            if (r.mode == ReplyMode.Deny) container.drafts.put(pendingKey, "")
+                            refusal = Refusal(it.message ?: "Couldn't send that")
+                        }
                     }
                 }
             busy.remove(q.key)
@@ -469,8 +478,9 @@ fun TasksScreen(
     val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = hosts.filter { it.online }
+    var fleetChooser by remember { mutableStateOf(false) }
     val openDrawer = LocalBarDrawer.current
-    fun openFleet() { if (openDrawer != null) openDrawer() else onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } }
+    fun openFleet() { if (openDrawer != null) openDrawer() else fleetChooser = true }
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val deckIndex = deckQueue.indexOfFirst { it.key == focusedKey }.takeIf { it >= 0 } ?: 0
     LaunchedEffect(deckQueue) {
@@ -532,7 +542,14 @@ fun TasksScreen(
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             // A hosted PR's changed-files view is the exact comparison; never substitute a
             // working-tree diff with a different base.
-            if (w.task.pr.startsWith("http") && context.openUrl(w.task.pr.trimEnd('/') + "/files")) return@launch
+            if (w.task.pr.startsWith("http")) {
+                val files = w.task.pr.trimEnd('/') + "/files"
+                if (!context.openUrl(files)) {
+                    // Never substitute a local checkout with a different base or working tree.
+                    context.copyToClipboard("Hosted PR", files, "Couldn't open it; the exact PR link is copied")
+                }
+                return@launch
+            }
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
             val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id }
             if (folderInfo?.folder.isNullOrBlank() || (folderInfo?.machine != null && there == null)) openTask(w)
@@ -584,12 +601,6 @@ fun TasksScreen(
         },
     ) { padding ->
         when {
-            hosts.none { it.machine.enabled } -> EmptyState(
-                "No machines enabled",
-                "Enable a machine in Settings to see its tasks and agents here.",
-                icon = HerdrIcons.Server,
-            ) { PrimaryButton("Manage machines") { nav.navigate(Routes.SETTINGS) } }
-
             hosts.isEmpty() -> EmptyState(
                 "No machines yet",
                 "Add a machine that runs herdr. Its tasks and agents show up here, the ones waiting on you first.",
@@ -634,17 +645,28 @@ fun TasksScreen(
                                 prAnswer = null
                                 lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                                     while (true) {
-                                        if (w is Waiting.Task && w.task.status == WorkStatus.Ready) {
-                                            val session = container.hosts.session(w.machineId)
-                                            val board = session?.awaitWorkBoard()
-                                            val evidence = runCatching { board?.evidence(w.task) }.getOrNull()
-                                            readyEvidence = evidence
-                                            prAnswer = if (evidence == null) {
-                                                val ref = PrRef.parse(w.task.pr)
-                                                val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
-                                                val boardPr = runCatching { board?.pullRequest(w.task) }.getOrNull()
-                                                (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) }
-                                            } else null
+                                        try {
+                                            if (w is Waiting.Task && w.task.status == WorkStatus.Ready) {
+                                                val session = container.hosts.session(w.machineId)
+                                                val board = session?.awaitWorkBoard()
+                                                val evidence = runCatching { board?.evidence(w.task) }.getOrNull()
+                                                readyEvidence = evidence
+                                                val body = evidence?.evidence
+                                                // A summary-only evidence answer does not suppress the
+                                                // optional diff/check lookup. Fetch whatever is missing.
+                                                val needsPr = body?.diff == null || body?.checks?.text.isNullOrBlank()
+                                                if (needsPr) {
+                                                    val ref = PrRef.parse(w.task.pr)
+                                                    val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
+                                                    val boardPr = runCatching { board?.pullRequest(w.task) }.getOrNull()
+                                                    prAnswer = (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) } ?: boardPr
+                                                } else prAnswer = null
+                                            }
+                                        } catch (c: kotlinx.coroutines.CancellationException) {
+                                            throw c
+                                        } catch (_: Exception) {
+                                            // A disconnected board or changed source must not crash
+                                            // the home screen; the next pass retries with no stats.
                                         }
                                         delay(30_000)
                                     }
@@ -710,7 +732,7 @@ fun TasksScreen(
                     onOpen = ::openAgent, onMenu = { a, t -> menuAgent = a to t },
                     more = ::sheetActions,
                 )
-                if (shown == TaskFilter.All) section("Pinned", "Pinned · ${pinnedRows.size}", pinnedRows, showAll = true, onMore = {}, lines)
+                if (stackMode || shown == TaskFilter.All) section("Pinned", "Pinned · ${pinnedRows.size}", pinnedRows, showAll = true, onMore = {}, lines)
                 if (on(TaskFilter.NeedsYou) && !stackMode) {
                     item(key = "h-needs") {
                         SectionHeading(
@@ -792,6 +814,29 @@ fun TasksScreen(
                     }
                 }
                 }
+            }
+        }
+    }
+
+    if (fleetChooser) {
+        HerdrSheet(onDismissRequest = { fleetChooser = false }) {
+            SheetTitle("Fleet", "Choose a machine or space")
+            if (hosts.isEmpty()) {
+                Text("No machines yet. Add one in Settings.", Modifier.padding(horizontal = Space.screen, vertical = Space.m))
+            } else hosts.forEach { host ->
+                val status = when {
+                    !host.machine.enabled -> "Disabled"
+                    host.online -> "Online"
+                    else -> "Offline"
+                }
+                Text(
+                    "${host.machine.label} · $status",
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        fleetChooser = false
+                        panes.open(nav, Routes.machine(host.machine.id))
+                    }.padding(horizontal = Space.screen, vertical = Space.m),
+                )
             }
         }
     }

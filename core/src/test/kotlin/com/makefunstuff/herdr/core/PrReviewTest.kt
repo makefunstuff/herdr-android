@@ -57,6 +57,7 @@ class PrReviewTest {
         assertEquals(PrRef("o", "r.js", 7), PrRef.parse("https://github.com/o/r.js/pull/7/files"))
         assertNull(PrRef.parse("https://gitlab.com/o/r/-/merge_requests/7"))
         assertNull(PrRef.parse(""))
+        assertNull(PrRef.parse("https://github.com/o/r/pull/999999999999999999999999"))
     }
 
     @Test

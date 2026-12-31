@@ -24,6 +24,10 @@ data class BlockedPrompt(
     val cursor: Int = options.getOrNull(selected)?.row ?: selected,
     /** False when the screen was cut before the whole request was visible (inline actions need the full text). */
     val complete: Boolean = true,
+    /** A command or executable was visible in the request context. */
+    val hasCommand: Boolean = false,
+    /** An absolute folder or file target was visible in the request context. */
+    val hasTarget: Boolean = false,
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -121,7 +125,8 @@ data class BlockedPrompt(
         other != null && other.question == question && other.details.map(::steady) == details.map(::steady) &&
             other.options.map { it.label } == options.map { it.label } &&
             other.options.map { it.description } == options.map { it.description } &&
-            other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect
+            other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
+            other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget
 
     private fun steady(line: String): String = withoutCountdown(line)
 
@@ -236,25 +241,33 @@ data class BlockedPrompt(
             }
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
-            val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*"""))
+            val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
+                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) }
             // A permission needs its actual command or trust target, not prose around it.
             val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
+            val commandBlock = lines.indices.any { i ->
+                if (!SOFT_RULE.matches(lines[i].trim())) return@any false
+                val rest = lines.drop(i + 1)
+                val body = rest.takeWhile { !SOFT_RULE.matches(it.trim()) }
+                rest.size > body.size && body.any { it.isNotBlank() }
+            }
             val commandLike = above.any { line ->
                 val s = line.trim()
-                s.startsWith("$ ") || (!s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) && commandWord.containsMatchIn(s))
-            }
-            val targetLike = above.any { line ->
+                s.startsWith("$ ") || s.startsWith("/") ||
+                    (!s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) && commandWord.containsMatchIn(s))
+            } || commandBlock
+            val targetLike = lines.any { line ->
                 val s = line.trim()
-                s.contains("/") && !s.contains("://") && !s.startsWith("See ")
+                (s.startsWith("/") || s.startsWith("~/")) && !s.contains("://")
             }
-            val trustPrompt = question.contains("trust", ignoreCase = true)
+            val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
             val complete = !contextCut && content.isNotEmpty() && when {
                 trustPrompt -> targetLike
                 grants || permissionHeading -> commandLike || (!generic && !permissionHeading)
                 else -> content.size > 1 || !generic
             }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
-            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
+            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete, hasCommand = commandLike, hasTarget = targetLike)
         }
 
         /**

@@ -971,6 +971,7 @@ fun scenes(): List<Scene> = listOf(
     // a terminal; the Chat tab beside the spaces.
     Scene("wide-empty", widthDp = 1280, heightDp = 800, setup = { home() }),
     Scene("wide", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { tapText("Open chat") }),
+    Scene("wide-fleet", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { settle(); tapText("Fleet"); settle() }),
     Scene("wide-terminal", route = Routes.terminal(DEVBOX, APP_SHELL), widthDp = 840, heightDp = 940),
     // A space tapped in the sidebar shows in the Chat tab, also from a screen the tab had open (issue #101: the
     // terminal opened from herdr-android's chat stayed, though website was marked as picked).

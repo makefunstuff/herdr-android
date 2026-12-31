@@ -29,7 +29,7 @@ data class PrRef(val owner: String, val name: String, val number: Int) {
     companion object {
         private val LINK = Regex("""github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)""")
 
-        fun parse(url: String): PrRef? = LINK.find(url)?.let { m -> PrRef(m.groupValues[1], m.groupValues[2], m.groupValues[3].toInt()) }
+        fun parse(url: String): PrRef? = LINK.find(url)?.let { m -> m.groupValues[3].toIntOrNull()?.let { number -> PrRef(m.groupValues[1], m.groupValues[2], number) } }
     }
 }
 

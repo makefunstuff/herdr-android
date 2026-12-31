@@ -81,6 +81,22 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun partialCropsAndArbitraryCommandsAreStructural() {
+        val codex = screen("codex-permission.txt")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(codex.lines().filterNot { it.trim().startsWith("$ ") }.joinToString("\n"))).complete)
+        val trust = screen("codex-trust.txt").lines().filterNot { it.trim().startsWith("/tmp/") }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(trust)).complete)
+
+        val claude = screen("claude-permission.txt")
+        listOf("ls -la", "/usr/bin/gradle", "./gradlew").forEach { command ->
+            val parsed = assertNotNull(BlockedPrompt.parse(claude.replace("touch b.txt", command)))
+            assertTrue(parsed.complete, command)
+            assertTrue(parsed.hasCommand, command)
+        }
+        assertTrue(!assertNotNull(BlockedPrompt.parse(claude.replace("touch b.txt", ""))).complete)
+    }
+
+    @Test
     fun piSelectList() {
         val screen = " Allow the extension to run git push?\n\n  Allow once\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
         val p = assertNotNull(BlockedPrompt.parse(screen))
