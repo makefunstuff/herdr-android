@@ -161,8 +161,10 @@ fun TasksScreen(
     var askedNonce by remember { mutableStateOf(0) }
     var stagedAlways by remember { mutableStateOf(false) }
     val deckContentTop = remember { androidx.compose.runtime.mutableStateOf(Float.NaN) }
+    var deckScrollNonce by remember { mutableStateOf(0) }
     var stagedKey by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
+    var deniedReplyKey by remember { mutableStateOf<String?>(null) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var allIdle by rememberSaveable { mutableStateOf(false) }
     // Cards answered here, by key, with how they stood; and the ones whose answer is on its way.
@@ -210,8 +212,10 @@ fun TasksScreen(
                     val pane = core.get(HcMapping.address(q.agent.agent.paneId)!!)
                     if ((pane.statusMs ?: pane.createdMs) != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 } else {
-                    val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
-                    if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                    val port = api as? com.makefunstuff.herdr.core.chat.ClassicAgentPort
+                    val record = port?.record(q.agent.agent.paneId) ?: error("The agent is gone. Look at it again.")
+                    if (record.agentStatus != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
+                    if (record.stateChangeSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 }
                 AgentInput.choose(api, q.agent.agent.paneId, prompt, index, named = true)
                 session.refresh()
@@ -232,8 +236,12 @@ fun TasksScreen(
 
     /** An answer from the card; a permanent "always allow" asks for the fingerprint first, as on the chat's card and the notification. */
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
-        if (prompt.role(index) == OptionRole.Always) {
-            guard.run(Guarded.AlwaysAllow, "${prompt.shortLabel(index)}?", prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question) { press(q, prompt, index) }
+        // A permanent grant, or any option carrying its own scope description, asks for the
+        // fingerprint first with that scope visible.
+        if (prompt.role(index) == OptionRole.Always || !prompt.options[index].description.isNullOrBlank()) {
+            val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
+                ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
+            guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
         } else press(q, prompt, index)
     }
 
@@ -254,8 +262,10 @@ fun TasksScreen(
                     val pane = core.get(HcMapping.address(q.agent.agent.paneId)!!)
                     if ((pane.statusMs ?: pane.createdMs) != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 } else {
-                    val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
-                    if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                    val port = api as? com.makefunstuff.herdr.core.chat.ClassicAgentPort
+                    val record = port?.record(q.agent.agent.paneId) ?: error("The agent is gone. Look at it again.")
+                    if (record.agentStatus != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
+                    if (record.stateChangeSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 }
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
@@ -272,6 +282,7 @@ fun TasksScreen(
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
                     if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
+                        deniedReplyKey = q.key
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
                     } else refusal = Refusal(it.message ?: "Couldn't send that")
@@ -487,9 +498,7 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                val listTop = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.offset?.toFloat() ?: 0f
-                val listHeight = listState.layoutInfo.viewportSize.height.toFloat()
-                if (deckInfo != null && deckContentTop.value.isFinite() && deckContentTop.value >= listTop && deckContentTop.value + 200f <= listTop + listHeight) {
+                if (deckInfo != null && deckInfo.offset + deckInfo.size > 160) {
                     androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
@@ -502,7 +511,7 @@ fun TasksScreen(
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
-                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
+                        SecondaryButton("Back to decision", onClick = { deckScrollNonce++; scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -537,29 +546,14 @@ fun TasksScreen(
                 icon = if (hosts.any { it.online }) HerdrIcons.ClipboardList else HerdrIcons.Server,
             )
 
-            else -> LazyColumn(
+            else -> Column(Modifier.padding(padding)) {
+                TasksDeckHeader(onlineHosts, activeCount, stackMode, { stackMode = it }, { openFleet() })
+                LazyColumn(
                 state = listState,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.weight(1f),
                 // Room under the last row for the + button.
                 contentPadding = PaddingValues(bottom = if (deckShown) 180.dp else 96.dp),
             ) {
-                item(key = "deck-header") {
-                    androidx.compose.foundation.layout.BoxWithConstraints(
-                        Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
-                    ) {
-                        if (maxWidth < 420.dp) {
-                            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                                FleetPill(onlineHosts.size, activeCount, onClick = { openFleet() }, modifier = Modifier.fillMaxWidth())
-                                Row(horizontalArrangement = Arrangement.End) { StackToggle(stackMode, onPick = { stackMode = it }) }
-                            }
-                        } else {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                                FleetPill(onlineHosts.size, activeCount, onClick = { openFleet() }, modifier = Modifier.weight(1f))
-                                StackToggle(stackMode, onPick = { stackMode = it })
-                            }
-                        }
-                    }
-                }
                 if (stackMode) {
                     if (deckQueue.isNotEmpty()) {
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
@@ -586,9 +580,9 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId), onContentPosition = { deckContentTop.value = it - (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.offset?.toFloat() ?: 0f) },
-                                onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
-                                onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
+                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId to deckScrollNonce), onContentPosition = { deckContentTop.value = it },
+                                onPrev = { deckScrollNonce++; focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
+                                onNext = { deckScrollNonce++; focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
@@ -721,6 +715,7 @@ fun TasksScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -759,7 +754,7 @@ fun TasksScreen(
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy) { say(r, text.trim()) }
+                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy && deniedReplyKey != r.item.key) { say(r, text.trim()) }
             },
         ) {
             (r as? Reply.ToAgent)?.prompt?.question?.let {
@@ -816,6 +811,32 @@ fun TasksScreen(
             },
             confirm = { run -> guard.run(Guarded.Merge, "Accept ${t.name}?", t.title) { view.confirmTap(); run() } },
         )
+    }
+}
+
+/** The fleet pill and view toggle, pinned above the list so they stay reachable. */
+@Composable
+private fun TasksDeckHeader(
+    onlineHosts: List<com.makefunstuff.herdr.core.host.HostState>,
+    activeCount: Int,
+    stackMode: Boolean,
+    onStackMode: (Boolean) -> Unit,
+    onFleet: () -> Unit,
+) {
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
+    ) {
+        if (maxWidth < 420.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                FleetPill(onlineHosts.size, activeCount, onClick = onFleet, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.End) { StackToggle(stackMode, onPick = onStackMode) }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                FleetPill(onlineHosts.size, activeCount, onClick = onFleet, modifier = Modifier.weight(1f))
+                StackToggle(stackMode, onPick = onStackMode)
+            }
+        }
     }
 }
 

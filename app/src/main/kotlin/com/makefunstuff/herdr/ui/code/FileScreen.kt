@@ -82,7 +82,7 @@ fun FileScreen(nav: NavController, spot: CodeSpot, path: String, line: Int?) {
     val view by container.code.view.collectAsStateWithLifecycle()
     val notes by container.code.notes.collectAsStateWithLifecycle()
     var again by remember { mutableIntStateOf(if (spot.fresh) 1 else 0) }
-    val file = rememberLoad("file:${spot.machine}:${spot.dir}:$path", container.code.cache, again) { session.code().read(spot.dir, path) }
+    val file = rememberLoad("file:${spot.machine}:${spot.dir}:$path", container.code.cache, again, fresh = spot.fresh) { session.code().read(spot.dir, path) }
 
     val name = path.substringAfterLast('/')
     val folder = path.substringBeforeLast('/', "")

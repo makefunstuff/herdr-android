@@ -380,7 +380,7 @@ fun DecisionCard(
                     }
                 }
                 val answerRows = if (prompt != null && isSimplePrompt(prompt)) prompt.options.indices.filter { prompt.role(it) != OptionRole.Custom && prompt.role(it) != OptionRole.Chat } else emptyList()
-                if (!permission && prompt != null && answerRows.size in 1..6) {
+                if (prompt != null && answerRows.size in 1..6) {
                     val p = prompt
                     answerRows.forEach { i ->
                         OptionCard(
@@ -548,7 +548,7 @@ fun DecisionDockFor(
                 voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } xor (p.customIndex != null))) "Reply" else "Open chat",
                 primaryLabel = when {
                     p == null || !simple -> "Open chat"
-                    alwaysAllow && alwaysIndex != null -> "Always allow"
+                    alwaysAllow && alwaysIndex != null -> p.options[alwaysIndex].label.let { if (it.length <= 32) it else "Always allow" }
                     actionable != null -> p.shortLabel(actionable)
                     else -> "Open chat"
                 },
