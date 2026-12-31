@@ -284,7 +284,7 @@ fun TasksScreen(
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
-        if (prompt.isScopedOption(index) || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
+        if (shouldGuardAlways(prompt, index)) {
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
@@ -296,9 +296,9 @@ fun TasksScreen(
         if (q.key in busy) return
         busy[q.key] = "Sending"
         val draftKey = com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId)
-        val pendingKey = draftKey + "/pending-deny-reply"
-        // Keep the reply separate from the chat draft until recovery. No is not sent yet.
-        if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.put(pendingKey, text)
+        val attempt = "${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()?.hashCode()?.toString(16)}"
+        // Keep each reply separate from the chat draft until recovery. No is not sent yet.
+        if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.addPendingReply(draftKey, attempt, text)
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
@@ -328,7 +328,7 @@ fun TasksScreen(
                 "Sent: $text"
             }
                 .onSuccess {
-                    if (r.mode == ReplyMode.Deny) container.drafts.put(pendingKey, "")
+                    if (r.mode == ReplyMode.Deny) container.drafts.clearPendingReply(draftKey, attempt)
                     handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
@@ -346,7 +346,7 @@ fun TasksScreen(
                         }
                         else -> {
                             // No was not sent, so there is nothing to recover in the chat.
-                            if (r.mode == ReplyMode.Deny) container.drafts.put(pendingKey, "")
+                            if (r.mode == ReplyMode.Deny) container.drafts.clearPendingReply(draftKey, attempt)
                             refusal = Refusal(it.message ?: "Couldn't send that")
                         }
                     }
@@ -474,10 +474,11 @@ fun TasksScreen(
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
             .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
     }
-    val onlineIds = hosts.filter { it.online }.map { it.machine.id }.toSet()
+    val enabledHosts = hosts.filter { it.machine.enabled }
+    val onlineIds = enabledHosts.filter { it.online }.map { it.machine.id }.toSet()
     val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
-    val onlineHosts = hosts.filter { it.online }
+    val onlineHosts = enabledHosts.filter { it.online }
     var fleetChooser by remember { mutableStateOf(false) }
     val openDrawer = LocalBarDrawer.current
     fun openFleet() { if (openDrawer != null) openDrawer() else fleetChooser = true }
@@ -560,7 +561,7 @@ fun TasksScreen(
     var adding by remember { mutableStateOf(false) }
     val connecting = hosts.count { it.status is com.makefunstuff.herdr.core.host.HostStatus.Connecting }
 
-    val deckShown = stackMode && deckQueue.isNotEmpty()
+    val deckShown = stackMode && enabledHosts.isNotEmpty() && deckQueue.isNotEmpty()
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = Herdr.colors.ground,
@@ -597,7 +598,7 @@ fun TasksScreen(
         },
         floatingActionButton = {
             // 3.1's + menu: New task, the Assistant, Start an agent.
-            if (hosts.any { it.online }) HerdrFab(null, "New task, Assistant or agent") { adding = true }
+            if (enabledHosts.any { it.online }) HerdrFab(null, "New task, Assistant or agent") { adding = true }
         },
     ) { padding ->
         when {
@@ -606,6 +607,12 @@ fun TasksScreen(
                 "Add a machine that runs herdr. Its tasks and agents show up here, the ones waiting on you first.",
                 icon = HerdrIcons.Server,
             ) { PrimaryButton("Add machine") { nav.navigate(Routes.edit()) } }
+
+            hosts.none { it.machine.enabled } -> EmptyState(
+                "No machines enabled",
+                "Enable a machine in Settings to see its tasks and agents here.",
+                icon = HerdrIcons.Server,
+            ) { PrimaryButton("Manage machines") { nav.navigate(Routes.SETTINGS) } }
 
             agents.isEmpty() && boards.isEmpty() && hosts.none { it.online } && connecting > 0 ->
                 Box(Modifier.padding(padding).fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -843,7 +850,7 @@ fun TasksScreen(
 
     if (adding) {
         NewMenu(
-            hosts.filter { it.online }, onDismiss = { adding = false },
+            hosts.filter { it.machine.enabled && it.online }, onDismiss = { adding = false },
             onTask = { mid -> adding = false; panes.open(nav, Routes.start(mid)) },
             onAssistant = { mid -> adding = false; panes.open(nav, Routes.coordinator(mid)) },
             onAgent = { mid -> adding = false; panes.open(nav, Routes.start(mid)) },

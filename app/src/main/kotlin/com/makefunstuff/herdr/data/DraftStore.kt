@@ -31,6 +31,42 @@ class DraftStore(context: Context) {
         _added.tryEmit(key)
     }
 
+    /** Adds one failed denial reply to the chat's ordered recovery queue. */
+    @Synchronized
+    fun addPendingReply(chatKey: String, attempt: String, text: String) {
+        val queueKey = "$chatKey/pending-deny-replies"
+        val ids = get(queueKey).lines().filter { it.isNotBlank() }
+        if (attempt !in ids) put(queueKey, (ids + attempt).joinToString("\n"))
+        put("$chatKey/pending-deny-reply/$attempt", text)
+    }
+
+    /** The pending replies in the order their denials were sent. */
+    fun pendingReplies(chatKey: String): List<Pair<String, String>> =
+        get("$chatKey/pending-deny-replies").lines().filter { it.isNotBlank() }.mapNotNull { attempt ->
+            get("$chatKey/pending-deny-reply/$attempt").takeIf { it.isNotBlank() }?.let { attempt to it }
+        }
+
+    /** Clears only [attempt], leaving other failed messages queued. */
+    @Synchronized
+    fun clearPendingReply(chatKey: String, attempt: String) {
+        put("$chatKey/pending-deny-reply/$attempt", "")
+        val queueKey = "$chatKey/pending-deny-replies"
+        val remaining = get(queueKey).lines().filter { it.isNotBlank() && it != attempt }
+        put(queueKey, remaining.joinToString("\n"))
+    }
+
+    /** Merges every pending reply once, in order, without replacing edits already in the draft. */
+    @Synchronized
+    fun recoverPendingReplies(chatKey: String): String {
+        val pending = pendingReplies(chatKey)
+        pending.forEach { (attempt, text) ->
+            put(chatKey, ShareText.intoDraft(get(chatKey), text))
+            clearPendingReply(chatKey, attempt)
+        }
+        if (pending.isNotEmpty()) _added.tryEmit(chatKey)
+        return get(chatKey)
+    }
+
     companion object {
         /** An agent's chat: one draft per pane on each machine. */
         fun agent(machineId: String, paneId: String) = "agent/$machineId/$paneId"

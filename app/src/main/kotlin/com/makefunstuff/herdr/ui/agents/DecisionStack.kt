@@ -192,12 +192,17 @@ fun DecisionDeck(
 private fun DeckNav(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val c = Herdr.colors
     Box(
-        Modifier.size(40.dp).clip(HerdrShapes.Pill).background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Pill)
+        Modifier.size(48.dp)
             .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = if (enabled) c.text else c.off, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier.size(40.dp).clip(HerdrShapes.Pill).background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Pill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = if (enabled) c.text else c.off, modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -301,28 +306,34 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
-private val GRANT_SCOPE = Regex("""always allow|don['’]?t ask again|future sessions|for this session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""", RegexOption.IGNORE_CASE)
-
-/** The option that grants permanently: its label or its described scope says so. */
-fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
-
-/** Whether an option is an affirmative choice, not a denial or a reply row. */
-fun BlockedPrompt.isAffirmativeOption(index: Int): Boolean = when (role(index)) {
-    OptionRole.Yes, OptionRole.Always -> true
-    else -> options[index].label.trim().matches(Regex("""(?i)(yes|allow|approve|trust|continue|ok)\b.*"""))
-}
-
-/** Whether an option carries a permanent or session grant scope (label or description). */
-fun BlockedPrompt.isScopedOption(index: Int): Boolean =
-    isAffirmativeOption(index) && (role(index) == OptionRole.Always ||
-        options[index].label.replace('\u2019', '\u0027').contains(GRANT_SCOPE) ||
-        options[index].description?.replace('\u2019', '\u0027')?.contains(GRANT_SCOPE) == true)
-
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.hasCommand || prompt.hasTarget ||
         prompt.details.any { it.startsWith("$ ") } ||
         prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true ||
-        prompt.grantIndex() != null)
+        prompt.grantIndex() != null ||
+        prompt.options.any { it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*""")) })
+
+/** A scoped choice, or a permission row whose own scope description must be confirmed. */
+fun shouldGuardAlways(prompt: BlockedPrompt, index: Int): Boolean =
+    prompt.isScopedOption(index) || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())
+
+/** Checks words for a Ready card: known evidence states are explicit; unknown evidence falls through to PR data. */
+fun decisionChecksText(evidence: V2Evidence?, prAnswer: com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?): String {
+    val checks = evidence?.evidence?.checks
+    checks?.text?.takeIf { it.isNotBlank() }?.let { return it }
+    when (checks?.state?.lowercase()) {
+        "failed" -> return "Failed"
+        "running" -> return "Running"
+        "passed" -> return "Passed"
+        "none" -> return "No checks"
+    }
+    val pr = prAnswer?.pr ?: return "\u2014"
+    return when {
+        !pr.checksError.isNullOrBlank() -> "Unavailable"
+        pr.checks.isEmpty() -> "No checks"
+        else -> com.makefunstuff.herdr.core.shepherdr.Worktree.checksLine(pr.checks).ifEmpty { "No checks" }
+    }
+}
 
 /**
  * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
@@ -446,19 +457,7 @@ fun DecisionCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         StatTile(diff?.let { "+${it.added}" } ?: prAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: prAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(
-                            ev?.checks?.let { checks ->
-                                checks.text.takeIf { it.isNotBlank() }
-                                    ?: if (checks.state == "none") "No checks" else "Unavailable"
-                            } ?: prAnswer?.pr?.let { pr ->
-                                when {
-                                    !pr.checksError.isNullOrBlank() -> "Unavailable"
-                                    pr.checks.isEmpty() -> "No checks"
-                                    else -> com.makefunstuff.herdr.core.shepherdr.Worktree.checksLine(pr.checks).ifEmpty { "No checks" }
-                                }
-                            } ?: "\u2014",
-                            "Checks", c.muted, Modifier.weight(1f),
-                        )
+                        StatTile(decisionChecksText(evidence, prAnswer), "Checks", c.muted, Modifier.weight(1f))
                     }
                     DeckFooter("Inspect diff" to onInspect)
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&

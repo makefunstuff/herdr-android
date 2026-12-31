@@ -83,7 +83,8 @@ class BlockedPromptTest {
     @Test
     fun partialCropsAndArbitraryCommandsAreStructural() {
         val codex = screen("codex-permission.txt")
-        assertTrue(!assertNotNull(BlockedPrompt.parse(codex.lines().filterNot { it.trim().startsWith("$ ") }.joinToString("\n"))).complete)
+        val cropped = assertNotNull(BlockedPrompt.parse(codex.lines().filterNot { it.trim().startsWith("$ ") }.joinToString("\n")))
+        assertTrue(!cropped.complete, cropped.toString())
         val trust = screen("codex-trust.txt").lines().filterNot { it.trim().startsWith("/tmp/") }.joinToString("\n")
         assertTrue(!assertNotNull(BlockedPrompt.parse(trust)).complete)
 
@@ -94,6 +95,27 @@ class BlockedPromptTest {
             assertTrue(parsed.hasCommand, command)
         }
         assertTrue(!assertNotNull(BlockedPrompt.parse(claude.replace("touch b.txt", ""))).complete)
+    }
+
+    @Test
+    fun evidenceBelongsOnlyToTheCurrentRequest() {
+        val divider = "─".repeat(120)
+        val oldTrust = " old /tmp/project\n$divider\n" + screen("codex-trust.txt").lines().filterNot {
+            it.trim().startsWith("/tmp/")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldTrust)).complete)
+
+        val oldCommand = "╌".repeat(120) + "\n touch b.txt\n" + "╌".repeat(120) + "\n$divider\n" +
+            screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldCommand)).complete)
+    }
+
+    @Test
+    fun genericProseAndUnknownCommandsDoNotApprove() {
+        val prose = " Bash command\n Create file b.txt\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(prose)).complete)
+        val terraform = " terraform apply\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(terraform)).complete)
     }
 
     @Test

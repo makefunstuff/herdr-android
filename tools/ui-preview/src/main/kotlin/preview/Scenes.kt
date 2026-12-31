@@ -270,6 +270,7 @@ fun scenes(): List<Scene> = listOf(
     // agents at work as one line with a bar, finished ones new until seen. The tall one shows all of it; then answering
     // from the card, the filter row, Mark seen, the + menu, and the agent's long-press sheet.
     Scene("agents", setup = { home() }),
+    Scene("agents-disabled", setup = { machines = machines.map { it.copy(enabled = false) } }),
     Scene("agents-all", heightDp = 1500, setup = { home() }),
     // devbox on Shepherdr 3: its tasks that ask or are ready wait on Needs you too, answered or accepted from the card.
     Scene("agents-v2", heightDp = 1700, setup = { home(); v2() }),

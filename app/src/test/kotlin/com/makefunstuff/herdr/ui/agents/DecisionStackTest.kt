@@ -1,6 +1,12 @@
 package com.makefunstuff.herdr.ui.agents
 
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.shepherdr.V2Checks
+import com.makefunstuff.herdr.core.shepherdr.V2Evidence
+import com.makefunstuff.herdr.core.shepherdr.V2EvidenceBody
+import com.makefunstuff.herdr.core.shepherdr.V2PrAnswer
+import com.makefunstuff.herdr.core.shepherdr.V2PrCheck
+import com.makefunstuff.herdr.core.shepherdr.V2PullRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +25,26 @@ class DecisionStackTest {
         val p = BlockedPrompt.parse(" git push\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n")!!
         assertTrue(p.hasCommand)
         assertTrue(isPermission(p))
+    }
+
+    @Test
+    fun sessionDescriptionIsAScopeForTheGuard() {
+        val base = BlockedPrompt.parse(" Allow the extension to run git push?\n\n→ Allow\n  Deny\n")!!
+        val p = base.copy(options = base.options.mapIndexed { i, option -> if (i == 0) option.copy(description = "For the session") else option })
+        assertEquals(0, p.grantIndex())
+        assertTrue(p.isScopedOption(0))
+        assertTrue(isPermission(p))
+        assertTrue(shouldGuardAlways(p, 0))
+    }
+
+    @Test
+    fun checksStatesAndPrFallbackAreDistinct() {
+        val failed = V2Evidence(evidence = V2EvidenceBody(checks = V2Checks(state = "failed", text = "")))
+        assertEquals("Failed", decisionChecksText(failed, null))
+        val pr = V2PrAnswer(pr = V2PullRequest(checks = listOf(V2PrCheck(name = "test", state = "fail"))))
+        assertEquals("1 failed", decisionChecksText(null, pr))
+        val unknown = V2Evidence(evidence = V2EvidenceBody(checks = V2Checks(state = "unknown", text = "")))
+        assertEquals("1 failed", decisionChecksText(unknown, pr))
     }
 
     @Test

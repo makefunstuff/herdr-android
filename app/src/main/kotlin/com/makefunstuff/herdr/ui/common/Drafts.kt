@@ -21,14 +21,9 @@ fun rememberDraft(key: String): MutableState<String> {
     val draft = remember(key) { mutableStateOf(store.get(key)) }
     /** What was last read from or written to the store: leaving the chat writes only what is newer. */
     val stored = remember(key) { arrayOf(draft.value) }
-    // A denial reply kept separately while Tasks was open is merged once, into whatever draft
-    // is current now. Clearing the pending key makes recovery idempotent across navigation.
-    val pendingKey = "$key/pending-deny-reply"
-    val pending = store.get(pendingKey)
-    if (pending.isNotBlank()) {
-        store.add(key, pending)
-        store.put(pendingKey, "")
-        val recovered = store.get(key)
+    // Failed denial replies are recovered once, in order, into whatever draft is current now.
+    val recovered = store.recoverPendingReplies(key)
+    if (recovered != draft.value) {
         stored[0] = recovered
         draft.value = recovered
     }

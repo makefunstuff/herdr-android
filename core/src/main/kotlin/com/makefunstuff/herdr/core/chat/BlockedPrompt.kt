@@ -78,6 +78,26 @@ data class BlockedPrompt(
         }
     }
 
+    private val grantScope = Regex(
+        """always allow|don['’]?t ask again|future sessions|for (this|the) session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Whether an option is an affirmative choice, not a denial or a reply row. */
+    fun isAffirmativeOption(index: Int): Boolean = when (role(index)) {
+        OptionRole.Yes, OptionRole.Always -> true
+        else -> options[index].label.trim().matches(Regex("""(?i)(yes|allow|approve|trust|continue|ok)\b.*"""))
+    }
+
+    /** Whether this affirmative choice grants a permanent or session-scoped permission. */
+    fun isScopedOption(index: Int): Boolean =
+        isAffirmativeOption(index) && (role(index) == OptionRole.Always ||
+            options[index].label.replace('’', '\'').contains(grantScope) ||
+            options[index].description?.replace('’', '\'')?.contains(grantScope) == true)
+
+    /** The first option that grants a scope, if there is one. */
+    fun grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
+
     /**
      * A short label for a button: the key the menu binds goes ("Yes, proceed (y)"), a permanent
      * allow says what it allows ("Always for npm run"), and "No, and tell Claude what to do
@@ -241,30 +261,41 @@ data class BlockedPrompt(
             }
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
+            val toolHeader = Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")
             val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
-                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) }
-            // A permission needs its actual command or trust target, not prose around it.
+                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) } ||
+                above.any { it.trim().matches(toolHeader) }
+            // Only the current request may supply evidence. In particular, do not read an old
+            // path or an earlier dashed command block above a hard divider.
+            val hardStart = (0 until start).lastOrNull { HARD_RULE.matches(lines[it].trim()) }?.plus(1) ?: 0
+            val codexStart = (0 until start).lastOrNull { lines[it].trimStart().startsWith("›") }
+            val requestStart = if (codexStart != null && codexStart >= hardStart) codexStart else hardStart
+            val requestLines = lines.subList(requestStart, start)
             val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
-            val commandBlock = lines.indices.any { i ->
-                if (!SOFT_RULE.matches(lines[i].trim())) return@any false
-                val rest = lines.drop(i + 1)
+            val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh)\b""")
+            val commandBlock = requestLines.indices.any { i ->
+                if (!SOFT_RULE.matches(requestLines[i].trim())) return@any false
+                val rest = requestLines.drop(i + 1)
                 val body = rest.takeWhile { !SOFT_RULE.matches(it.trim()) }
                 rest.size > body.size && body.any { it.isNotBlank() }
             }
             val commandLike = above.any { line ->
                 val s = line.trim()
                 s.startsWith("$ ") || s.startsWith("/") ||
-                    (!s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) && commandWord.containsMatchIn(s))
-            } || commandBlock
-            val targetLike = lines.any { line ->
+                    (!s.matches(toolHeader) && commandWord.containsMatchIn(s))
+            } || commandBlock || commandMention.containsMatchIn(question)
+            val targetLike = requestLines.any { line ->
                 val s = line.trim()
                 (s.startsWith("/") || s.startsWith("~/")) && !s.contains("://")
             }
             val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
+            val permissionLike = grants || permissionHeading || rows.any {
+                it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))
+            }
             val complete = !contextCut && content.isNotEmpty() && when {
                 trustPrompt -> targetLike
-                grants || permissionHeading -> commandLike || (!generic && !permissionHeading)
-                else -> content.size > 1 || !generic
+                permissionLike || generic -> commandLike || targetLike
+                else -> true
             }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete, hasCommand = commandLike, hasTarget = targetLike)
