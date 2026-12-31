@@ -56,13 +56,16 @@ object AgentInput {
      */
     suspend fun refuseAndTell(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, text: String, named: Boolean, waitMs: Long = 4_000) {
         choose(api, paneId, asked, index, named)
-        var blocked = true
+        var status: AgentStatus? = AgentStatus.Blocked
         val until = System.currentTimeMillis() + waitMs
-        while (blocked && System.currentTimeMillis() < until) {
+        while (status == AgentStatus.Blocked && System.currentTimeMillis() < until) {
             delay(250)
-            blocked = api.status(paneId) == AgentStatus.Blocked
+            status = api.status(paneId)
         }
-        if (blocked) throw IOException("The agent is waiting on something else. Look at it again before sending.")
+        // A null status means the agent is gone (its terminal is live but empty): never type
+        // into it, and never send while it is still blocked.
+        if (status == null) throw IOException("The agent is gone. Look at it again before sending.")
+        if (status == AgentStatus.Blocked) throw IOException("The agent is waiting on something else. Look at it again before sending.")
         if (named && !api.prompt(paneId, text)) throw IOException("The agent refused the message. Look at it again before sending.")
         if (!named) api.type(paneId, text)
     }

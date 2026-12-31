@@ -228,11 +228,10 @@ fun TasksScreen(
                 if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
-                if (prompt == null || (tellIndex == null && customIndex == null)) error("Answer this one in the chat")
-                when {
-                    tellIndex != null -> AgentInput.refuseAndTell(api, q.agent.agent.paneId, prompt, tellIndex, text, named = true)
-                    customIndex != null -> AgentInput.typeAnswer(api, q.agent.agent.paneId, prompt, text, named = true)
-                    else -> error("Answer this one in the chat")
+                if (prompt == null || (r.mode == ReplyMode.Deny && tellIndex == null) || (r.mode == ReplyMode.Custom && customIndex == null)) error("Answer this one in the chat")
+                when (r.mode) {
+                    ReplyMode.Deny -> AgentInput.refuseAndTell(api, q.agent.agent.paneId, prompt, tellIndex!!, text, named = true)
+                    ReplyMode.Custom -> AgentInput.typeAnswer(api, q.agent.agent.paneId, prompt, text, named = true)
                 }
                 session.refresh()
                 "Sent: $text"
@@ -403,8 +402,17 @@ fun TasksScreen(
     }
 
     fun inspectDecision(w: Waiting) = when (w) {
-        is Waiting.Question -> panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-        is Waiting.Task -> openTask(w)
+        is Waiting.Question -> scope.launch {
+            val dir = container.hosts.session(w.machineId)?.state?.value?.snapshot?.panes
+                ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.cwd ?: it.foregroundCwd }
+            if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+        }
+        is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
+            val folder = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task)?.folder }.getOrNull()
+            if (folder.isNullOrBlank()) openTask(w)
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, folder, task = w.task.id, taskName = w.task.name), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+        } else openTask(w)
         is Waiting.Coordinator, is Waiting.Secret -> openDecision(w)
     }
     var adding by remember { mutableStateOf(false) }
@@ -524,7 +532,7 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (needsYou.isNotEmpty().not() && hosts.any { it.machine.enabled } &&
+                    } else if (handled.isEmpty() && needsYou.isNotEmpty().not() && hosts.any { it.machine.enabled } &&
                         hosts.filter { it.machine.enabled }.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
                         boardProblems.isEmpty() &&
                         boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.onShepherdr || it.shpPresent == true }.map { it.machine.id })) {

@@ -2,6 +2,8 @@ package com.makefunstuff.herdr.ui.agents
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -154,7 +156,12 @@ fun DecisionDeck(
         if (total > current + 1) {
             Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
         }
-        content()
+        androidx.compose.foundation.layout.BoxWithConstraints {
+            androidx.compose.foundation.layout.Box(
+                Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.62f)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) { content() }
+        }
         Row(
             Modifier.fillMaxWidth().padding(top = Space.s),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -345,7 +352,7 @@ fun DecisionCard(
                     // never leaves a permanent allow half-applied.
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                         Column(Modifier.weight(1f)) {
-                            Text(prompt.shortLabel(alwaysIndex), style = MaterialTheme.typography.bodyMedium, color = c.strong)
+                            Text(prompt.options[alwaysIndex].label, style = MaterialTheme.typography.bodyMedium, color = c.strong)
                             Text(
                                 "Don't ask again for this scope on this machine",
                                 style = MaterialTheme.typography.bodySmall, color = c.muted,
@@ -363,23 +370,25 @@ fun DecisionCard(
                         )
                     }
                 }
-                if (!permission && prompt != null && isSimplePrompt(prompt) && prompt.options.size in 1..4) {
-                    prompt.options.forEachIndexed { i, _ ->
+                val answerRows = if (prompt != null && isSimplePrompt(prompt)) prompt.options.indices.filter { prompt.role(it) != OptionRole.Custom && prompt.role(it) != OptionRole.Chat } else emptyList()
+                if (!permission && prompt != null && answerRows.size in 1..4) {
+                    val p = prompt
+                    answerRows.forEach { i ->
                         OptionCard(
-                            prompt.shortLabel(i),
-                            prompt.options[i].description?.takeIf { it.isNotBlank() },
-                            primary = i == prompt.selected || (prompt.yesNo && i == prompt.approveIndex),
+                            p.shortLabel(i),
+                            p.options[i].description?.takeIf { it.isNotBlank() },
+                            primary = i == p.selected || (p.yesNo && i == p.approveIndex),
                         ) {
-                            when (prompt.role(i)) {
+                            when (p.role(i)) {
                                 OptionRole.TellInstead -> if (onReply != null) onReply(ReplyMode.Deny) else onOpen()
                                 OptionRole.Custom -> if (onReply != null) onReply(ReplyMode.Custom) else onOpen()
                                 OptionRole.Chat -> onOpen()
-                                else -> onChoose?.invoke(prompt, i)
+                                else -> onChoose?.invoke(p, i)
                             }
                         }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, *(if (prompt != null && prompt.details.any { it.contains('/') }) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null && prompt.details.any { it.contains('/') && !it.contains("://") }) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
         }
