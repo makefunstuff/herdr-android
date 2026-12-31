@@ -276,7 +276,7 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { tapText("List"); settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
     // A Ready task's Accept on its card: the Accept card first.
     Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision"); settle(); tapExact("Accept") }),
-    Scene("agents-reply", setup = { home() }, actions = { tapText("List"); tapText("Reply") }),
+    Scene("agents-reply", setup = { home() }, actions = { settle(6); tapLabel("Show List view"); tapText("Reply") }),
     // Answered from its card: the question is read again and answered, the approved task leaves the list.
     Scene("agents-yes", setup = { home() }, actions = { tapText("Yes") }),
     // A two-option menu with a permanent allow on a card: it carries the fingerprint, and asks before it presses.

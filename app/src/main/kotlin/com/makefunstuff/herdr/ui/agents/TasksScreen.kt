@@ -115,7 +115,7 @@ private fun sig(w: Waiting): String = when (w) {
 /** What is being said back from a card: an answer to an agent's question. */
 private sealed interface Reply {
     val item: Waiting
-    data class ToAgent(override val item: Waiting.Question) : Reply
+    data class ToAgent(override val item: Waiting.Question, val prompt: com.makefunstuff.herdr.core.chat.BlockedPrompt? = null) : Reply
 }
 
 /** What the board or the machine said no with. */
@@ -216,15 +216,16 @@ fun TasksScreen(
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
-                var prompt = askedCache["${q.agent.key}/${q.agent.agent.stateChangeSeq}"]?.prompt
-                if (prompt == null) {
-                    val screen = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-                    prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(screen)
+                val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
+                var prompt = r.prompt ?: askedCache["${q.agent.key}/${q.agent.agent.stateChangeSeq}"]?.prompt
+                if (prompt != null) {
+                    val live = AgentInput.promptNow(api, q.agent.agent.paneId)
+                    if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
                 }
+                if (prompt == null) prompt = AgentInput.promptNow(api, q.agent.agent.paneId)
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
                 if (prompt == null || (tellIndex == null && customIndex == null)) error("Answer this one in the chat")
-                val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
                 when {
                     tellIndex != null -> AgentInput.refuseAndTell(api, q.agent.agent.paneId, prompt, tellIndex, text, named = true)
                     customIndex != null -> AgentInput.typeAnswer(api, q.agent.agent.paneId, prompt, text, named = true)
@@ -233,7 +234,7 @@ fun TasksScreen(
                 session.refresh()
                 "Sent: $text"
             }
-                .onSuccess { handled[q.key] = sig(q); context.toast(it) }
+                .onSuccess { handled[q.key] = sig(q); reply = null; context.toast(it) }
                 .onFailure { refusal = Refusal(it.message ?: "Couldn't send that") }
             busy.remove(q.key)
             readNow.trySend(Unit)
@@ -480,6 +481,11 @@ fun TasksScreen(
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
                             val w = currentDecision!!
+                            var needDetails by remember(w.key) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
+                            LaunchedEffect(w.key) {
+                                needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need)
+                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
+                            }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
                             LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
                                 readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
@@ -497,11 +503,13 @@ fun TasksScreen(
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
+                                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w, deckAsked?.prompt) },
                                     alwaysAllow = stagedAlways && stagedKey == askedKey,
                                     onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) askedKey else null },
                                     asked = deckAsked,
                                     evidence = readyEvidence,
+                                    needCard = needDetails?.cards?.firstOrNull(),
+                                    onNeedChoose = { card, i -> if (w is Waiting.Task) choose(w, card, i) },
                                 )
                             }
                         }
@@ -570,7 +578,7 @@ fun TasksScreen(
                     onGive = { if (w is Waiting.Secret) giving = w },
                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
+                    onReply = { prompt -> if (w is Waiting.Question) reply = Reply.ToAgent(w, prompt) },
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },
                     more = (w as? Waiting.Question)?.let { sheetActions(it.agent, it.task) }.orEmpty(),
                 )
@@ -652,7 +660,7 @@ fun TasksScreen(
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton("Send", enabled = text.isNotBlank()) { reply = null; say(r, text.trim()) }
+                PrimaryButton("Send", enabled = text.isNotBlank()) { say(r, text.trim()) }
             },
         ) {
             (r as? Reply.ToAgent)?.let { q -> rememberAsked(q.item.agent)?.question }?.let {

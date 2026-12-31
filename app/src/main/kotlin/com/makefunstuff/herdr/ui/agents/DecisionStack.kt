@@ -99,7 +99,7 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
             Box(
                 Modifier.clip(HerdrShapes.Pill).background(if (on) c.selected else Color.Transparent)
                     .clickable(onClickLabel = "Show $label view", onClick = { onPick(isStack) })
-                    .semantics { this.selected = on; this.role = Role.Tab }
+                    .semantics { this.selected = on; this.role = Role.Tab; contentDescription = "Show $label view" }
                     .heightIn(min = 48.dp).padding(horizontal = Space.m),
                 contentAlignment = Alignment.Center,
             ) {
@@ -315,6 +315,8 @@ fun DecisionCard(
     onAlwaysAllowChange: (Boolean) -> Unit,
     asked: Asked?,
     evidence: V2Evidence?,
+    needCard: com.makefunstuff.herdr.core.board.WorkCard?,
+    onNeedChoose: ((com.makefunstuff.herdr.core.board.WorkCard, Int) -> Unit)?,
 ) {
     val c = Herdr.colors
     when (w) {

@@ -63,7 +63,8 @@ object AgentInput {
             blocked = api.status(paneId) == AgentStatus.Blocked
         }
         if (blocked) throw IOException("The agent is waiting on something else. Look at it again before sending.")
-        send(api, paneId, text, named, blocked = false)
+        if (named && !api.prompt(paneId, text)) throw IOException("The agent refused the message. Look at it again before sending.")
+        if (!named) api.type(paneId, text)
     }
 
     private suspend fun current(api: AgentPort, paneId: String, asked: BlockedPrompt): BlockedPrompt {
