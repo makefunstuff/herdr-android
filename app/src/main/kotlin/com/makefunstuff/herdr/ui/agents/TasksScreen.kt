@@ -162,6 +162,8 @@ fun TasksScreen(
     var swiped by remember { mutableStateOf<String?>(null) }
     val triageActions = rememberTriageActions()
     var reply by remember { mutableStateOf<Reply?>(null) }
+    var stagedAlways by rememberSaveable { mutableStateOf(false) }
+    var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var allIdle by rememberSaveable { mutableStateOf(false) }
@@ -202,7 +204,11 @@ fun TasksScreen(
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
-                .onFailure { context.toast(it.message ?: "Couldn't answer") }
+                .onFailure {
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}")
+                    stagedAlways = false; stagedKey = null
+                    context.toast(it.message ?: "Couldn't answer")
+                }
             busy.remove(q.key)
         }
     }
@@ -237,7 +243,10 @@ fun TasksScreen(
                 "Sent: $text"
             }
                 .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
-                .onFailure { refusal = Refusal(it.message ?: "Couldn't send that") }
+                .onFailure {
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}")
+                    refusal = Refusal(it.message ?: "Couldn't send that")
+                }
             busy.remove(q.key)
             readNow.trySend(Unit)
         }
@@ -371,8 +380,6 @@ fun TasksScreen(
     val onlineHosts = hosts.filter { it.online }
     val openDrawer = LocalBarDrawer.current
     fun openFleet() { if (openDrawer != null) openDrawer() else onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } }
-    var stagedAlways by rememberSaveable { mutableStateOf(false) }
-    var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val deckIndex = deckQueue.indexOfFirst { it.key == focusedKey }.takeIf { it >= 0 } ?: 0
     LaunchedEffect(deckQueue) {
@@ -403,8 +410,8 @@ fun TasksScreen(
 
     fun inspectDecision(w: Waiting) = when (w) {
         is Waiting.Question -> scope.launch {
-            val dir = container.hosts.session(w.machineId)?.state?.value?.snapshot?.panes
-                ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.cwd ?: it.foregroundCwd }
+            val dir = container.hosts.session(w.machineId)?.state?.value?.view?.panes
+                ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
@@ -426,7 +433,7 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height) {
+                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height - with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx().toInt() }) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -500,8 +507,8 @@ fun TasksScreen(
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
                             val w = currentDecision!!
-                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
-                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status) {
+                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line) {
                                 needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
                             }
@@ -540,7 +547,7 @@ fun TasksScreen(
                             QueueClearCard(
                                 active = activeCount,
                                 onFleet = { openFleet() },
-                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { container.starts.started(it.machineId, null, board = true, startNow = true); panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
+                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { panes.open(nav, Routes.start(it.machineId, board = true)) } ?: run { adding = true } },
                             )
                         }
                     }

@@ -156,12 +156,9 @@ fun DecisionDeck(
         if (total > current + 1) {
             Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
         }
-        androidx.compose.foundation.layout.BoxWithConstraints {
-            androidx.compose.foundation.layout.Box(
-                Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.62f)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-            ) { content() }
-        }
+        androidx.compose.foundation.layout.Box(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp),
+        ) { content() }
         Row(
             Modifier.fillMaxWidth().padding(top = Space.s),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -388,7 +385,7 @@ fun DecisionCard(
                         }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, *(if (prompt != null && prompt.details.any { it.contains('/') && !it.contains("://") }) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null && (permission || prompt.details.any { it.contains('/') && !it.contains("://") })) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
         }

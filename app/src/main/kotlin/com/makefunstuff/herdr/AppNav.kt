@@ -181,7 +181,7 @@ object Routes {
     /** One box for agents, tasks, machines, workspaces and chats; from a machine ([mid]) only its own, at first. */
     const val SEARCH = "search?mid={mid}&q={q}"
     /** Start work from a sentence: what, then how and where; on [mid] and with [text] when given. */
-    const val START = "start?mid={mid}&text={text}"
+    const val START = "start?mid={mid}&text={text}&board={board}"
     /** What an agent did, as a timeline: its own session (its pane). */
     const val ACTIVITY = "activity/{mid}?pane={pane}"
     /** A Shepherdr space's artifacts ([space], its id; every one on the machine without). */
@@ -220,7 +220,7 @@ object Routes {
     fun activity(mid: String, pane: String) = "activity/$mid?pane=" + Uri.encode(pane)
     fun search(mid: String? = null, q: String? = null) =
         "search" + listOfNotNull(mid?.let { "mid=" + Uri.encode(it) }, q?.let { "q=" + Uri.encode(it) }).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
-    fun start(mid: String? = null, text: String? = null) =
+    fun start(mid: String? = null, text: String? = null, board: Boolean? = null) =
         "start" + listOfNotNull(mid?.let { "mid=" + Uri.encode(it) }, text?.let { "text=" + Uri.encode(it) }).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 
     /** The machine and the task of a [board] route; null for any other route. */
@@ -410,9 +410,11 @@ internal fun NavGraphBuilder.screens(nav: NavHostController, tasks: @Composable 
             nav, it.arguments?.getString("mid")?.let(Uri::decode)?.ifEmpty { null }, it.arguments?.getString("q")?.let(Uri::decode).orEmpty(),
         )
     }
-    composable(Routes.START) {
+    composable(Routes.START) { entry ->
         com.makefunstuff.herdr.ui.start.StartWorkScreen(
-            nav, it.arguments?.getString("mid")?.let(Uri::decode)?.ifEmpty { null }, it.arguments?.getString("text")?.let(Uri::decode).orEmpty(),
+            nav, entry.arguments?.getString("mid")?.let(Uri::decode)?.ifEmpty { null },
+            entry.arguments?.getString("text")?.let(Uri::decode).orEmpty(),
+            boardMode = entry.arguments?.getString("board")?.toBooleanStrictOrNull(),
         )
     }
     composable(Routes.TERMINAL) {
