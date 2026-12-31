@@ -232,7 +232,7 @@ fun TasksScreen(
                 session.refresh()
                 "Sent: $text"
             }
-                .onSuccess { handled[q.key] = sig(q); reply = null; context.toast(it) }
+                .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure { refusal = Refusal(it.message ?: "Couldn't send that") }
             busy.remove(q.key)
             readNow.trySend(Unit)
@@ -268,8 +268,11 @@ fun TasksScreen(
         acceptFor = w to t
     }
 
-    fun choose(w: Waiting.Task, card: WorkCard, i: Int) =
-        work(w, "Answering: ${card.question.choices.getOrNull(i)?.label.orEmpty()}") { it.answer(CardAnswer(card, i)).ifEmpty { "Answered" } }
+    fun choose(w: Waiting.Task, card: WorkCard, i: Int) {
+        val run = { work(w, "Answering: ${card.question.choices.getOrNull(i)?.label.orEmpty()}") { it.answer(CardAnswer(card, i)).ifEmpty { "Answered" } } }
+        // A permanent grant asks for the fingerprint first, as a terminal Always option does.
+        if (i == card.question.always) guard.run(Guarded.AlwaysAllow, "${card.question.choices.getOrNull(i)?.label ?: "Always allow"}?", card.question.title.ifEmpty { card.question.asks ?: w.task.title }) { run() } else run()
+    }
 
     /** A task opens on its board, as its chat. */
     fun openTask(w: Waiting.Task) = panes.openBoard(nav, w.machineId, w.task.id)
@@ -352,7 +355,7 @@ fun TasksScreen(
     }
     // One deduplicated running count, computed before the search filter: working agents
     // (pinned included) plus board-only running tasks.
-    val agentTaskIds = (home.working + home.pinned + home.done + home.idle).mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
+    val agentTaskIds = (home.working + home.pinned).mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
     val agentTitlesUnfiltered = (home.working + home.pinned + home.done + home.idle).map { titleOf(it.agent, it.task) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
@@ -409,7 +412,7 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset <= deckInfo.size / 2) {
+                if (deckInfo != null && deckInfo.offset <= deckInfo.size * 3 / 4) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -523,7 +526,7 @@ fun TasksScreen(
                             QueueClearCard(
                                 active = activeCount,
                                 onFleet = { openFleet() },
-                                onNewTask = { boards.firstOrNull()?.let { panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
+                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
                             )
                         }
                     }
@@ -667,7 +670,7 @@ fun TasksScreen(
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank()) { say(r, text.trim()) }
+                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy) { say(r, text.trim()) }
             },
         ) {
             (r as? Reply.ToAgent)?.prompt?.question?.let {

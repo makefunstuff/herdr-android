@@ -212,12 +212,6 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             ChipIcon(ChipArt.Herdr, size = 20.dp)
             Spacer(Modifier.width(Space.s))
             Text("HERDR", style = MaterialTheme.typography.titleLarge, color = c.strong)
-            Spacer(Modifier.width(Space.s))
-            Text(
-                "WORKBENCH", style = MaterialTheme.typography.labelSmall, color = c.accent,
-                modifier = Modifier.drawBehind { drawRect(c.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) }
-                    .padding(horizontal = Space.xs, vertical = 1.dp),
-            )
             Spacer(Modifier.weight(1f))
             BarIcon(HerdrIcons.Search, "Search", { go(Routes.search()) })
         }
