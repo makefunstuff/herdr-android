@@ -362,6 +362,7 @@ fun DecisionCard(
                         Switch(
                             checked = alwaysAllow,
                             onCheckedChange = onAlwaysAllowChange,
+                            modifier = Modifier.semantics { contentDescription = prompt.shortLabel(alwaysIndex) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary,
                                 uncheckedThumbColor = c.muted, uncheckedTrackColor = c.hover,
@@ -377,8 +378,12 @@ fun DecisionCard(
                             prompt.options[i].description?.takeIf { it.isNotBlank() },
                             primary = i == prompt.selected || (prompt.yesNo && i == prompt.approveIndex),
                         ) {
-                            if (prompt.role(i) == OptionRole.TellInstead && onReply != null) onReply()
-                            else onChoose?.invoke(prompt, i)
+                            when (prompt.role(i)) {
+                                OptionRole.TellInstead -> if (onReply != null) onReply() else onOpen()
+                                OptionRole.Custom -> if (onReply != null) onReply() else onOpen()
+                                OptionRole.Chat -> onOpen()
+                                else -> onChoose?.invoke(prompt, i)
+                            }
                         }
                     }
                 }
@@ -395,7 +400,7 @@ fun DecisionCard(
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
-                        if (t.status == WorkStatus.Ready) "READY \u00b7 PR #${pr ?: "\u2014"}" else "NEEDS YOU \u00b7 ${t.name}",
+                        if (t.status == WorkStatus.Ready) (pr?.let { "READY \u00b7 PR #$it" } ?: "READY \u00b7 ${t.name}") else "NEEDS YOU \u00b7 ${t.name}",
                         if (t.status == WorkStatus.Ready) c.done else c.red,
                     )
                     Spacer(Modifier.weight(1f))
@@ -415,6 +420,20 @@ fun DecisionCard(
                         StatTile(ev?.checks?.text ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
                     }
                     DeckFooter("Inspect diff" to onInspect)
+                } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&
+                    needCard.replyTo.isEmpty() && needCard.question.kind != "Plan" && needCard.question.parts.isNullOrEmpty() &&
+                    needCard.question.plan.isNullOrBlank() && needCard.question.steps.isNullOrEmpty()
+                ) {
+                    Text(
+                        needCard.question.title.ifEmpty { needCard.question.asks ?: "Waiting for your answer" },
+                        style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                    needCard.question.choices.forEachIndexed { i, ch ->
+                        OptionCard(ch.label, ch.description, primary = false) {
+                            if (needCard.question.noteRequiredFor == i) onOpen() else onNeedChoose?.invoke(needCard, i)
+                        }
+                    }
+                    DeckFooter("Open chat" to onOpen)
                 } else {
                     DeckFooter("Open chat" to onOpen)
                 }
@@ -465,7 +484,12 @@ private fun StatTile(value: String, label: String, color: Color, modifier: Modif
 /** One-tap answers are only safe for simple single-choice prompts: not multi-select forms,
  * multi-step questions, or forms with a "type something" row. Those stay in the chat. */
 fun isSimplePrompt(prompt: BlockedPrompt): Boolean =
-    !prompt.multiSelect && prompt.steps.isEmpty() && prompt.customIndex == null
+    !prompt.multiSelect && prompt.steps.isEmpty()
+
+/** Inline reply is only safe for simple prompts with a "tell it" or custom row; the rest go to chat. */
+fun replyEligible(prompt: BlockedPrompt?): Boolean =
+    prompt != null && isSimplePrompt(prompt) &&
+        (prompt.options.indices.any { prompt.role(it) == OptionRole.TellInstead } || prompt.customIndex != null)
 
 /**
  * The bottom-bar decision dock for the current deck card. For a question it answers through

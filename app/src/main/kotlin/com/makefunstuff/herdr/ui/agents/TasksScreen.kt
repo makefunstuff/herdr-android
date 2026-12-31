@@ -217,12 +217,9 @@ fun TasksScreen(
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
                 val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
-                var prompt = r.prompt ?: askedCache["${q.agent.key}/${q.agent.agent.stateChangeSeq}"]?.prompt
-                if (prompt != null) {
-                    val live = AgentInput.promptNow(api, q.agent.agent.paneId)
-                    if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
-                }
-                if (prompt == null) prompt = AgentInput.promptNow(api, q.agent.agent.paneId)
+                val prompt = r.prompt ?: error("Answer this one in the chat")
+                val live = AgentInput.promptNow(api, q.agent.agent.paneId)
+                if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
                 if (prompt == null || (tellIndex == null && customIndex == null)) error("Answer this one in the chat")
@@ -410,7 +407,8 @@ fun TasksScreen(
         bottomBar = {
             if (deckShown) {
                 val w = currentDecision!!
-                if (listState.firstVisibleItemIndex <= 2) {
+                val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
+                if (deckInfo != null && deckInfo.offset <= 0) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -493,8 +491,8 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key },
-                                onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key },
+                                onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(2) } },
+                                onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(2) } },
                             ) {
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
@@ -503,7 +501,7 @@ fun TasksScreen(
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w, deckAsked?.prompt) },
+                                    onReply = { if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt) else openDecision(w) },
                                     alwaysAllow = stagedAlways && stagedKey == askedKey,
                                     onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) askedKey else null },
                                     asked = deckAsked,
@@ -578,7 +576,7 @@ fun TasksScreen(
                     onGive = { if (w is Waiting.Secret) giving = w },
                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                    onReply = { prompt -> if (w is Waiting.Question) reply = Reply.ToAgent(w, prompt) },
+                    onReply = { prompt -> if (w is Waiting.Question) if (prompt != null) reply = Reply.ToAgent(w, prompt) else openDecision(w) },
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },
                     more = (w as? Waiting.Question)?.let { sheetActions(it.agent, it.task) }.orEmpty(),
                 )
@@ -653,19 +651,26 @@ fun TasksScreen(
     reply?.let { r ->
         var text by remember(r) { mutableStateOf("") }
         val dismiss = { reply = null }
+        val denyReply = (r as? Reply.ToAgent)?.prompt?.options?.indices?.any {
+            (r as Reply.ToAgent).prompt!!.role(it) == OptionRole.TellInstead
+        } == true
         BoardPanel(
             when (r) {
-                is Reply.ToAgent -> "Answer ${r.item.task?.name ?: r.item.agent.agent.displayName}"
+                is Reply.ToAgent -> if (denyReply) "Deny and reply" else "Answer ${r.item.task?.name ?: r.item.agent.agent.displayName}"
             },
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton("Send", enabled = text.isNotBlank()) { say(r, text.trim()) }
+                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank()) { say(r, text.trim()) }
             },
         ) {
-            (r as? Reply.ToAgent)?.let { q -> rememberAsked(q.item.agent)?.question }?.let {
+            (r as? Reply.ToAgent)?.prompt?.question?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
+            if (denyReply) Text(
+                "This sends No first, then your message.",
+                style = MaterialTheme.typography.bodySmall, color = Herdr.colors.red,
+            )
             HerdrField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("Your answer") })
         }
     }

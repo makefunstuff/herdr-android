@@ -600,7 +600,7 @@ fun WaitingRow(
             busy != null -> Unit
             w is Waiting.Task && w.task.status == WorkStatus.Ready -> AnswerButton("Accept", HerdrIcons.Check, primary = true, enabled = true, onClick = onMerge)
             w is Waiting.Secret -> AnswerButton("Give it", HerdrIcons.KeyRound, primary = true, enabled = true, onClick = onGive)
-            w is Waiting.Question && onReply != null -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt) })
+            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt) })
             w is Waiting.Task && w.task.status == WorkStatus.Need && w.agent != null -> Text("Answer", style = MaterialTheme.typography.labelMedium, color = c.accent)
             else -> Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp))
         }
