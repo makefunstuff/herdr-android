@@ -522,11 +522,14 @@ fun DecisionDockFor(
         is Waiting.Question -> {
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
+            val permission = p != null && (p.details.any { it.startsWith("$ ") } ||
+                p.details.firstOrNull()?.let { p.details.size > 1 && TOOL_HEADER.matches(it) } == true)
             val actionable = if (simple) p?.approveIndex else null
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = "Deny",
-                onDeny = if (simple && p?.yesNo == true) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
+                // An explicit denial choice is enough: Always+Deny menus have no ordinary approval.
+                onDeny = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
                 onVoice = {
                     val hasDeny = p != null && p.options.indices.any { p.role(it) == OptionRole.TellInstead }
                     val hasCustom = p?.customIndex != null

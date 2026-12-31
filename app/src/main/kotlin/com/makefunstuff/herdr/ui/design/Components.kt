@@ -767,7 +767,7 @@ fun QuietButton(
 @Composable
 fun DangerButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Herdr.colors
-    PillButton(onClick, c.dangerTint, c.dangerText, modifier, enabled, ButtonPadding, edge = c.red) { Text(text) }
+    PillButton(onClick, c.dangerFill, c.dangerText, modifier, enabled, ButtonPadding, edge = c.red) { Text(text) }
 }
 
 // ---------------------------------------------------------------------------------------------

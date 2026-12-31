@@ -119,6 +119,9 @@ class HerdrColors(
     /** The destructive button's fill. */
     val dangerTint: Color get() = red.copy(alpha = if (dark) 0.12f else 0.10f)
 
+    /** The destructive button's opaque dark fill (prototype `#231918`); light keeps the tint. */
+    val dangerFill: Color get() = if (dark) Color(0xFF231918) else Color(0xFFFDECEF)
+
     /**
      * A chart's two series (a machine's RAM and CPU): blue and orange, checked for colour-blind
      * separation and 3:1 on `card` in both themes. Not states.

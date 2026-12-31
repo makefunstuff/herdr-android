@@ -177,7 +177,7 @@ fun TasksScreen(
     }
     val needsYou = home.needsYou.filter { handled[it.key] != sig(it) }
     // A card answered here shows again once it changed and waits anew: a task that asked again, worded the same.
-    LaunchedEffect(home.needsYou) {
+    LaunchedEffect(handled.toMap(), home.needsYou) {
         // Only on the machines shown: one filtered out hasn't changed.
         val now = home.needsYou.associate { it.key to sig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
@@ -376,7 +376,7 @@ fun TasksScreen(
     // One deduplicated running count, computed before the search filter: working agents
     // (pinned included) plus board-only running tasks.
     val agentTaskIds = (home.working + home.pinned).mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
-    val agentTitlesUnfiltered = (home.working + home.pinned + home.done + home.idle).map { titleOf(it.agent, it.task) }.toSet()
+    val agentTitlesUnfiltered = (home.working + home.pinned).map { titleOf(it.agent, it.task) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
             .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
@@ -399,11 +399,16 @@ fun TasksScreen(
         if (askedKey == null || (askedCache.containsKey(askedKey) && askedNonce == 0)) return@LaunchedEffect
         val q = currentQuestion ?: return@LaunchedEffect
         val session = container.hosts.session(q.machineId) ?: return@LaunchedEffect
-        runCatching {
-            val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-            val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
-            val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
-            askedCache[askedKey] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt)
+        repeat(4) {
+            val found = runCatching {
+                val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+                if (prompt == null) return@runCatching null
+                val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
+                Asked(prompt.question ?: PromptGuess.question(text) ?: said ?: return@runCatching null, prompt)
+            }.getOrNull()
+            if (found != null) { askedCache[askedKey] = found; return@LaunchedEffect }
+            delay(1_500)
         }
     }
     val deckAsked = askedKey?.let { askedCache[it] }
@@ -418,10 +423,18 @@ fun TasksScreen(
 
     fun inspectDecision(w: Waiting) = when (w) {
         is Waiting.Question -> scope.launch {
-            val dir = container.hosts.session(w.machineId)?.state?.value?.view?.panes
+            val remote = HcMapping.address(w.agent.agent.paneId)
+            val target = remote?.let { name ->
+                hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id
+            }
+            if (remote != null && target == null) {
+                panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId)); return@launch
+            }
+            val machineId = target ?: w.machineId
+            val dir = container.hosts.session(machineId)?.state?.value?.view?.panes
                 ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
@@ -442,7 +455,7 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height) {
+                if (deckInfo != null && deckInfo.offset >= -40 && deckInfo.offset + 120 <= listState.layoutInfo.viewportSize.height) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         onOpen = { openDecision(w) },

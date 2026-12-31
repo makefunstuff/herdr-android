@@ -42,6 +42,7 @@ class ContrastTest {
             listOf(h.red, h.working, h.done).forEach { need("state %08X on its tint over $g".format(it.value.toLong() shr 32), it, h.tint(it).compositeOver(bg)) }
             need("text on danger tint over $g", h.text, h.dangerTint.compositeOver(bg))
             need("danger text on danger tint over $g", h.dangerText, h.dangerTint.compositeOver(bg))
+            need("danger text on danger fill", h.dangerText, h.dangerFill)
             // Hairlines and switches off: marks, 3:1 is not required of decorative edges, but the
             // strong edge (a keycap, an unchecked switch's track) must show against its surface.
             need("idle dot mark on $g", h.idle, bg, 3.0)
