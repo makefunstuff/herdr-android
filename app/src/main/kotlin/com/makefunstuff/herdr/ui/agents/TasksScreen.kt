@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -134,6 +135,7 @@ fun TasksScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val container = LocalContainer.current
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val panes = LocalPanes.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -377,7 +379,7 @@ fun TasksScreen(
     // (pinned included) plus board-only running tasks.
     val agentTaskIds = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }
         .mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
-    val agentTitlesUnfiltered = (home.working + home.pinned).map { titleOf(it.agent, it.task) }.toSet()
+    val agentTitlesUnfiltered = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }.map { titleOf(it.agent, it.task) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
             .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
@@ -544,10 +546,12 @@ fun TasksScreen(
                             }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
                             LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
+                                lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                                 while (true) {
                                     readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
                                         runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
                                     delay(30_000)
+                                }
                                 }
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
