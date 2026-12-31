@@ -148,16 +148,10 @@ fun DecisionDeck(
     val c = Herdr.colors
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)) {
         if (total > current + 2) {
-            Box(
-                Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card)
-                    .background(c.hover).border(1.dp, c.lineStrong, HerdrShapes.Card),
-            )
+            Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card).background(c.hover))
         }
         if (total > current + 1) {
-            Box(
-                Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card)
-                    .background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Card),
-            )
+            Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
         }
         content()
         Row(

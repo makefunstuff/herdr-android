@@ -11,6 +11,7 @@ import com.makefunstuff.herdr.core.guard.Guarded
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -408,14 +409,14 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset <= 0) {
+                if (deckInfo != null && deckInfo.offset <= deckInfo.size / 2) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
                         onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                         onGive = { if (w is Waiting.Secret) giving = w },
                         onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                        onReply = { if (w is Waiting.Question && w.key !in busy) reply = Reply.ToAgent(w) },
+                        onReply = { if (w is Waiting.Question && w.key !in busy) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt) else openDecision(w) },
                     )
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
@@ -461,17 +462,20 @@ fun TasksScreen(
                 contentPadding = PaddingValues(bottom = if (deckShown) 180.dp else 96.dp),
             ) {
                 item(key = "deck-header") {
-                    Row(
+                    androidx.compose.foundation.layout.BoxWithConstraints(
                         Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s),
                     ) {
-                        FleetPill(
-                            onlineHosts.size, activeCount,
-                            onClick = { openFleet() },
-                            modifier = Modifier.weight(1f),
-                        )
-                        StackToggle(stackMode, onPick = { stackMode = it })
+                        if (maxWidth < 420.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                                FleetPill(onlineHosts.size, activeCount, onClick = { openFleet() }, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.End) { StackToggle(stackMode, onPick = { stackMode = it }) }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                                FleetPill(onlineHosts.size, activeCount, onClick = { openFleet() }, modifier = Modifier.weight(1f))
+                                StackToggle(stackMode, onPick = { stackMode = it })
+                            }
+                        }
                     }
                 }
                 if (stackMode) {
@@ -479,8 +483,8 @@ fun TasksScreen(
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
                             val w = currentDecision!!
-                            var needDetails by remember(w.key) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
-                            LaunchedEffect(w.key) {
+                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status) {
                                 needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
                             }
@@ -511,13 +515,15 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (needsYou.isEmpty() && hosts.isNotEmpty() && hosts.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked } &&
-                        boardProblems.isEmpty() && (agents.isNotEmpty() || boards.isNotEmpty())) {
+                    } else if (needsYou.isEmpty() && hosts.isNotEmpty() &&
+                        hosts.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
+                        boardProblems.isEmpty() &&
+                        boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.onShepherdr || it.shpPresent == true }.map { it.machine.id })) {
                         item(key = "deck-clear") {
                             QueueClearCard(
                                 active = activeCount,
                                 onFleet = { openFleet() },
-                                onNewTask = { adding = true },
+                                onNewTask = { boards.firstOrNull()?.let { panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
                             )
                         }
                     }

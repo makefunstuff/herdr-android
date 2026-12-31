@@ -172,7 +172,7 @@ Targets at least 48dp; bars 56dp; rows 48–56dp; icons 20dp; chip icons 20–22
 | `StackToggle` | A pill segmented control: Stack / List. |
 | `QueueProgress` | Segmented bar, one segment per waiting item, `1 OF N` in mono. |
 | `DecisionDeck` / `DecisionCard` | The stacked deck over peeking card edges; permission, question, ready PR, secret and coordinator cards. |
-| `DecisionDock` | *Deny* | voice / reply | primary vermilion CTA, thumb reach. |
+| `DecisionDock` | Deny, voice / reply, primary vermilion CTA, thumb reach. |
 | `QueueClearCard` | Emerald-framed calm confirmation with *Live fleet* and *New task*. |
 | `QuietCard` | A module: a `lineStrong` hairline on `card`, rounded. Holds rows and sections. |
 | Needs you rows (`WaitingRow`) | One row per item: the agent's chip, the title, its key and space, the question in two lines, and its one action beside it (Accept, Give it, Answer). No status badge: the section says it. |
