@@ -118,9 +118,11 @@ class AlertWork(
         AlertAction.Type.Choose -> {
             // Only press the option the notification showed, on the question it showed.
             if (action.promptIdentity.isBlank()) throw IOException("This notification is stale. Open the chat to answer.")
+            val expectedSequence = alert.sig.removePrefix("blocked#").toLongOrNull()
+                ?: throw IOException("This notification is stale. Open the chat to answer.")
             AgentInput.choose(
                 s.awaitAgent(alert.paneId), alert.paneId, action.question, action.option, action.optionLabel, action.details,
-                promptIdentity = action.promptIdentity, guard = action.guard,
+                promptIdentity = action.promptIdentity, guard = action.guard, expectedSequence = expectedSequence,
             )
             s.refresh()
             "Answered: ${action.optionLabel}"

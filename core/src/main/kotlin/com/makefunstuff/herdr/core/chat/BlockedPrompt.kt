@@ -86,12 +86,14 @@ data class BlockedPrompt(
     /** What each option does, for the card's buttons and the notification's. */
     fun role(index: Int): OptionRole {
         val label = options[index].label
+        val persistenceChoice = ALWAYS.containsMatchIn(label) &&
+            !label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel|do not)\b.*$"""))
         return when {
             CUSTOM.matches(label) -> OptionRole.Custom
             CHAT.matches(label) -> OptionRole.Chat
             NO.containsMatchIn(label) && TELL.containsMatchIn(label) -> OptionRole.TellInstead
-            NO.containsMatchIn(label) -> OptionRole.No
-            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true)) -> OptionRole.Always
+            NO.containsMatchIn(label) && !persistenceChoice -> OptionRole.No
+            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true) || persistenceChoice) -> OptionRole.Always
             YES.containsMatchIn(label) -> OptionRole.Yes
             else -> OptionRole.Other
         }
@@ -121,6 +123,17 @@ data class BlockedPrompt(
 
     /** The first option that grants a scope, if there is one. */
     fun grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
+
+    /** Whether this is a permission request rather than an ordinary question mentioning a path. */
+    fun isPermissionRequest(): Boolean =
+        hasCommand || hasTarget || details.any { it.startsWith("$ ") } ||
+            (details.size > 1 && details.firstOrNull()?.matches(Regex("""(?i)^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$""")) == true) ||
+            grantIndex() != null || options.any { it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*""")) }
+
+    /** The one guard rule shared by cards, notifications and live revalidation. */
+    fun needsGuard(index: Int): Boolean =
+        isScopedOption(index) || role(index) == OptionRole.Always || isAmbiguousApproval(index) ||
+            (isPermissionRequest() && !options[index].description.isNullOrBlank())
 
     /**
      * A short label for a button: the key the menu binds goes ("Yes, proceed (y)"), a permanent
@@ -327,8 +340,8 @@ data class BlockedPrompt(
             }?.plus(1) ?: 0
             val requestStart = maxOf(if (codexStart != null && codexStart >= hardStart) codexStart else hardStart, bulletStart)
             val requestLines = lines.subList(requestStart, start)
-            val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
-            val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh)\b""")
+            val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|curl|wget|\./|\.\./)\b""")
+            val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|curl|wget)\b""")
             val commandBlockLines = requestLines.indices.flatMap { i ->
                 if (!SOFT_RULE.matches(requestLines[i].trim())) return@flatMap emptyList()
                 val rest = requestLines.drop(i + 1)
@@ -402,7 +415,7 @@ data class BlockedPrompt(
                 pathPermissionContext || !(s.startsWith("/") || s.startsWith("~/") || s.startsWith("./") || s.startsWith("../"))
             } else requestLines.filter { line ->
                 val s = line.trim()
-                !s.startsWith("Reason:") && !s.endsWith("?") &&
+                !s.startsWith("Reason:") && s != question.trim() &&
                     (s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
                         (!s.matches(toolHeader) && commandWord.containsMatchIn(s) &&
                             (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
@@ -420,21 +433,39 @@ data class BlockedPrompt(
             }
             // Keep the original ordered lines, including repeated commands and whitespace.
             // The command block is extracted once; no distinctBy/distinct can erase a script change.
-            val returnedDetails = details.filterNot { it in targetRawLines || it.trim() in targetLines }
+            val returnedDetails = buildList {
+                val compactTarget = targetLines.joinToString("") { it.replace(Regex("\\s+"), "") }
+                fun isTargetDetail(line: String): Boolean {
+                    if (line in targetRawLines || line.trim() in targetLines) return true
+                    val compact = line.trim().replace(Regex("\\s+"), "")
+                    return compact.length >= 4 && compactTarget.contains(compact) &&
+                        (line.contains("/") || compact.length > 12)
+                }
+                var insertedTarget = false
+                details.forEach { line ->
+                    if (isTargetDetail(line)) {
+                        if (!insertedTarget) {
+                            addAll(targetLines)
+                            insertedTarget = true
+                        }
+                    } else add(line)
+                }
+                if (!insertedTarget) addAll(targetLines)
+            }
             val patchText = requestLines.joinToString("\n")
             val patchFiles = Regex("""\*\*\* (Add|Update|Delete) File:""").findAll(patchText).count()
             val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
             val patchBodyLines = patchBody.lines().map { it.trim() }.toSet()
-            val outsideCommand = Regex("""(?i)^(sudo\s+)?(git|npm|terraform|bash|sh|python3?|node|\./|\.\./|/)\b""")
+            val outsideCommand = Regex("""(?i)^(sudo\s+)?(git|npm|terraform|bash|sh|python3?|node|curl|wget|\./|\.\./|/)\b""")
             val outsideCommands = requestLines.filter { line ->
                 val s = line.trim()
-                s.isNotBlank() && s !in patchBodyLines && !s.matches(toolHeader) && !s.endsWith("?") &&
+                s.isNotBlank() && s !in patchBodyLines && !s.matches(toolHeader) && s != question.trim() &&
                     !s.startsWith("PATCH") && !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
                     !s.contains("apply_patch") && (commandWord.containsMatchIn(s) || outsideCommand.containsMatchIn(s) || s.startsWith("/"))
             }
             val patchTerminated = patchText.contains("*** End Patch")
             val trailingCommands = patchText.substringAfter("*** End Patch", "").lines().map { it.trim() }.filter { s ->
-                s.isNotBlank() && s != "PATCH" && !s.endsWith("?") &&
+                s.isNotBlank() && s != "PATCH" && s != question.trim() &&
                     !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
                     !s.matches(Regex("""^\d+\.\s+.*""")) && !s.startsWith("❯") && !s.startsWith("→")
             }
@@ -448,6 +479,10 @@ data class BlockedPrompt(
                 patchBlockLines.last() == "PATCH" &&
                 patchBlockLines[patchBlockLines.lastIndex - 1] == "*** End Patch" &&
                 patchBlockLines.count { it.startsWith("apply_patch") } == 1
+            val uncertainContinuation = requestLines.any { line ->
+                val s = line.trim()
+                s.isNotBlank() && s.endsWith("?") && s != question.trim()
+            }
             val singleCommandBlock = commandBlockLines.size == 1 && run {
                 val s = commandBlockLines.single().trim()
                 commandWord.containsMatchIn(s) || s.startsWith("$ ") ||
@@ -455,8 +490,8 @@ data class BlockedPrompt(
                     ((s.startsWith("./") || s.startsWith("../")) && pathPermissionContext)
             }
             val fullRequest = if (patchFiles > 0) {
-                !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
-            } else (commandBlockLines.isNotEmpty() && commandEvidenceLines.isNotEmpty() && !singleCommandBlock) ||
+                uncertainContinuation || !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
+            } else uncertainContinuation || (commandBlockLines.isNotEmpty() && commandEvidenceLines.isNotEmpty() && !singleCommandBlock) ||
                 commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
             val displayCommandLines = if (fullRequest && patchFiles > 0) {
                 val blockLines = commandBlockLines.map { it.trim() }.toSet()

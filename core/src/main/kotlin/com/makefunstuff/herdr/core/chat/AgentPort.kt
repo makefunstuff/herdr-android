@@ -20,6 +20,9 @@ interface AgentPort {
     /** Its status now, read again; null when it isn't an agent (or is gone). */
     suspend fun status(paneId: String): AgentStatus?
 
+    /** The current state-change sequence, when the port can provide one. */
+    suspend fun sequence(paneId: String): Long? = null
+
     /** Presses [keys]; [named] for an agent herdr started itself (classic herdr's agent.send_keys). */
     suspend fun keys(paneId: String, keys: List<String>, named: Boolean)
 
@@ -36,6 +39,8 @@ class ClassicAgentPort(val api: HerdrApi) : AgentPort {
         api.readPane(paneId, source = if (visible) "visible" else "recent_unwrapped", lines = lines, ansi = ansi).text
 
     override suspend fun status(paneId: String): AgentStatus? = api.snapshot().agents.firstOrNull { it.paneId == paneId }?.agentStatus
+
+    override suspend fun sequence(paneId: String): Long? = api.snapshot().agents.firstOrNull { it.paneId == paneId }?.stateChangeSeq
 
     /** The live agent record, status and sequence together (a fresh snapshot, not the session cache). */
     suspend fun record(paneId: String) = api.snapshot().agents.firstOrNull { it.paneId == paneId }
@@ -74,6 +79,12 @@ class HcAgentPort(val client: HcClient) : AgentPort {
     override suspend fun status(paneId: String): AgentStatus? = try {
         val t = client.get(address(paneId))
         if (t.live && HcMapping.isAgent(t)) AgentStatus.of(HcMapping.statusWord(t)) else null
+    } catch (e: HcException) {
+        if (e.kind == "not_found") null else throw e
+    }
+
+    override suspend fun sequence(paneId: String): Long? = try {
+        client.get(address(paneId)).let { it.statusMs ?: it.createdMs }
     } catch (e: HcException) {
         if (e.kind == "not_found") null else throw e
     }

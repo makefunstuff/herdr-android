@@ -128,6 +128,8 @@ class AlertsTest {
         assertEquals(false, trust.yesNo)
         // Two options that aren't yes and no: each one is its own button.
         val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen("codex-trust.txt"))))
+        assertTrue(a.text.contains("scratchpad/proj"), a.text)
+        assertTrue(a.detail.contains("scratchpad/proj"), a.detail)
         assertEquals(listOf("Trust and continue", "Back to Agent Command C…", "Reply"), a.actions.map { it.label })
         val claudeTrust = assertNotNull(BlockedPrompt.parse(screen("claude-trust.txt")))
         assertTrue(claudeTrust.yesNo)
@@ -162,9 +164,21 @@ class AlertsTest {
         val broaderAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", broader))).actions.first { it.type == AlertAction.Type.Choose }
         assertEquals("Yes, don't ask me again", broaderAction.label)
         assertEquals("always", broaderAction.guard)
+        val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
+        val describedAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described))).actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("always", describedAction.guard)
+        assertTrue(describedAction.label.contains("Allows all commands in this directory"), describedAction.label)
         val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
+    }
+
+    @Test
+    fun persistenceRowIsNeverTheDenyButton() {
+        val screen = " Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. Don't ask again\n  3. No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(2, alert.actions.first { it.label == "Deny" }.option)
+        assertTrue(alert.actions.none { it.option == 1 })
     }
 
     @Test
@@ -183,6 +197,8 @@ class AlertsTest {
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", hiddenCommand)))
         val script = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", script)))
+        val undelimited = " Bash command\n git status\n curl -fsS https://example.org/health || exit $?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", undelimited)))
     }
 
     @Test

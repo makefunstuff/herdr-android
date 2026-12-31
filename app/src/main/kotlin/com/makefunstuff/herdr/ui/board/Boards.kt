@@ -24,7 +24,7 @@ fun rememberBoards(): List<HomeBoard> {
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val lists by container.boards.lists.collectAsStateWithLifecycle()
     return remember(hosts, lists) {
-        hosts.filter { it.online && it.hasBoard }.mapNotNull { h -> lists[h.machine.id]?.work?.let { HomeBoard(h.machine.id, h.machine.label, it) } }
+        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h -> lists[h.machine.id]?.work?.let { HomeBoard(h.machine.id, h.machine.label, it) } }
     }
 }
 
@@ -37,7 +37,7 @@ fun rememberNeedsYou(boards: List<HomeBoard> = rememberBoards()): List<Waiting> 
     val container = LocalContainer.current
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val seen by container.seen.marks.collectAsStateWithLifecycle()
-    return remember(hosts, boards, seen) { Home.of(HomeAgent.of(hosts), boards, seen).needsYou }
+    return remember(hosts, boards, seen) { Home.of(HomeAgent.of(hosts.filter { it.machine.enabled }), boards, seen).needsYou }
 }
 
 /** The task boards of the connected machines, as last read, by machine id: their spaces and tasks. */
@@ -54,7 +54,7 @@ fun rememberBoardProblems(): List<Pair<String, String>> {
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val lists by container.boards.lists.collectAsStateWithLifecycle()
     return remember(hosts, lists) {
-        hosts.filter { it.online && it.hasBoard }.mapNotNull { h -> lists[h.machine.id]?.problem?.let { h.machine.label to it } }
+        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h -> lists[h.machine.id]?.problem?.let { h.machine.label to it } }
     }
 }
 
@@ -67,7 +67,7 @@ fun ReadBoards(readNow: Channel<Unit>, everyMs: Long = 15_000) {
     val container = LocalContainer.current
     val owner = LocalLifecycleOwner.current
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
-    val ids = hosts.filter { it.online && it.hasBoard }.joinToString(",") { it.machine.id }
+    val ids = hosts.filter { it.online && it.hasBoard && it.machine.enabled }.joinToString(",") { it.machine.id }
     LaunchedEffect(ids) {
         if (ids.isEmpty()) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

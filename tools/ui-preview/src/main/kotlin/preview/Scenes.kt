@@ -356,6 +356,28 @@ PATCH
         host(DEVBOX).shp = null
         host(DEVBOX).refuse = null
     }),
+    Scene("deck-disabled-cached", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+        host(Demo.MINI).snapshot = Demo.devbox(apiStatus = "blocked")
+    }),
+    Scene("deck-empty-list", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }, actions = { tapText("List") }),
+    Scene("deck-empty-toggle", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }, actions = { tapText("List"); settle(); tapText("Stack") }),
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
     // Stack -> List -> Stack: the toggle stays reachable in List view.
     Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),
@@ -562,6 +584,10 @@ PATCH
     // An agent's chat: its transcript, a blocked agent's question, a Codex transcript.
     Scene("chat", route = Routes.agent(DEVBOX, APP_AGENT)),
     Scene("chat-blocked", route = Routes.agent(DEVBOX, API_AGENT)),
+    Scene("chat-trust", route = Routes.agent(DEVBOX, API_AGENT), setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"
+    }),
     // An agent at work on a board task: the title bar names the task, the agent and where it runs under it.
     Scene("chat-task", route = Routes.agent(DEVBOX, APP_AGENT), setup = { home() }),
     // The question docked over the composer, made for thumbs: "No, tell it…" folds it while the reply is written;

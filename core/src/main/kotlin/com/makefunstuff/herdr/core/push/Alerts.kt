@@ -137,6 +137,9 @@ object Alerts {
             AgentStatus.Blocked -> {
                 val prompt = e.screen?.let { BlockedPrompt.parse(it) }
                 val question = prompt?.question ?: "Waiting for your answer"
+                val targetText = prompt?.target?.takeIf { it.isNotBlank() }.orEmpty()
+                val displayText = listOf(question, targetText).filter { it.isNotBlank() }.joinToString("\n")
+                val displayDetails = prompt?.details.orEmpty().filterNot { it in targetText.lines() }
                 AlertChange.Show(
                     Alert(
                         tag = tag,
@@ -144,8 +147,8 @@ object Alerts {
                         kind = Alert.Kind.NeedsYou,
                         machineId = machineId,
                         title = "$name needs you",
-                        text = question,
-                        detail = (listOf(question) + prompt?.details.orEmpty().take(4) + where).joinToString("\n"),
+                        text = displayText,
+                        detail = (listOf(displayText) + displayDetails.take(4) + where).joinToString("\n"),
                         paneId = a.paneId,
                         agentName = name,
                         actions = choices(prompt) + AlertAction(AlertAction.Type.ReplyAgent, "Reply", hint = "Answer $name"),
@@ -178,12 +181,17 @@ object Alerts {
     /** Approve and Deny for a yes-or-no question; a short menu's own options; nothing for a longer one (a tap opens it). */
     private fun choices(prompt: BlockedPrompt?): List<AlertAction> {
         if (prompt == null || !prompt.complete || prompt.fullRequest) return emptyList()
-        fun choose(i: Int, label: String) = AlertAction(
-            AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
-            promptIdentity = prompt.identity(),
-            // Scoped, permanent, and unknown-scope choices all need explicit review.
-            guard = if (prompt.isScopedOption(i) || prompt.role(i) == OptionRole.Always || prompt.isAmbiguousApproval(i)) Guarded.AlwaysAllow.key else "",
-        )
+        fun choose(i: Int, label: String): AlertAction {
+            val guarded = prompt.needsGuard(i)
+            val description = prompt.options[i].description?.takeIf { it.isNotBlank() }
+            val displayedLabel = if (guarded && description != null) "$label — $description" else label
+            return AlertAction(
+                AlertAction.Type.Choose, displayedLabel, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
+                promptIdentity = prompt.identity(),
+                // The same rule as the cards and the live key-sending revalidation.
+                guard = if (guarded) Guarded.AlwaysAllow.key else "",
+            )
+        }
         // A multiple choice or a form of several questions is answered in the chat.
         if (prompt.multiSelect || prompt.steps.isNotEmpty()) return emptyList()
         if (prompt.options.indices.any { prompt.isAmbiguousApproval(it) }) return emptyList()

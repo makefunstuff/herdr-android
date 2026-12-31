@@ -134,11 +134,12 @@ class HomeTest {
 
     /** A machine whose agent asks [screen]'s question while [status]; keys pressed are kept. */
     private class Screen(var status: String, var screen: String) : ApiCaller {
+        var sequence: Long = 1
         val keys = mutableListOf<String>()
         override suspend fun call(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
             val result = when (method) {
                 "session.snapshot" -> """{"type":"session_snapshot","snapshot":{"version":"0.9.5","protocol":22,"workspaces":[],"tabs":[],"panes":[],"layouts":[],"agents":[
-                    {"terminal_id":"t","agent":"claude","agent_status":"$status","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":1}]}}"""
+                    {"terminal_id":"t","agent":"claude","agent_status":"$status","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":1,"state_change_seq":$sequence}]}}"""
                 "pane.read" -> """{"type":"pane_read","read":{"pane_id":"w1:p1","source":"visible","text":${JsonPrimitive(screen)},"revision":1}}"""
                 "agent.send_keys", "pane.send_keys" -> {
                     keys += params.toString(); """{"type":"ok"}"""
@@ -170,7 +171,7 @@ class HomeTest {
         assertFailsWith<IOException> {
             AgentInput.choose(
                 ClassicAgentPort(HerdrApi(stale)), "w1:p1", shown.question, 0, "Yes", shown.details,
-                promptIdentity = shown.identity(), guard = "",
+                promptIdentity = shown.identity(), guard = "", expectedSequence = 1,
             )
         }
         assertTrue(stale.keys.isEmpty())
@@ -179,10 +180,22 @@ class HomeTest {
         assertFailsWith<IOException> {
             AgentInput.choose(
                 ClassicAgentPort(HerdrApi(unguarded)), "w1:p1", live.question, 0, "Yes", live.details,
-                promptIdentity = live.identity(), guard = "",
+                promptIdentity = live.identity(), guard = "", expectedSequence = 1,
             )
         }
         assertTrue(unguarded.keys.isEmpty())
+
+        val describedScreen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n    Allows all commands in this directory\n  No\n"
+        val described = BlockedPrompt.parse(describedScreen)!!
+        assertTrue(described.needsGuard(0))
+        val describedFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(describedFake)), "w1:p1", described.question, 0, "Yes", described.details,
+                promptIdentity = described.identity(), guard = "", expectedSequence = 1,
+            )
+        }
+        assertTrue(describedFake.keys.isEmpty())
     }
 
     @Test
@@ -191,9 +204,29 @@ class HomeTest {
         val fake = Screen("blocked", menu)
         AgentInput.choose(
             ClassicAgentPort(HerdrApi(fake)), "w1:p1", shown.question, 0, "Yes", shown.details,
-            promptIdentity = shown.identity(), guard = "",
+            promptIdentity = shown.identity(), guard = "", expectedSequence = 1,
         )
         assertEquals(1, fake.keys.size)
+    }
+
+    @Test
+    fun aDelayedNotificationCannotAnswerAnIdenticalLaterSequence() = runBlocking {
+        val shown = BlockedPrompt.parse(menu)!!
+        val original = Screen("blocked", menu).apply { sequence = 7 }
+        AgentInput.choose(
+            ClassicAgentPort(HerdrApi(original)), "w1:p1", shown.question, 0, "Yes", shown.details,
+            promptIdentity = shown.identity(), guard = "", expectedSequence = 7,
+        )
+        assertEquals(1, original.keys.size)
+
+        val later = Screen("blocked", menu).apply { sequence = 8 }
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(later)), "w1:p1", shown.question, 0, "Yes", shown.details,
+                promptIdentity = shown.identity(), guard = "", expectedSequence = 7,
+            )
+        }
+        assertTrue(later.keys.isEmpty())
     }
 
     @Test

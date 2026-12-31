@@ -167,9 +167,15 @@ class BlockedPromptTest {
         assertEquals(3, p.targetFragments.size)
         assertTrue(p.complete, p.toString())
         assertTrue(!p.hasCommand, p.toString())
-        assertTrue(p.details.none { "herdr-andro" in it || "4b3c-81ca" in it }, p.details.toString())
+        assertEquals(1, p.details.count { expected in it }, p.details.toString())
+        assertEquals(1, p.details.count { "herdr-andro" in it }, p.details.toString())
+        assertEquals(1, p.details.count { "4b3c-81ca" in it }, p.details.toString())
         val cropped = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt").replace("4b3c-81ca-5ddd766812d8/scratchpad/proj", "4b3c-81ca-5ddd766812d8/scratchpad/")))
         assertTrue(!cropped.complete, cropped.toString())
+        val spaced = assertNotNull(BlockedPrompt.parse(" Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"))
+        assertEquals(expected, spaced.target)
+        assertEquals(1, spaced.details.count { expected in it }, spaced.details.toString())
+        assertTrue(spaced.details.none { "herdr-andro id-work" in it }, spaced.details.toString())
     }
 
     @Test
@@ -179,6 +185,9 @@ class BlockedPromptTest {
         assertTrue(p.fullRequest, p.toString())
         assertEquals(listOf("git status", "curl -fsS https://example.org/health || exit $?"), p.command.lines().map { it.trim() })
         assertTrue(p.requestText.contains("curl -fsS"), p.requestText)
+        val undelimited = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n curl -fsS https://example.org/health || exit $?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"))
+        assertTrue(undelimited.fullRequest, undelimited.toString())
+        assertEquals(listOf("git status", "curl -fsS https://example.org/health || exit $?"), undelimited.command.lines().map { it.trim() })
     }
 
     @Test
@@ -194,6 +203,17 @@ class BlockedPromptTest {
         val unfamiliar = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Yes, go ahead\n  No\n"))
         assertTrue(unfamiliar.isAmbiguousApproval(0), unfamiliar.toString())
         assertEquals(null, unfamiliar.directApproveIndex)
+    }
+
+    @Test
+    fun standalonePersistenceIsNotDenial() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. Don't ask again\n  3. No\n"))
+        assertEquals(OptionRole.Always, p.role(1))
+        assertTrue(p.isScopedOption(1), p.toString())
+        assertEquals(2, p.denyIndex)
+        val negative = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. No, don't ask again\n"))
+        assertEquals(OptionRole.No, negative.role(1))
+        assertEquals(1, negative.denyIndex)
     }
 
     @Test

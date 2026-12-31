@@ -309,16 +309,10 @@ private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) 
 private val TARGET_HEADER = Regex("^(folder access|accessing workspace)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
-fun isPermission(prompt: BlockedPrompt?): Boolean =
-    prompt != null && (prompt.hasCommand || prompt.hasTarget ||
-        prompt.details.any { it.startsWith("$ ") } ||
-        prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true ||
-        prompt.grantIndex() != null ||
-        prompt.options.any { it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*""")) })
+fun isPermission(prompt: BlockedPrompt?): Boolean = prompt?.isPermissionRequest() == true
 
 /** A scoped choice, or a permission row whose own scope description must be confirmed. */
-fun shouldGuardAlways(prompt: BlockedPrompt, index: Int): Boolean =
-    prompt.isScopedOption(index) || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())
+fun shouldGuardAlways(prompt: BlockedPrompt, index: Int): Boolean = prompt.needsGuard(index)
 
 /** The only choice that may be submitted directly as an ordinary one-time approval. */
 fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
@@ -334,15 +328,18 @@ internal data class DecisionPrIdentity(val number: String?, val link: String, va
 internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionPrIdentity {
     val lookup = answer?.pr
     val overviewNumber = prNumberOf(overview)
-    val lookupNumber = lookup?.number?.takeIf { it > 0 }?.toString()
     val overviewRef = PrRef.parse(overview)
     val lookupRef = PrRef.parse(lookup?.url.orEmpty())
+    val lookupNumber = lookup?.number?.takeIf { it > 0 }?.toString() ?: lookupRef?.number?.toString()
+    val inconsistentLookup = lookup != null && lookup.number > 0 && lookupRef != null && lookup.number != lookupRef.number
     val bareOverviewNumber = overview.trim().removePrefix("#").matches(Regex("""^\d+$"""))
     val conflict = when {
+        inconsistentLookup -> true
         overview.isBlank() || lookup == null -> false
         overviewNumber == null || lookupNumber == null -> true
         overviewNumber != lookupNumber -> true
         overviewRef != null && lookupRef != null && !overviewRef.repo.equals(lookupRef.repo, ignoreCase = true) -> true
+        overviewRef != null && lookupRef == null && lookup.url.isNotBlank() -> true
         overviewRef == null && lookupRef == null && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
         overviewRef == null && !bareOverviewNumber && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
         else -> false
@@ -352,6 +349,7 @@ internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionP
         number = if (useLookup) lookupNumber else overviewNumber,
         link = when {
             useLookup && lookup.url.isNotBlank() -> lookup.url
+            useLookup && (overviewRef != null || overview.startsWith("http")) -> overview
             useLookup && lookupNumber != null -> "pr:$lookupNumber"
             else -> overview
         },
@@ -431,14 +429,14 @@ fun DecisionCard(
                 patchText.lineSequence().takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
                     s.isNotBlank() && s !in commandLineSet && s !in targetLineSet &&
                         !s.contains("apply_patch") && !TOOL_HEADER.matches(s) && !TARGET_HEADER.matches(s) &&
-                        s != summaryQuestion && !s.endsWith("?") &&
+                        s != summaryQuestion &&
                         !s.matches(Regex("^[─━═▔▁╌┄┈╍┅┉\\-–—·.]{6,}$"))
                 }?.joinToString(" ")?.trim().orEmpty()
             } else prompt?.requestText?.lines().orEmpty().filter { line ->
                 val s = line.trim()
                 s !in commandLineSet && s !in targetLineSet && s !in patchLines &&
                     !TOOL_HEADER.matches(s) && !TARGET_HEADER.matches(s) && !s.contains(Regex("""(?i)^(environment|working directory|cwd)\s*:""")) &&
-                    s != summaryQuestion && !s.endsWith("?") && !s.matches(Regex("""^\d+\.\s+.*""")) &&
+                    s != summaryQuestion && !s.matches(Regex("""^\d+\.\s+.*""")) &&
                     !s.startsWith("❯") && !s.startsWith("→") &&
                     !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$"""))
             }.joinToString(" ").trim()

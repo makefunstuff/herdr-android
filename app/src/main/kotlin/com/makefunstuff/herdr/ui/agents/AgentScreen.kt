@@ -714,7 +714,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
 
 /** The command a question is about, for the fingerprint's prompt: codex's `$ …` line, or the line under Claude's tool header. */
 private fun command(p: BlockedPrompt): String =
-    p.details.firstOrNull { it.startsWith("$ ") }
+    p.target.takeIf { it.isNotBlank() }
+        ?: p.details.firstOrNull { it.startsWith("$ ") }
         ?: p.details.getOrNull(1)?.takeIf { p.details[0].split(' ').size <= 3 }
         ?: p.question
 

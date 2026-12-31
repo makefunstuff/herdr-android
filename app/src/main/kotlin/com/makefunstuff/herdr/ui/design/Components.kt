@@ -1022,7 +1022,7 @@ fun SectionHeading(
 fun QuietCard(
     modifier: Modifier = Modifier,
     padded: Boolean = false,
-    color: Color = Color.Transparent,
+    color: Color = Herdr.colors.card,
     edge: Color = Herdr.colors.lineStrong,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,

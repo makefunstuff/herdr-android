@@ -106,14 +106,22 @@ fun CheckoutScreen(nav: NavController, spot: CodeSpot, tab: CheckoutTab) {
         is Load.Failed -> Frame(nav, spot.dir.trimEnd('/').substringAfterLast('/'), host.machine.label) {
             ErrorState("Couldn't open ${host.shortPath(spot.dir)}", info.message, onRetry = { again++ })
         }
-        is Load.Ready -> Checkout(nav, session, host, spot.copy(dir = info.value.top), info.value, tab, onRefresh = {
-            container.code.cache.drop("files:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("status:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("changes:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("log:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("file:${spot.machine}:${info.value.top}:")
-            again++
-        }, again = again)
+        is Load.Ready -> {
+            val root = info.value.top
+            // The first route may start at an agent's subdirectory. Resolve its Git root
+            // once; later navigation to another checkout must not rewrite that origin.
+            val routed = if (spot.chatDir != null && spot.dir.trimEnd('/') == spot.chatDir.trimEnd('/')) {
+                spot.copy(dir = root, chatDir = root)
+            } else spot.copy(dir = root)
+            Checkout(nav, session, host, routed, info.value, tab, onRefresh = {
+                container.code.cache.drop("files:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("status:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("changes:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("log:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("file:${spot.machine}:${info.value.top}:")
+                again++
+            }, again = again)
+        }
     }
 }
 

@@ -111,8 +111,14 @@ object AgentInput {
         details: List<String>,
         promptIdentity: String? = null,
         guard: String? = null,
+        expectedSequence: Long? = null,
     ) {
         if (api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
+        if (promptIdentity != null &&
+            (expectedSequence == null || api.sequence(paneId) != expectedSequence)
+        ) {
+            throw IOException("The agent asked again. Open the chat to answer the new request.")
+        }
         val prompt = promptNow(api, paneId)
         // The same question can ask about another command: what it shows of it ([details]) must match too
         // (a countdown in it, as Claude Code's auto mode writes, is left out of that).
@@ -124,10 +130,7 @@ object AgentInput {
         ) {
             throw IOException("The question changed. Open the chat to answer it.")
         }
-        if (promptIdentity != null &&
-            (prompt.isScopedOption(index) || prompt.role(index) == OptionRole.Always || prompt.isAmbiguousApproval(index)) &&
-            guard != Guarded.AlwaysAllow.key
-        ) {
+        if (promptIdentity != null && prompt.needsGuard(index) && guard != Guarded.AlwaysAllow.key) {
             throw IOException("Fresh fingerprint confirmation is required for this permission.")
         }
         keys(api, paneId, prompt.keysFor(index), named = true)

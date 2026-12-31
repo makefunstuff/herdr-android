@@ -179,7 +179,7 @@ fun TasksScreen(
     // Cards answered here, by key, with how they stood; and the ones whose answer is on its way.
     val handled = remember { mutableStateMapOf<String, String>() }
     val busy = remember { mutableStateMapOf<String, String>() }
-    val agents = remember(hosts) { HomeAgent.of(hosts) }
+    val agents = remember(hosts) { HomeAgent.of(hosts.filter { it.machine.enabled }) }
     val home = remember(agents, boards, seen, triage, push.rules) { Home.of(agents, boards, seen, triage, push.rules) }
     /** A card as it stood when it was answered here, keyed by the live board need for tasks. */
     fun sig(w: Waiting): String = when (w) {
@@ -297,6 +297,7 @@ fun TasksScreen(
         // fingerprint first with that scope visible.
         if (shouldGuardAlways(prompt, index)) {
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
+                ?: prompt.target.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
         } else if (isAmbiguousApproval(prompt, index)) panes.open(nav, Routes.agent(q.machineId, q.agent.agent.paneId))
@@ -676,11 +677,16 @@ fun TasksScreen(
                 }
             }
 
-            agents.isEmpty() && boards.isEmpty() && verificationComplete && !stackMode -> EmptyState(
-                "Nothing to do",
-                "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent.",
-                icon = HerdrIcons.ClipboardList,
-            )
+            agents.isEmpty() && boards.isEmpty() && verificationComplete && !stackMode -> Column(Modifier.padding(padding)) {
+                TasksDeckHeader(onlineHosts, activeCount, stackMode, { stackMode = it }, { openFleet() })
+                Box(Modifier.weight(1f)) {
+                    EmptyState(
+                        "Nothing to do",
+                        "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent.",
+                        icon = HerdrIcons.ClipboardList,
+                    )
+                }
+            }
 
             else -> Column(Modifier.padding(padding)) {
                 TasksDeckHeader(onlineHosts, activeCount, stackMode, { stackMode = it }, { openFleet() })

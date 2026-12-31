@@ -102,6 +102,15 @@ class DecisionStackTest {
         val same = resolveDecisionPr(url, lookup)
         assertTrue(!same.conflict)
         assertEquals(url, same.link)
+
+        val inconsistent = resolveDecisionPr(url, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/143")))
+        assertTrue(inconsistent.conflict)
+        assertEquals("142", inconsistent.number)
+        assertEquals(url, inconsistent.link)
+
+        val noLookupUrl = resolveDecisionPr(url, V2PrAnswer(pr = V2PullRequest(number = 142)))
+        assertTrue(!noLookupUrl.conflict)
+        assertEquals(url, noLookupUrl.link)
     }
 
     @Test
