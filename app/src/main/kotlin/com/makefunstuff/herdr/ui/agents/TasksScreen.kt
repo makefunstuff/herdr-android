@@ -213,11 +213,11 @@ fun TasksScreen(
                 val found = runCatching {
                     val session = container.hosts.session(q.machineId) ?: return@runCatching null
                     val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-                    com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text) to session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
+                    Triple(com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text), session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId), text)
                 }.getOrNull() ?: return@repeat
                 val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
-                val (prompt, status) = found
-                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt) else askedCache.remove(key)
+                val (prompt, status, screen) = found
+                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt, screen) else askedCache.remove(key)
                 if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) return@launch
                 delay(1_500)
             }
@@ -288,7 +288,8 @@ fun TasksScreen(
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
-        } else press(q, prompt, index)
+        } else if (isAmbiguousApproval(prompt, index)) panes.open(nav, Routes.agent(q.machineId, q.agent.agent.paneId))
+        else press(q, prompt, index)
     }
 
     fun say(r: Reply, text: String) {
@@ -296,7 +297,8 @@ fun TasksScreen(
         if (q.key in busy) return
         busy[q.key] = "Sending"
         val draftKey = com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId)
-        val attempt = "${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()?.hashCode()?.toString(16)}"
+        val attempt = java.util.UUID.randomUUID().toString()
+        var followUpSent = false
         // Keep each reply separate from the chat draft until recovery. No is not sent yet.
         if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.addPendingReply(draftKey, attempt, text)
         scope.launch {
@@ -324,6 +326,7 @@ fun TasksScreen(
                     ReplyMode.Deny -> AgentInput.refuseAndTell(api, q.agent.agent.paneId, prompt, tellIndex!!, text, named = true)
                     ReplyMode.Custom -> AgentInput.typeAnswer(api, q.agent.agent.paneId, prompt, text, named = true)
                 }
+                followUpSent = true
                 session.refresh()
                 "Sent: $text"
             }
@@ -337,8 +340,14 @@ fun TasksScreen(
                     when {
                         // The coroutine was cancelled after No may have gone through. Keep the
                         // separate pending copy; the chat recovers it once, without touching edits.
-                        it is kotlinx.coroutines.CancellationException -> Unit
+                        it is kotlinx.coroutines.CancellationException -> {
+                            if (r.mode == ReplyMode.Deny) {
+                                if (followUpSent) container.drafts.clearPendingReply(draftKey, attempt)
+                                else container.drafts.markPendingReplyRecoverable(draftKey, attempt)
+                            }
+                        }
                         it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered -> {
+                            if (r.mode == ReplyMode.Deny) container.drafts.markPendingReplyRecoverable(draftKey, attempt)
                             deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
                             draftBackup = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}" to text
                             context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
@@ -502,10 +511,10 @@ fun TasksScreen(
                 val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
                 val guessed = PromptGuess.question(text) ?: said
                 if (prompt == null) {
-                    if (guessed != null) askedCache[askedKey] = Asked(guessed, null)
+                    if (guessed != null) askedCache[askedKey] = Asked(guessed, null, text)
                     return@runCatching null
                 }
-                Asked(prompt.question ?: guessed ?: return@runCatching null, prompt)
+                Asked(prompt.question ?: guessed ?: return@runCatching null, prompt, text)
             }.getOrNull()
             if (found != null) { askedCache[askedKey] = found; return@LaunchedEffect }
             delay(1_500)
@@ -544,7 +553,9 @@ fun TasksScreen(
             // A hosted PR's changed-files view is the exact comparison; never substitute a
             // working-tree diff with a different base.
             if (w.task.pr.startsWith("http")) {
-                val files = w.task.pr.trimEnd('/') + "/files"
+                val ref = PrRef.parse(w.task.pr)
+                val files = ref?.let { "https://github.com/${it.owner}/${it.name}/pull/${it.number}/files" }
+                    ?: w.task.pr.substringBefore('?').trimEnd('/') + "/files"
                 if (!context.openUrl(files)) {
                     // Never substitute a local checkout with a different base or working tree.
                     context.copyToClipboard("Hosted PR", files, "Couldn't open it; the exact PR link is copied")

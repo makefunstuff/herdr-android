@@ -115,7 +115,12 @@ object EditCalls {
             hunks.clear()
             header = "@@"
         }
-        for (line in body.split('\n')) {
+        val rawLines = body.split('\n')
+        val patchIndent = text.lineSequence().firstOrNull { it.contains(BEGIN) }?.let { line ->
+            line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+        } ?: 0
+        for (rawLine in rawLines) {
+            val line = rawLine.removePrefix(" ".repeat(patchIndent))
             val file = FILE.matchEntire(line.trimEnd())
             when {
                 file != null -> {

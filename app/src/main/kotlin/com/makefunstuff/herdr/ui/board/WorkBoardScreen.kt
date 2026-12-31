@@ -420,7 +420,9 @@ internal fun WorkBoardScreen(
 }
 
 /** The pull request's number in [pr]'s address, or null when it isn't one. */
-internal fun prNumberOf(pr: String): String? = pr.substringAfterLast('/').takeIf { "/pull/" in pr && it.isNotEmpty() && it.all(Char::isDigit) }
+internal fun prNumberOf(pr: String): String? =
+    com.makefunstuff.herdr.core.github.PrRef.parse(pr)?.number?.toString()
+        ?: Regex("""/pull/(\d+)(?:[/?#]|$)""").find(pr)?.groupValues?.get(1)
 
 /** What the Add panel and Start work say about adding a task on Shepherdr 3. */
 internal const val ADD_THROUGH_COORDINATOR =

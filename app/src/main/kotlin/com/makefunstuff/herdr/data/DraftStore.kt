@@ -18,6 +18,9 @@ class DraftStore(context: Context) {
     private val _added = MutableSharedFlow<String>(extraBufferCapacity = 16)
     /** The keys of drafts something was added to from outside their chat ([add]), so an open chat shows it. */
     val added: SharedFlow<String> = _added.asSharedFlow()
+    private val _pendingAdded = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    /** A failed denial reply became recoverable; active sends never emit this. */
+    val pendingAdded: SharedFlow<String> = _pendingAdded.asSharedFlow()
 
     fun put(key: String, text: String) {
         if (text == get(key)) return
@@ -31,34 +34,60 @@ class DraftStore(context: Context) {
         _added.tryEmit(key)
     }
 
-    /** Adds one failed denial reply to the chat's ordered recovery queue. */
+    private fun pendingKey(chatKey: String, attempt: String) = "$chatKey/pending-deny-reply/$attempt"
+    private fun pendingQueueKey(chatKey: String) = "$chatKey/pending-deny-replies"
+
+    /** Starts one send. It is not recoverable until [markPendingReplyRecoverable]. */
     @Synchronized
     fun addPendingReply(chatKey: String, attempt: String, text: String) {
-        val queueKey = "$chatKey/pending-deny-replies"
-        val ids = get(queueKey).lines().filter { it.isNotBlank() }
-        if (attempt !in ids) put(queueKey, (ids + attempt).joinToString("\n"))
-        put("$chatKey/pending-deny-reply/$attempt", text)
+        val queueKey = pendingQueueKey(chatKey)
+        val entries = get(queueKey).lines().filter { it.isNotBlank() }
+        if (entries.none { it == attempt || it == "active:$attempt" || it == "failed:$attempt" }) {
+            put(queueKey, (entries + "active:$attempt").joinToString("\n"))
+        }
+        put(pendingKey(chatKey, attempt), text)
     }
 
-    /** The pending replies in the order their denials were sent. */
-    fun pendingReplies(chatKey: String): List<Pair<String, String>> =
-        get("$chatKey/pending-deny-replies").lines().filter { it.isNotBlank() }.mapNotNull { attempt ->
-            get("$chatKey/pending-deny-reply/$attempt").takeIf { it.isNotBlank() }?.let { attempt to it }
+    /** Marks a send whose No may have gone through as safe to recover in chat. */
+    @Synchronized
+    fun markPendingReplyRecoverable(chatKey: String, attempt: String) {
+        val queueKey = pendingQueueKey(chatKey)
+        val entries = get(queueKey).lines().filter { it.isNotBlank() }
+        var found = false
+        val updated = entries.map { entry ->
+            if (entry == attempt || entry == "active:$attempt") {
+                found = true
+                "failed:$attempt"
+            } else entry
+        }
+        if (found) {
+            put(queueKey, updated.joinToString("\n"))
+            _pendingAdded.tryEmit(chatKey)
+        }
+    }
+
+    /** Failed replies in their original order; active sends are deliberately excluded. */
+    fun recoverableReplies(chatKey: String): List<Pair<String, String>> =
+        get(pendingQueueKey(chatKey)).lines().filter { it.isNotBlank() }.mapNotNull { entry ->
+            if (entry.startsWith("active:")) return@mapNotNull null
+            val attempt = entry.removePrefix("failed:")
+            get(pendingKey(chatKey, attempt)).takeIf { it.isNotBlank() }?.let { attempt to it }
         }
 
     /** Clears only [attempt], leaving other failed messages queued. */
     @Synchronized
     fun clearPendingReply(chatKey: String, attempt: String) {
-        put("$chatKey/pending-deny-reply/$attempt", "")
-        val queueKey = "$chatKey/pending-deny-replies"
-        val remaining = get(queueKey).lines().filter { it.isNotBlank() && it != attempt }
+        put(pendingKey(chatKey, attempt), "")
+        val queueKey = pendingQueueKey(chatKey)
+        val remaining = get(queueKey).lines().filter { it.isNotBlank() &&
+            it != attempt && it != "active:$attempt" && it != "failed:$attempt" }
         put(queueKey, remaining.joinToString("\n"))
     }
 
-    /** Merges every pending reply once, in order, without replacing edits already in the draft. */
+    /** Merges every failed reply once, in order, without replacing edits already in the draft. */
     @Synchronized
     fun recoverPendingReplies(chatKey: String): String {
-        val pending = pendingReplies(chatKey)
+        val pending = recoverableReplies(chatKey)
         pending.forEach { (attempt, text) ->
             put(chatKey, ShareText.intoDraft(get(chatKey), text))
             clearPendingReply(chatKey, attempt)

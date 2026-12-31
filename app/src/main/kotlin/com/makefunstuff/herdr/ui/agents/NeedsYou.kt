@@ -79,7 +79,7 @@ import com.makefunstuff.herdr.ui.theme.color
 object PromptInvalidation { var nonce: Int by androidx.compose.runtime.mutableIntStateOf(0) }
 
 /** What a blocked agent asks, read off its screen: the question, and the menu when the app could read one. */
-data class Asked(val question: String, val prompt: BlockedPrompt?)
+data class Asked(val question: String, val prompt: BlockedPrompt?, val screen: String = "")
 
 /** What [agent] asks now, read once per state change; null until read (or when nothing could be). */
 @Composable
@@ -94,7 +94,7 @@ fun rememberAsked(agent: HomeAgent): Asked? {
             val prompt = BlockedPrompt.parse(text)
             // herdr-core's agents also say what they ask (OSC 7501's msg): the question when the screen shows none we know.
             val said = agent.agent.title?.takeIf { HcMapping.address(agent.agent.paneId) != null }
-            cache[key] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt)
+            cache[key] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt, text)
         }
     }
     return cache[key]

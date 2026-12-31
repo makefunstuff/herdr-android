@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.chat.EditCalls
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.home.Waiting
 import com.makefunstuff.herdr.core.shepherdr.Accept
@@ -64,7 +65,7 @@ import com.makefunstuff.herdr.ui.theme.Space
 
 /** Full identity of a displayed prompt: every detail, choice, description and step. */
 fun BlockedPrompt.identity(): String =
-    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString()).joinToString("\u0001")
+    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(), evidence).joinToString("\u0001")
 
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
@@ -317,6 +318,14 @@ fun isPermission(prompt: BlockedPrompt?): Boolean =
 fun shouldGuardAlways(prompt: BlockedPrompt, index: Int): Boolean =
     prompt.isScopedOption(index) || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())
 
+/** The only choice that may be submitted directly as an ordinary one-time approval. */
+fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
+    prompt.approveIndex == index && !prompt.isScopedOption(index)
+
+/** A yes-looking row whose scope is not explicit enough for a direct press. */
+fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
+    isPermission(prompt) && prompt.role(index) == OptionRole.Yes && !isOneTimeApproval(prompt, index)
+
 /** Checks words for a Ready card: known evidence states are explicit; unknown evidence falls through to PR data. */
 fun decisionChecksText(evidence: V2Evidence?, prAnswer: com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?): String {
     val checks = evidence?.evidence?.checks
@@ -364,6 +373,36 @@ fun DecisionCard(
             val prompt = asked?.prompt
             val permission = isPermission(prompt)
             val alwaysIndex = prompt?.grantIndex()
+            val patchText = asked?.screen?.ifEmpty { prompt?.details?.joinToString("\n").orEmpty() }.orEmpty()
+            val patchDiffs = remember(patchText) { EditCalls.patch(patchText) ?: EditCalls.applied(patchText) }
+            val requestedTarget = prompt?.target?.lineSequence()?.firstOrNull()?.trim()
+            val patchDiff = remember(patchDiffs, requestedTarget) {
+                patchDiffs?.let { diffs ->
+                    if (requestedTarget.isNullOrBlank()) diffs.firstOrNull()
+                    else diffs.firstOrNull { it.path.endsWith(requestedTarget) || it.oldPath?.endsWith(requestedTarget) == true }
+                }
+            }
+            val rawCommand = prompt?.command.orEmpty()
+            val commandText = if (patchDiff != null) {
+                rawCommand.lineSequence().takeWhile { !it.contains("*** Begin Patch") }
+                    .filter { it.contains("apply_patch") || it.trim().startsWith("$ ") }.joinToString("\n")
+                    .ifEmpty { rawCommand.lineSequence().firstOrNull().orEmpty() }
+            } else rawCommand
+            val targetText = prompt?.target.orEmpty()
+            val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
+            val patchLines = patchBody.lines().map { it.trim() }.toSet()
+            val actionSummary = if (patchDiff != null) {
+                asked?.screen?.lineSequence()?.takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
+                    s.isNotBlank() && s !in rawCommand.lines() && s !in targetText.lines() &&
+                        !s.contains("apply_patch") && !TOOL_HEADER.matches(s) && !s.endsWith("?") &&
+                        !s.matches(Regex("^[─━═▔▁╌┄┈╍┅┉\\-–—·.]{6,}$"))
+                }?.joinToString(" ")?.trim().orEmpty()
+            } else prompt?.details.orEmpty().filter { line ->
+                val s = line.trim()
+                s !in rawCommand.lines() && s !in targetText.lines() && s !in patchLines &&
+                    !TOOL_HEADER.matches(s) && !s.contains(Regex("""(?i)^(environment|working directory|cwd)\s*:""")) &&
+                    !s.endsWith("?")
+            }.joinToString(" ").trim()
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
@@ -385,7 +424,16 @@ fun DecisionCard(
                     asked?.question ?: "Waiting for your answer",
                     style = MaterialTheme.typography.bodyMedium, color = if (asked == null) c.muted else c.text,
                 )
-                prompt?.details?.takeIf { it.isNotEmpty() }?.let { CommandBlock(it) }
+                actionSummary.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                }
+                val commandLines = listOfNotNull(commandText.takeIf { it.isNotBlank() }, targetText.takeIf { it.isNotBlank() })
+                    .flatMap { it.lines() }.filter { it.isNotBlank() }
+                if (commandLines.isNotEmpty()) CommandBlock(commandLines)
+                if (permission) {
+                    if (patchDiff != null) EditDiff(patchDiff, "decision-${w.key}")
+                    else Text("Diff preview unavailable", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                }
                 if (permission && alwaysIndex != null && prompt != null && isSimplePrompt(prompt)) {
                     // Staged only: the switch records the choice; the dock's primary button
                     // submits it through the guarded answer path, so a cancelled guard
@@ -560,7 +608,7 @@ fun DecisionDockFor(
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
-            val actionable = if (simple) p?.approveIndex?.takeUnless { p.isScopedOption(it) } else null
+            val actionable = if (simple) p?.approveIndex?.takeIf { isOneTimeApproval(p, it) } else null
             val alwaysIndex = p?.grantIndex()
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",

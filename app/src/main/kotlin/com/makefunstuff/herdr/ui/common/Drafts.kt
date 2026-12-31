@@ -21,11 +21,23 @@ fun rememberDraft(key: String): MutableState<String> {
     val draft = remember(key) { mutableStateOf(store.get(key)) }
     /** What was last read from or written to the store: leaving the chat writes only what is newer. */
     val stored = remember(key) { arrayOf(draft.value) }
-    // Failed denial replies are recovered once, in order, into whatever draft is current now.
-    val recovered = store.recoverPendingReplies(key)
-    if (recovered != draft.value) {
-        stored[0] = recovered
-        draft.value = recovered
+    // Recover only actual failed-send events, outside composition. An empty queue never
+    // writes the persisted value back over text typed since the last debounce.
+    LaunchedEffect(key) {
+        if (store.recoverableReplies(key).isNotEmpty()) {
+            val recovered = store.recoverPendingReplies(key)
+            stored[0] = recovered
+            draft.value = recovered
+        }
+    }
+    LaunchedEffect(key) {
+        store.pendingAdded.collect { k ->
+            if (k == key) {
+                val recovered = store.recoverPendingReplies(key)
+                stored[0] = recovered
+                draft.value = recovered
+            }
+        }
     }
     LaunchedEffect(key) {
         snapshotFlow { draft.value }.collectLatest { text ->

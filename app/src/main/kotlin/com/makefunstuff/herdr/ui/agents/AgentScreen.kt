@@ -315,9 +315,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             is PromptPress.Option -> {
                 if (asked == null) return
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
-                // "Yes, and don't ask again" changes what the agent may do for good: the fingerprint first, when that is on.
-                if (asked.role(p.index) == OptionRole.Always) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
-                else choose()
+                // Scoped and permanent grants use the same guard as the Decision Deck.
+                if (shouldGuardAlways(asked, p.index)) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
+                else if (!isAmbiguousApproval(asked, p.index)) choose()
             }
             is PromptPress.Tell -> if (asked != null) { telling = Telling(asked, p.index); reply() }
             is PromptPress.Ticks -> if (asked != null) answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }

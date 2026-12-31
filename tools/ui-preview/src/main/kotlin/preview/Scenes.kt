@@ -291,6 +291,27 @@ fun scenes(): List<Scene> = listOf(
         home()
         host(DEVBOX).screens += API_AGENT to " Which phrasing for offline machines?\n\n→ Recommended · clearer when SSH drops\n  Shorter, fits narrow cards\n"
     }),
+    Scene("deck-patch", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: migrations/0042_jobs_created_at.sql
+@@
+-CREATE INDEX jobs_created_at ON jobs(created_at);
++CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(created_at);
+*** End Patch
+PATCH
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+  2. No
+"""
+    }),
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
     Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).refuse = null; host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),

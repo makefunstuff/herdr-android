@@ -1,6 +1,7 @@
 package com.makefunstuff.herdr.ui.agents
 
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.shepherdr.V2Checks
 import com.makefunstuff.herdr.core.shepherdr.V2Evidence
 import com.makefunstuff.herdr.core.shepherdr.V2EvidenceBody
@@ -35,6 +36,24 @@ class DecisionStackTest {
         assertTrue(p.isScopedOption(0))
         assertTrue(isPermission(p))
         assertTrue(shouldGuardAlways(p, 0))
+    }
+
+    @Test
+    fun plainDirectionMenuIsNotAPermission() {
+        val p = BlockedPrompt.parse(" Which direction should we go?\n\n→ Left\n  Right\n")!!
+        assertTrue(p.complete)
+        assertTrue(!isPermission(p))
+        assertEquals(2, p.options.size)
+    }
+
+    @Test
+    fun permanentYesUsesTheGuardedGrantPath() {
+        val p = BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n ❯ 1. Yes, allow this command permanently\n  2. No\n")!!
+        assertEquals(OptionRole.Always, p.role(0))
+        assertEquals(0, p.grantIndex())
+        assertNull(p.approveIndex)
+        assertTrue(shouldGuardAlways(p, 0))
+        assertTrue(!isOneTimeApproval(p, 0))
     }
 
     @Test

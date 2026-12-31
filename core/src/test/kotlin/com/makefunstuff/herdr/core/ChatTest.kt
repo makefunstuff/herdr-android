@@ -119,6 +119,33 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun bulletBoundedEvidenceAndFileTargets() {
+        val oldTrust = " old /tmp/project\n • old transcript\n" + screen("codex-trust.txt").lines().filterNot {
+            it.trim().startsWith("/tmp/")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldTrust)).complete)
+        val reasonOnly = " Run the following command\n Reason: Can I run git tests?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(reasonOnly)).complete)
+
+        val edit = " Edit file\n   src/a.kt\n\n Do you want to make this edit to a.kt?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No, and tell Claude what to do differently (esc)\n"
+        val present = assertNotNull(BlockedPrompt.parse(edit))
+        assertTrue(present.complete, present.toString())
+        assertTrue(present.hasTarget, present.toString())
+        val removed = assertNotNull(BlockedPrompt.parse(edit.replace("   src/a.kt\n", "")))
+        assertTrue(!removed.complete, removed.toString())
+    }
+
+    @Test
+    fun patchRequestKeepsActionAndCommandSeparate() {
+        val screen = " Bash command\n Apply the migration\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.details.any { "Apply the migration" in it }, p.details.toString())
+        assertTrue("apply_patch" in p.command, p.command)
+        assertTrue("Apply the migration" !in p.command, p.command)
+        assertEquals(1, com.makefunstuff.herdr.core.chat.EditCalls.patch(screen)?.size)
+    }
+
+    @Test
     fun piSelectList() {
         val screen = " Allow the extension to run git push?\n\n  Allow once\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
         val p = assertNotNull(BlockedPrompt.parse(screen))

@@ -28,6 +28,12 @@ data class BlockedPrompt(
     val hasCommand: Boolean = false,
     /** An absolute folder or file target was visible in the request context. */
     val hasTarget: Boolean = false,
+    /** The exact command or target text used to enable inline actions. */
+    val evidence: String = "",
+    /** The command text to display separately from the action summary. */
+    val command: String = "",
+    /** The file or folder target to display separately from the command. */
+    val target: String = "",
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -79,7 +85,7 @@ data class BlockedPrompt(
     }
 
     private val grantScope = Regex(
-        """always allow|don['’]?t ask again|future sessions|for (this|the) session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""",
+        """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) session|during this session|\bremember\b|trust (and continue|this folder)|folder trust""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -119,8 +125,17 @@ data class BlockedPrompt(
         }
     }
 
-    /** The option that says yes ("Yes", "Yes, proceed", "Trust and continue"), when one does; never a permanent "always". */
-    val approveIndex: Int? get() = options.indices.firstOrNull { role(it) == OptionRole.Yes }
+    /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
+    private fun ambiguousApproval(index: Int): Boolean {
+        val label = options[index].label.trim()
+        return role(index) == OptionRole.Yes && !isScopedOption(index) &&
+            label.matches(Regex("""(?i)(allow|approve)\b(?!\s+(once|proceed|this|for))\b.*"""))
+    }
+
+    /** The yes choice, when one exists; permanent grants are excluded, and bare Allow/Approve is ambiguous. */
+    val approveIndex: Int? get() = options.indices.firstOrNull {
+        role(it) == OptionRole.Yes && !ambiguousApproval(it)
+    }
 
     /** The option that says no ("No", "No, exit", "No, and tell Codex what to do differently"), when one does. */
     val denyIndex: Int? get() = options.indices.firstOrNull { role(it) == OptionRole.No || role(it) == OptionRole.TellInstead }
@@ -146,14 +161,14 @@ data class BlockedPrompt(
             other.options.map { it.label } == options.map { it.label } &&
             other.options.map { it.description } == options.map { it.description } &&
             other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
-            other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget
+            other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget && other.evidence == evidence
 
     private fun steady(line: String): String = withoutCountdown(line)
 
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
-        private val ALWAYS = Regex("don['’]?t ask again|\\balways\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
+        private val ALWAYS = Regex("don['’]?t ask again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
         private val TELL = Regex("\\btell\\b.*\\b(differently|instead)\\b|what to do", RegexOption.IGNORE_CASE)
         private val CUSTOM = Regex("^type something\\.?$", RegexOption.IGNORE_CASE)
         private val CHAT = Regex("^chat about this$", RegexOption.IGNORE_CASE)
@@ -265,29 +280,40 @@ data class BlockedPrompt(
             val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
                 above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) } ||
                 above.any { it.trim().matches(toolHeader) }
-            // Only the current request may supply evidence. In particular, do not read an old
-            // path or an earlier dashed command block above a hard divider.
+            // Only the current request may supply evidence. Hard dividers, transcript bullets,
+            // and Codex's request marker all bound it; old terminal output cannot enable a press.
             val hardStart = (0 until start).lastOrNull { HARD_RULE.matches(lines[it].trim()) }?.plus(1) ?: 0
             val codexStart = (0 until start).lastOrNull { lines[it].trimStart().startsWith("›") }
-            val requestStart = if (codexStart != null && codexStart >= hardStart) codexStart else hardStart
+            val bulletStart = (0 until start).lastOrNull {
+                lines[it].trimStart().startsWith("•") || lines[it].trimStart().startsWith("●")
+            }?.plus(1) ?: 0
+            val requestStart = maxOf(if (codexStart != null && codexStart >= hardStart) codexStart else hardStart, bulletStart)
             val requestLines = lines.subList(requestStart, start)
             val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
             val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh)\b""")
-            val commandBlock = requestLines.indices.any { i ->
-                if (!SOFT_RULE.matches(requestLines[i].trim())) return@any false
+            val commandBlockLines = requestLines.indices.flatMap { i ->
+                if (!SOFT_RULE.matches(requestLines[i].trim())) return@flatMap emptyList()
                 val rest = requestLines.drop(i + 1)
                 val body = rest.takeWhile { !SOFT_RULE.matches(it.trim()) }
-                rest.size > body.size && body.any { it.isNotBlank() }
+                if (rest.size > body.size) body.filter { it.isNotBlank() } else emptyList()
             }
-            val commandLike = above.any { line ->
+            val commandEvidenceLines = above.filter { line ->
                 val s = line.trim()
-                s.startsWith("$ ") || s.startsWith("/") ||
-                    (!s.matches(toolHeader) && commandWord.containsMatchIn(s))
-            } || commandBlock || commandMention.containsMatchIn(question)
-            val targetLike = requestLines.any { line ->
+                s.startsWith("$ ") || s.startsWith("/") || (!s.matches(toolHeader) && commandWord.containsMatchIn(s))
+            } + commandBlockLines
+            val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
+            val questionCommandEvidence = if (permissionQuestion && commandMention.containsMatchIn(question)) question else null
+            val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
+            val fileToolPrompt = above.any {
+                it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
+            } || question.matches(Regex("""(?i).*(edit|create|write|read|update) file.*"""))
+            val relativeTarget = Regex("""^(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+\.[A-Za-z0-9]+$""")
+            val targetLines = requestLines.filter { line ->
                 val s = line.trim()
-                (s.startsWith("/") || s.startsWith("~/")) && !s.contains("://")
+                !s.contains("://") && (s.startsWith("/") || s.startsWith("~/") ||
+                    (fileToolPrompt && relativeTarget.matches(s)))
             }
+            val targetLike = targetLines.isNotEmpty()
             val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
             val permissionLike = grants || permissionHeading || rows.any {
                 it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))
@@ -297,8 +323,15 @@ data class BlockedPrompt(
                 permissionLike || generic -> commandLike || targetLike
                 else -> true
             }
+            val returnedDetails = (details + commandEvidenceLines + targetLines).distinctBy { it.trim() }
+            val evidence = (commandEvidenceLines + targetLines + listOfNotNull(questionCommandEvidence)).distinct().joinToString("\n")
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
-            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete, hasCommand = commandLike, hasTarget = targetLike)
+            return BlockedPrompt(
+                question, returnedDetails, rows, selected, hint,
+                steps = tabsAbove(lines, start), multiSelect = multi, complete = complete,
+                hasCommand = commandLike, hasTarget = targetLike, evidence = evidence,
+                command = commandEvidenceLines.distinct().joinToString("\n"), target = targetLines.distinct().joinToString("\n"),
+            )
         }
 
         /**
