@@ -28,12 +28,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.makefunstuff.herdr.Routes
 import com.makefunstuff.herdr.core.chat.AgentInput
 import com.makefunstuff.herdr.core.code.CheckoutInfo
 import com.makefunstuff.herdr.core.code.ReviewNote
 import com.makefunstuff.herdr.core.code.ReviewNotes
 import com.makefunstuff.herdr.core.host.HostSession
 import com.makefunstuff.herdr.core.host.HostState
+import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.toast
@@ -88,6 +90,13 @@ sealed interface NoteTarget {
  * Who can get comments on [top]: the task it was opened from, when [board] (its machine's session) runs Shepherdr,
  * then the agents at work in it (the one it was opened from first).
  */
+/** Opens the originating agent's chat with feedback in its draft; sending still needs a separate tap. */
+fun handoffToAgent(nav: NavController, drafts: DraftStore, spot: CodeSpot, text: String) {
+    val pane = spot.pane ?: return
+    drafts.add(DraftStore.agent(spot.machine, pane), text)
+    nav.navigate(Routes.agent(spot.machine, pane))
+}
+
 fun noteTargets(host: HostState, top: String, spot: CodeSpot, board: HostSession? = null): List<NoteTarget> {
     val agents = host.agentsIn(top, spot.pane)
     val names = agents.groupingBy { it.shownName }.eachCount()
@@ -122,7 +131,14 @@ suspend fun deliver(session: HostSession, target: NoteTarget, text: String, read
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: () -> Unit, onDone: () -> Unit) {
+fun CommentSheet(
+    spot: CodeSpot,
+    host: HostState,
+    draft: NoteDraft,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+    onHandoff: ((String) -> Unit)? = null,
+) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -163,12 +179,19 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                 }
             }
             if (spot.readOnly) {
-                Text("Read-only inspection: comments are kept for later, never sent to an agent.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                Text(
+                    "Read-only inspection: comments are kept for later. Open a chat draft to review feedback; nothing is sent automatically.",
+                    style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted,
+                )
             }
             Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End)) {
                 SecondaryButton("Keep for later", enabled = text.isNotBlank() && !sending) {
                     container.code.add(note())
                     context.toast("Kept with the comments")
+                    onDone()
+                }
+                if (spot.readOnly && spot.pane != null && onHandoff != null) PrimaryButton("Open chat draft", enabled = text.isNotBlank()) {
+                    onHandoff.invoke(ReviewNotes.message(listOf(note())))
                     onDone()
                 }
                 if (!spot.readOnly) PrimaryButton(if (sending) "Sending…" else "Send", enabled = text.isNotBlank() && target != null && !sending) {
@@ -245,7 +268,12 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                 }
                 item(key = "send:$root") {
                     if (spot.readOnly) {
-                        Text("Read-only inspection: comments are kept for later, never sent to an agent.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                            Text("Read-only inspection: open a chat draft to review feedback; nothing is sent automatically.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                            if (spot.pane != null) PrimaryButton("Open chat draft", Modifier.fillMaxWidth()) {
+                                handoffToAgent(nav, container.drafts, spot, ReviewNotes.message(list))
+                            }
+                        }
                     } else {
                     val targets = noteTargets(host, root, spot, container.hosts.session(spot.board ?: spot.machine))
                     val target = targets.firstOrNull { it.key == chosen.value[root] } ?: targets.firstOrNull()

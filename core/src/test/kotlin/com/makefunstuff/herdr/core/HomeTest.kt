@@ -160,6 +160,43 @@ class HomeTest {
     """.trimMargin()
 
     @Test
+    fun aNotificationRechecksDescriptionsAndGrantScope() = runBlocking {
+        val original = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+        val changed = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n    For this session\n  2. No\n"
+        val shown = BlockedPrompt.parse(original)!!
+        val live = BlockedPrompt.parse(changed)!!
+        assertTrue(shown.identity() != live.identity())
+        val stale = Screen("blocked", changed)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(stale)), "w1:p1", shown.question, 0, "Yes", shown.details,
+                promptIdentity = shown.identity(), guard = "",
+            )
+        }
+        assertTrue(stale.keys.isEmpty())
+
+        val unguarded = Screen("blocked", changed)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(unguarded)), "w1:p1", live.question, 0, "Yes", live.details,
+                promptIdentity = live.identity(), guard = "",
+            )
+        }
+        assertTrue(unguarded.keys.isEmpty())
+    }
+
+    @Test
+    fun aPlainYesDoesNotInheritAnotherOptionsGuard() = runBlocking {
+        val shown = BlockedPrompt.parse(menu)!!
+        val fake = Screen("blocked", menu)
+        AgentInput.choose(
+            ClassicAgentPort(HerdrApi(fake)), "w1:p1", shown.question, 0, "Yes", shown.details,
+            promptIdentity = shown.identity(), guard = "",
+        )
+        assertEquals(1, fake.keys.size)
+    }
+
+    @Test
     fun anAnswerReadsTheScreenAgainFirst() = runBlocking {
         val shown = BlockedPrompt.parse(menu)!!.details
         val fake = Screen("blocked", menu)

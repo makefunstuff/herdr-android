@@ -63,10 +63,6 @@ import com.makefunstuff.herdr.ui.theme.Mono
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 
-/** Full identity of a displayed prompt: every detail, choice, description and step. */
-fun BlockedPrompt.identity(): String =
-    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(), evidence, requestText, requestScoped.toString()).joinToString("\u0001")
-
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
 private fun DeckBadge(text: String, color: Color) {
@@ -121,7 +117,7 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
 
 /** The segmented queue progress bar under the top bar: one segment per waiting item, `1 OF N`. */
 @Composable
-fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, heading: String? = null) {
+fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, heading: String? = null, emptyLabel: String = "0 LEFT") {
     val c = Herdr.colors
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.s)) {
         heading?.let {
@@ -137,7 +133,7 @@ fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, headi
                 }
             }
             Text(
-                if (total == 0) "0 LEFT" else "${(current + 1).coerceIn(1, total)} OF $total",
+                if (total == 0) emptyLabel else "${(current + 1).coerceIn(1, total)} OF $total",
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
                 color = c.muted,
             )
@@ -485,7 +481,7 @@ fun DecisionCard(
                         }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, *(if (prompt != null && (permission || prompt.details.any { it.contains('/') && !it.contains("://") })) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null && (permission || prompt.hasTarget)) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
         }

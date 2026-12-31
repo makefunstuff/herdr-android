@@ -172,6 +172,7 @@ fun FileScreen(nav: NavController, spot: CodeSpot, path: String, line: Int?) {
             draft = NoteDraft(path, start, end, quote = quote(rows, range), language = language?.name.orEmpty(), source = ""),
             onDismiss = { commenting = false },
             onDone = { commenting = false; chosen = null; anchor = null },
+            onHandoff = { text -> handoffToAgent(nav, container.drafts, spot, text) },
         )
     }
 }

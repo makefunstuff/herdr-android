@@ -211,7 +211,10 @@ fun TasksScreen(
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
         handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
         val live = home.needsYou.filterIsInstance<Waiting.Question>().map { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }.toSet()
-        askedCache.keys.filter { it !in live }.forEach { askedCache.remove(it) }
+        (askedCache.keys + container.promptIdentities.keys).filter { it !in live }.forEach {
+            askedCache.remove(it)
+            container.promptIdentities.remove(it)
+        }
     }
     /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
     fun refreshPrompt(q: Waiting.Question) {
@@ -766,7 +769,13 @@ fun TasksScreen(
                         }
                     } else {
                         item(key = "deck-progress") {
-                            QueueProgress(0, 0, heading = if (home.needsYou.isEmpty()) "Queue clear" else "No decisions in this filter")
+                            QueueProgress(
+                                0, 0,
+                                heading = if (home.needsYou.isEmpty() && verificationComplete) "Queue clear"
+                                else if (home.needsYou.isEmpty()) "Checking fleet"
+                                else "No decisions in this filter",
+                                emptyLabel = if (verificationComplete) "0 LEFT" else "CHECKING",
+                            )
                         }
                         if (home.needsYou.isEmpty() && verificationComplete) {
                         item(key = "deck-clear") {

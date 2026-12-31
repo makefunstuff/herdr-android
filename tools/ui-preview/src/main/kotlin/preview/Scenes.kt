@@ -291,6 +291,10 @@ fun scenes(): List<Scene> = listOf(
         home()
         host(DEVBOX).screens += API_AGENT to " Which phrasing for offline machines?\n\n→ Recommended · clearer when SSH drops\n  Shorter, fits narrow cards\n"
     }),
+    Scene("deck-path-question", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to "/srv/api\n Which region?\n❯ 1. East\n  2. West\n"
+    }),
     Scene("deck-patch", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to """
@@ -336,6 +340,7 @@ PATCH
     }),
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
     Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).refuse = null; host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
+    Scene("deck-checking-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
     // Stack -> List -> Stack: the toggle stays reachable in List view.
     Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),
@@ -969,6 +974,13 @@ PATCH
         actions = {
             tapLabel("line 37"); tapLabel("line 38"); tapText("Comment")
             type("Show this in the notice colour when it is older than an hour, so a stale card stands out.")
+        },
+    ),
+    Scene(
+        "code-comment-readonly", route = Routes.codeFile(TASK_CODE.copy(readOnly = true), CARD, line = 33),
+        actions = {
+            tapLabel("line 37"); tapLabel("line 38"); tapText("Comment")
+            type("Check this migration before running it.")
         },
     ),
     Scene("code-view", route = Routes.codeFile(TASK_CODE, CARD), actions = { tapLabel("Text size and wrapping") }),

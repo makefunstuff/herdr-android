@@ -179,6 +179,7 @@ fun DiffScreen(nav: NavController, spot: CodeSpot, src: String, path: String) {
             draft = NoteDraft(f.path, start, end, quote = quote(rows, range), language = "diff", source = DiffSource.words(src), oldSide = old),
             onDismiss = { commenting = false },
             onDone = { commenting = false; chosen = null; anchor = null },
+            onHandoff = { text -> handoffToAgent(nav, container.drafts, spot, text) },
         )
     }
 }

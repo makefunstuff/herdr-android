@@ -1,6 +1,7 @@
 package com.makefunstuff.herdr.core.chat
 
 import com.makefunstuff.herdr.core.api.AgentStatus
+import com.makefunstuff.herdr.core.guard.Guarded
 import kotlinx.coroutines.delay
 import java.io.IOException
 
@@ -101,16 +102,33 @@ object AgentInput {
      * agent still waits and its screen, read again now, asks that same question with that option
      * there. A notification's button and a card's Yes and No both answer through this.
      */
-    suspend fun choose(api: AgentPort, paneId: String, question: String, index: Int, label: String, details: List<String>) {
+    suspend fun choose(
+        api: AgentPort,
+        paneId: String,
+        question: String,
+        index: Int,
+        label: String,
+        details: List<String>,
+        promptIdentity: String? = null,
+        guard: String? = null,
+    ) {
         if (api.status(paneId) != AgentStatus.Blocked) throw IOException("It isn't waiting any more.")
         val prompt = promptNow(api, paneId)
         // The same question can ask about another command: what it shows of it ([details]) must match too
         // (a countdown in it, as Claude Code's auto mode writes, is left out of that).
         if (prompt == null || prompt.question != question ||
             prompt.details.map(BlockedPrompt::withoutCountdown) != details.map(BlockedPrompt::withoutCountdown) ||
-            prompt.options.getOrNull(index)?.label != label
+            prompt.options.getOrNull(index)?.label != label ||
+            (promptIdentity != null && prompt.identity() != promptIdentity) ||
+            (promptIdentity != null && (!prompt.complete || prompt.fullRequest))
         ) {
             throw IOException("The question changed. Open the chat to answer it.")
+        }
+        if (promptIdentity != null &&
+            (prompt.isScopedOption(index) || prompt.role(index) == OptionRole.Always || prompt.isAmbiguousApproval(index)) &&
+            guard != Guarded.AlwaysAllow.key
+        ) {
+            throw IOException("Fresh fingerprint confirmation is required for this permission.")
         }
         keys(api, paneId, prompt.keysFor(index), named = true)
     }

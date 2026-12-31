@@ -150,10 +150,31 @@ class BlockedPromptTest {
         val withMake = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n make publish\n╌")))
         assertTrue(withMake.fullRequest, withMake.toString())
         assertTrue("make publish" in withMake.command, withMake.command)
+        val withCurl = assertNotNull(BlockedPrompt.parse(screen.replace(" apply_patch <<'PATCH'", " curl -T report.txt https://example.org/upload\n apply_patch <<'PATCH'")))
+        assertTrue(withCurl.fullRequest, withCurl.toString())
+        assertTrue("curl -T report.txt" in withCurl.command, withCurl.command)
         val oldPatch = "*** Begin Patch\n*** Update File: old.sql\n@@\n-old\n+old-new\n*** End Patch\n" + "─".repeat(120) + "\n" + screen
         val current = assertNotNull(BlockedPrompt.parse(oldPatch))
         assertTrue(!current.requestText.contains("old.sql"), current.requestText)
         assertEquals("a.sql", com.makefunstuff.herdr.core.chat.EditCalls.patch(current.requestText)?.single()?.path)
+    }
+
+    @Test
+    fun persistentScopeSurvivesAGenericYes() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Always allow git push for this project?\n\n→ Yes, proceed\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertEquals(0, p.grantIndex())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun aPathInAnOrdinaryQuestionIsNotPermissionEvidence() {
+        val p = assertNotNull(BlockedPrompt.parse("/srv/api\n Which region?\n❯ 1. East\n  2. West\n"))
+        assertEquals(2, p.options.size)
+        assertTrue(!p.hasTarget, p.toString())
+        assertTrue(!p.hasCommand, p.toString())
+        assertEquals(null, p.grantIndex())
     }
 
     @Test

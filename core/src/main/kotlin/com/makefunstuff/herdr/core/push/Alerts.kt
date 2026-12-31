@@ -67,6 +67,8 @@ data class AlertAction(
     val hint: String = "",
     /** A [com.makefunstuff.herdr.core.guard.Guarded] key: the button asks for the fingerprint first, when that is on. */
     val guard: String = "",
+    /** The complete prompt shown when this action was created. */
+    val promptIdentity: String = "",
 ) {
     enum class Type {
         /** Picks an option of the agent's question. */
@@ -178,6 +180,7 @@ object Alerts {
         if (prompt == null || !prompt.complete || prompt.fullRequest) return emptyList()
         fun choose(i: Int, label: String) = AlertAction(
             AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
+            promptIdentity = prompt.identity(),
             // Scoped, permanent, and unknown-scope choices all need explicit review.
             guard = if (prompt.isScopedOption(i) || prompt.role(i) == OptionRole.Always || prompt.isAmbiguousApproval(i)) Guarded.AlwaysAllow.key else "",
         )

@@ -102,7 +102,7 @@ data class BlockedPrompt(
     }
 
     private fun explicitOneTimeOption(index: Int): Boolean =
-        options[index].label.contains(Regex("""(?i)\b(once|proceed|this command|this time)\b"""))
+        options[index].label.contains(Regex("""(?i)\b(once|this time)\b"""))
 
     /** Whether this affirmative choice grants a permanent, project, or session-scoped permission. */
     fun isScopedOption(index: Int): Boolean =
@@ -177,8 +177,20 @@ data class BlockedPrompt(
             other.options.map { it.description } == options.map { it.description } &&
             other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
             other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget &&
+            other.fullRequest == fullRequest && other.command == command && other.target == target &&
             withoutCountdown(other.evidence) == withoutCountdown(evidence) &&
             withoutCountdown(other.requestText) == withoutCountdown(requestText) && other.requestScoped == requestScoped
+
+    /** The complete displayed request, including option descriptions and grant scope. */
+    fun identity(): String = listOf(
+        question,
+        details.map(::steady).joinToString("\n"),
+        options.joinToString("\n") { "${it.label}|${it.description}|${it.row}|${it.checked}" },
+        steps.joinToString("\n") { it.label },
+        multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(),
+        withoutCountdown(evidence), withoutCountdown(requestText), command, target,
+        fullRequest.toString(), requestScoped.toString(), hint.orEmpty(),
+    ).joinToString("\u0001")
 
     private fun steady(line: String): String = withoutCountdown(line)
 
@@ -294,9 +306,9 @@ data class BlockedPrompt(
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
             val toolHeader = Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")
-            val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
-                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) } ||
-                above.any { it.trim().matches(toolHeader) }
+            val explicitPermissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
+                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) }
+            val permissionHeading = explicitPermissionHeading || above.any { it.trim().matches(toolHeader) }
             // Only the current request may supply evidence. Hard dividers, transcript bullets,
             // and Codex's request marker all bound it; old terminal output cannot enable a press.
             val hardStart = (0 until start).lastOrNull { HARD_RULE.matches(lines[it].trim()) }?.plus(1) ?: 0
@@ -316,31 +328,36 @@ data class BlockedPrompt(
             }
             val structuredCommandRequest = above.any { it.contains("run the following command", ignoreCase = true) }
             val patchBlock = commandBlockLines.any { it.contains("*** Begin Patch") }
-            val commandBlockCommands = if (patchBlock || commandBlockLines.size == 1) commandBlockLines else commandBlockLines.filter { line ->
+            val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
+            val fileToolPrompt = above.any {
+                it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
+            } || question.matches(Regex("""(?i).*(edit|create|write|read|update) file.*"""))
+            val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
+            // A location in an ordinary question is context, not permission evidence.
+            val pathPermissionContext = fileToolPrompt || trustPrompt || grants || permissionQuestion ||
+                (permissionHeading && (generic || explicitPermissionHeading))
+            val commandBlockCommands = if (patchBlock) commandBlockLines else commandBlockLines.filter { line ->
                 val s = line.trim()
-                commandWord.containsMatchIn(s) || s.startsWith("$ ") || s.startsWith("/") ||
-                    s.startsWith("./") || s.startsWith("../") || s.contains("&&") || s.contains(";")
+                commandWord.containsMatchIn(s) || s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
+                    ((s.startsWith("./") || s.startsWith("../")) && pathPermissionContext) || s.contains("&&") || s.contains(";")
             }
             val commandEvidenceLines = if (commandBlockLines.isNotEmpty()) commandBlockCommands else requestLines.filter { line ->
                 val s = line.trim()
                 !s.startsWith("Reason:") && !s.endsWith("?") &&
-                    (s.startsWith("$ ") || s.startsWith("/") || (!s.matches(toolHeader) && commandWord.containsMatchIn(s)))
+                    (s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
+                        (!s.matches(toolHeader) && commandWord.containsMatchIn(s) &&
+                            (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
             }
-            val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
             val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
                 permissionQuestion && commandMention.containsMatchIn(question)) question else null
             val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
-            val fileToolPrompt = above.any {
-                it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
-            } || question.matches(Regex("""(?i).*(edit|create|write|read|update) file.*"""))
             val relativeTarget = Regex("""^(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+\.[A-Za-z0-9]+$""")
             val targetLines = requestLines.filter { line ->
                 val s = line.trim()
-                !s.contains("://") && (s.startsWith("/") || s.startsWith("~/") ||
+                !s.contains("://") && (((s.startsWith("/") || s.startsWith("~/")) && pathPermissionContext) ||
                     (fileToolPrompt && relativeTarget.matches(s)))
             }
             val targetLike = targetLines.isNotEmpty()
-            val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
             val permissionLike = grants || permissionHeading || rows.any {
                 it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))
             }
@@ -369,8 +386,19 @@ data class BlockedPrompt(
                     !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
                     !s.matches(Regex("""^\d+\.\s+.*""")) && !s.startsWith("❯") && !s.startsWith("→")
             }
-            val fullRequest = if (patchFiles > 0) !patchTerminated || patchFiles > 1 || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
-            else commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
+            // Only a single, complete apply_patch block may be answered inline. In
+            // particular, an unrecognized command before or after the patch is not hidden
+            // by the patch preview.
+            val patchBlockLines = commandBlockLines.map { it.trim() }.filter { it.isNotEmpty() }
+            val patchOnly = patchBlockLines.size >= 4 &&
+                patchBlockLines.first().startsWith("apply_patch") &&
+                patchBlockLines.getOrNull(1) == "*** Begin Patch" &&
+                patchBlockLines.last() == "PATCH" &&
+                patchBlockLines[patchBlockLines.lastIndex - 1] == "*** End Patch" &&
+                patchBlockLines.count { it.startsWith("apply_patch") } == 1
+            val fullRequest = if (patchFiles > 0) {
+                !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
+            } else commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
             val displayCommandLines = if (fullRequest && patchFiles > 0) {
                 val blockLines = commandBlockLines.map { it.trim() }.toSet()
                 requestLines.filter { line ->
