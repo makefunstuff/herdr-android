@@ -188,6 +188,7 @@ class HomeTest {
         val describedScreen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n    Allows all commands in this directory\n  No\n"
         val described = BlockedPrompt.parse(describedScreen)!!
         assertTrue(described.needsGuard(0))
+        assertEquals(null, described.directApproveIndex)
         val describedFake = Screen("blocked", describedScreen)
         assertFailsWith<IOException> {
             AgentInput.choose(
@@ -196,6 +197,19 @@ class HomeTest {
             )
         }
         assertTrue(describedFake.keys.isEmpty())
+        val staleDescribedFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(staleDescribedFake)), "w1:p1", described.question, 0, "Yes", described.details,
+                promptIdentity = described.identity(), guard = "always", expectedSequence = 1,
+            )
+        }
+        assertTrue(staleDescribedFake.keys.isEmpty())
+        val chatFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(ClassicAgentPort(HerdrApi(chatFake)), "w1:p1", described, 0, named = true)
+        }
+        assertTrue(chatFake.keys.isEmpty())
     }
 
     @Test

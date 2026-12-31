@@ -319,10 +319,20 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     panes.open(nav, Routes.terminal(machineId, paneId))
                     return
                 }
+                if (asked.requiresExplicitReview(p.index)) {
+                    context.toast("Review the full permission scope in the terminal before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                    return
+                }
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
                 when {
                     // Scoped and permanent grants use the same guard as the Decision Deck.
-                    shouldGuardAlways(asked, p.index) -> guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
+                    shouldGuardAlways(asked, p.index) -> guard.run(
+                        Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?",
+                        listOfNotNull(
+                            asked.options[p.index].description?.takeIf { it.isNotBlank() }, command(asked), asked.question,
+                        ).joinToString("; "), choose,
+                    )
                     isAmbiguousApproval(asked, p.index) -> {
                         context.toast("Review the full request in the terminal menu before choosing")
                         panes.open(nav, Routes.terminal(machineId, paneId))
@@ -713,11 +723,15 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
 }
 
 /** The command a question is about, for the fingerprint's prompt: codex's `$ …` line, or the line under Claude's tool header. */
-private fun command(p: BlockedPrompt): String =
-    p.target.takeIf { it.isNotBlank() }
+private fun command(p: BlockedPrompt): String {
+    val context = p.details.filter {
+        Regex("""(?i)^(environment|working directory|cwd)\s*:.*""").matches(it.trim())
+    }.joinToString("; ")
+    val command = p.target.takeIf { it.isNotBlank() }
         ?: p.details.firstOrNull { it.startsWith("$ ") }
         ?: p.details.getOrNull(1)?.takeIf { p.details[0].split(' ').size <= 3 }
-        ?: p.question
+    return listOfNotNull(context.ifEmpty { null }, command).joinToString("; ").ifEmpty { p.question }
+}
 
 /** When a turn started: `10:05` today, `Oct 16, 09:12` before, on the phone's clock. */
 internal fun clock(at: Long, now: Long, zone: ZoneId): String {

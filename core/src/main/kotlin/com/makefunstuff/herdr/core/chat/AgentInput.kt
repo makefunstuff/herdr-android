@@ -36,6 +36,7 @@ object AgentInput {
      */
     suspend fun choose(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, named: Boolean) {
         if (!asked.complete || asked.fullRequest) throw IOException("Open the full request in the terminal before answering.")
+        if (asked.requiresExplicitReview(index)) throw IOException("Review this permission's scope in the terminal before answering.")
         val now = current(api, paneId, asked)
         keys(api, paneId, now.keysFor(index), named)
     }
@@ -43,6 +44,7 @@ object AgentInput {
     /** Ticks exactly [wanted] of a multiple choice and sends it, on the same question as [asked]. */
     suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) {
         if (!asked.complete || asked.fullRequest) throw IOException("Open the full request in the terminal before answering.")
+        if (wanted.any { asked.requiresExplicitReview(it) }) throw IOException("Review this permission's scope in the terminal before answering.")
         val now = current(api, paneId, asked)
         keys(api, paneId, now.keysForTicks(wanted), named)
     }
@@ -129,6 +131,9 @@ object AgentInput {
             (promptIdentity != null && (!prompt.complete || prompt.fullRequest))
         ) {
             throw IOException("The question changed. Open the chat to answer it.")
+        }
+        if (prompt.requiresExplicitReview(index)) {
+            throw IOException("Review this permission's scope in the terminal before answering.")
         }
         if (promptIdentity != null && prompt.needsGuard(index) && guard != Guarded.AlwaysAllow.key) {
             throw IOException("Fresh fingerprint confirmation is required for this permission.")

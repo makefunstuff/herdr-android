@@ -68,6 +68,14 @@ class DecisionStackTest {
     }
 
     @Test
+    fun unknownPermissionDescriptionRequiresExplicitReview() {
+        val p = BlockedPrompt.parse(" Bash command\n git push\n Allow it?\n→ Yes\n    Allows all commands in this directory\n  No\n")!!
+        assertTrue(p.requiresExplicitReview(0))
+        assertNull(p.directApproveIndex)
+        assertTrue(shouldGuardAlways(p, 0))
+    }
+
+    @Test
     fun requestLevelScopeGuardsGenericYes() {
         val p = BlockedPrompt.parse(" Always allow git push for this project?\n\n→ Yes\n  No\n")!!
         assertTrue(p.requestScoped)

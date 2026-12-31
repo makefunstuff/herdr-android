@@ -307,6 +307,7 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 private val TARGET_HEADER = Regex("^(folder access|accessing workspace)$", RegexOption.IGNORE_CASE)
+private val CONTEXT_LINE = Regex("^(environment|working directory|cwd)\\s*:.*", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
 fun isPermission(prompt: BlockedPrompt?): Boolean = prompt?.isPermissionRequest() == true
@@ -321,6 +322,8 @@ fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
 /** A yes-looking row whose scope is not explicit enough for a direct press. */
 fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
     isPermission(prompt) && prompt.role(index) == OptionRole.Yes && !isOneTimeApproval(prompt, index)
+
+enum class PrLookupState { Loading, Ready, Failed, Absent }
 
 internal data class DecisionPrIdentity(val number: String?, val link: String, val conflict: Boolean)
 
@@ -397,6 +400,7 @@ fun DecisionCard(
     needCard: com.makefunstuff.herdr.core.board.WorkCard?,
     onNeedChoose: ((com.makefunstuff.herdr.core.board.WorkCard, Int) -> Unit)?,
     prAnswer: com.makefunstuff.herdr.core.shepherdr.V2PrAnswer? = null,
+    prLookupState: PrLookupState = PrLookupState.Ready,
 ) {
     val c = Herdr.colors
     when (w) {
@@ -425,6 +429,7 @@ fun DecisionCard(
             val commandLineSet = rawCommand.lines().map { it.trim() }.toSet()
             val targetLineSet = (targetText.lines() + prompt?.targetFragments.orEmpty()).map { it.trim() }.toSet()
             val summaryQuestion = prompt?.question?.trim().orEmpty()
+            val contextText = prompt?.details?.filter { CONTEXT_LINE.matches(it.trim()) }?.joinToString("; ").orEmpty()
             val actionSummary = if (patchDiff != null) {
                 patchText.lineSequence().takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
                     s.isNotBlank() && s !in commandLineSet && s !in targetLineSet &&
@@ -461,6 +466,9 @@ fun DecisionCard(
                     asked?.question ?: "Waiting for your answer",
                     style = MaterialTheme.typography.bodyMedium, color = if (asked == null) c.muted else c.text,
                 )
+                contextText.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted)
+                }
                 actionSummary.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 }
@@ -496,6 +504,17 @@ fun DecisionCard(
                                 uncheckedBorderColor = c.lineStrong,
                             ),
                         )
+                    }
+                }
+                if (permission && prompt != null && isSimplePrompt(prompt)) {
+                    prompt.options.indices.filter { prompt.requiresExplicitReview(it) }.forEach { i ->
+                        Text(
+                            "${prompt.shortLabel(i)}: ${prompt.options[i].description}",
+                            style = MaterialTheme.typography.bodySmall, color = c.red,
+                        )
+                    }
+                    if (prompt.options.indices.any { prompt.requiresExplicitReview(it) }) {
+                        Text("Review the full permission scope in chat", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                 }
                 val answerRows = if (prompt != null && isSimplePrompt(prompt)) prompt.options.indices.filter { prompt.role(it) != OptionRole.Custom && prompt.role(it) != OptionRole.Chat } else emptyList()
@@ -553,7 +572,16 @@ fun DecisionCard(
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: statsAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
                         StatTile(decisionChecksText(statsEvidence, statsAnswer), "Checks", c.muted, Modifier.weight(1f))
                     }
-                    DeckFooter("Inspect diff" to { onInspect(identity.link) })
+                    when (prLookupState) {
+                        PrLookupState.Loading -> Text("Checking pull request…", style = MaterialTheme.typography.bodySmall, color = c.muted)
+                        PrLookupState.Failed -> DeckFooter(
+                            (if (identity.link.startsWith("http")) "Inspect diff" else "Local changes (PR unavailable)") to { onInspect(identity.link) },
+                        )
+                        PrLookupState.Absent -> DeckFooter(
+                            (if (identity.link.startsWith("http")) "Inspect diff" else "Local changes (no PR)") to { onInspect(identity.link) },
+                        )
+                        PrLookupState.Ready -> DeckFooter("Inspect diff" to { onInspect(identity.link) })
+                    }
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&
                     needCard.replyTo.isEmpty() && needCard.question.kind != "Plan" && needCard.question.parts.isNullOrEmpty() &&
                     needCard.question.plan.isNullOrBlank() && needCard.question.steps.isNullOrEmpty() &&

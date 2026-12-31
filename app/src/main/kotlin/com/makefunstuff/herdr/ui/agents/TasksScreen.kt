@@ -178,6 +178,7 @@ fun TasksScreen(
     var allIdle by rememberSaveable { mutableStateOf(false) }
     // Cards answered here, by key, with how they stood; and the ones whose answer is on its way.
     val handled = remember { mutableStateMapOf<String, String>() }
+    var queueRefreshPending by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, String>() }
     val agents = remember(hosts) { HomeAgent.of(hosts.filter { it.machine.enabled }) }
     val home = remember(agents, boards, seen, triage, push.rules) { Home.of(agents, boards, seen, triage, push.rules) }
@@ -214,6 +215,9 @@ fun TasksScreen(
         (askedCache.keys + container.promptIdentities.keys).filter { it !in live }.forEach {
             askedCache.remove(it)
             container.promptIdentities.remove(it)
+        }
+        if (queueRefreshPending && handled.keys.all { key -> home.needsYou.none { it.key == key } }) {
+            queueRefreshPending = false
         }
     }
     /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
@@ -278,11 +282,13 @@ fun TasksScreen(
             }
                 .onSuccess {
                     handled[q.key] = "${q.agent.agent.stateChangeSeq}|${prompt.identity()}"
+                    queueRefreshPending = true
                     refreshPrompt(q)
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
                 .onFailure {
+                    queueRefreshPending = false
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++; askedNonce++
                     stagedAlways = false; stagedKey = null
                     context.toast(it.message ?: "Couldn't answer")
@@ -293,12 +299,23 @@ fun TasksScreen(
 
     /** An answer from the card; a permanent "always allow" asks for the fingerprint first, as on the chat's card and the notification. */
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
+        if (prompt.requiresExplicitReview(index)) {
+            context.toast("Review the full permission scope in the terminal before choosing")
+            panes.open(nav, Routes.terminal(q.machineId, q.agent.agent.paneId))
+            return
+        }
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
         if (shouldGuardAlways(prompt, index)) {
-            val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
-                ?: prompt.target.takeIf { it.isNotBlank() }
-                ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
+            val context = prompt.details.filter {
+                Regex("""(?i)^(environment|working directory|cwd)\s*:.*""").matches(it.trim())
+            }.joinToString("; ")
+            val command = prompt.details.firstOrNull { it.startsWith("$ ") }?.takeIf { it.isNotBlank() }
+                ?: prompt.command.takeIf { it.isNotBlank() }
+            val scope = listOfNotNull(
+                prompt.options[index].description?.takeIf { it.isNotBlank() },
+                prompt.target.takeIf { it.isNotBlank() }, context.ifEmpty { null }, command, prompt.question,
+            ).joinToString("; ").ifEmpty { prompt.question }
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
         } else if (isAmbiguousApproval(prompt, index)) panes.open(nav, Routes.agent(q.machineId, q.agent.agent.paneId))
         else press(q, prompt, index)
@@ -344,7 +361,7 @@ fun TasksScreen(
             }
                 .onSuccess {
                     if (r.mode == ReplyMode.Deny) container.drafts.clearPendingReply(draftKey, attempt)
-                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${r.prompt?.identity().orEmpty()}"; refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
+                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${r.prompt?.identity().orEmpty()}"; queueRefreshPending = true; refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
@@ -388,9 +405,10 @@ fun TasksScreen(
             runCatching { run((container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")).awaitWorkBoard()) }
                 .onSuccess {
                     handled[w.key] = sig(w)
+                    queueRefreshPending = true
                     context.toast(it.ifEmpty { "Done" })
                 }
-                .onFailure { refusal = Refusal(it.message ?: "Shepherdr refused") }
+                .onFailure { queueRefreshPending = false; refusal = Refusal(it.message ?: "Shepherdr refused") }
             busy.remove(w.key)
             readNow.trySend(Unit)
         }
@@ -500,18 +518,22 @@ fun TasksScreen(
     val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = enabledHosts.filter { it.online }
-    val unverifiedHosts = enabledHosts.filter { !it.online || !it.agentsKnown || !it.boardChecked }
+    val unverifiedHosts = enabledHosts.filter {
+        !it.online || !it.agentsKnown || !it.boardChecked || (it.machine.taskSource != null && !it.hasBoard)
+    }
     val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first }).distinct()
     val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() &&
         boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id })
     fun retryVerification() {
         val targets = enabledHosts.filter { host ->
-            !host.online || !host.agentsKnown || !host.boardChecked || boardProblems.any { it.first == host.machine.label }
+            !host.online || !host.agentsKnown || !host.boardChecked ||
+                (host.machine.taskSource != null && !host.hasBoard) || boardProblems.any { it.first == host.machine.label }
         }
         targets.forEach { host ->
             container.hosts.session(host.machine.id)?.let { session ->
                 session.retry()
                 session.refresh()
+                if (host.machine.taskSource != null && !host.hasBoard) scope.launch { session.checkBoard() }
             }
         }
         readNow.trySend(Unit)
@@ -717,9 +739,11 @@ fun TasksScreen(
                             }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
                             var prAnswer by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
+                            var prLookupState by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf(PrLookupState.Loading) }
                             LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
                                 readyEvidence = null
                                 prAnswer = null
+                                prLookupState = PrLookupState.Loading
                                 lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                                     while (true) {
                                         try {
@@ -741,6 +765,12 @@ fun TasksScreen(
                                                 // evidence with checks left over from an older response.
                                                 readyEvidence = evidence
                                                 prAnswer = newPrAnswer
+                                                prLookupState = when {
+                                                    !needsPr || newPrAnswer?.pr != null -> PrLookupState.Ready
+                                                    newPrAnswer?.error != null -> PrLookupState.Failed
+                                                    newPrAnswer?.why != null -> PrLookupState.Absent
+                                                    else -> PrLookupState.Failed
+                                                }
                                             }
                                         } catch (c: kotlinx.coroutines.CancellationException) {
                                             throw c
@@ -749,6 +779,7 @@ fun TasksScreen(
                                             // a failed refresh; the next pass retries both together.
                                             readyEvidence = null
                                             prAnswer = null
+                                            prLookupState = PrLookupState.Failed
                                         }
                                         delay(30_000)
                                     }
@@ -777,6 +808,7 @@ fun TasksScreen(
                                     evidence = readyEvidence,
                                     needCard = needDetails?.cards?.takeIf { it.size == 1 }?.firstOrNull(),
                                     prAnswer = prAnswer,
+                                    prLookupState = prLookupState,
                                     onNeedChoose = { card, i -> if (w is Waiting.Task) choose(w, card, i) },
                                 )
                             }
@@ -785,13 +817,20 @@ fun TasksScreen(
                         item(key = "deck-progress") {
                             QueueProgress(
                                 0, 0,
-                                heading = if (home.needsYou.isEmpty() && verificationComplete) "Queue clear"
-                                else if (home.needsYou.isEmpty()) "Checking fleet"
-                                else "No decisions in this filter",
-                                emptyLabel = if (verificationComplete) "0 LEFT" else "CHECKING",
+                                heading = when {
+                                    queueRefreshPending -> "Refreshing queue…"
+                                    home.needsYou.isEmpty() && verificationComplete -> "Queue clear"
+                                    home.needsYou.isEmpty() -> "Checking fleet"
+                                    else -> "No decisions in this filter"
+                                },
+                                emptyLabel = when {
+                                    queueRefreshPending -> "…"
+                                    verificationComplete -> "0 LEFT"
+                                    else -> "CHECKING"
+                                },
                             )
                         }
-                        if (home.needsYou.isEmpty() && verificationComplete) {
+                        if (home.needsYou.isEmpty() && verificationComplete && !queueRefreshPending) {
                         item(key = "deck-clear") {
                             val boardHost = boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }
                             QueueClearCard(
@@ -1013,6 +1052,7 @@ fun TasksScreen(
             onKept = { said ->
                 giving = null
                 handled[w.key] = sig(w)
+                queueRefreshPending = true
                 context.toast(said)
                 readNow.trySend(Unit)
             },

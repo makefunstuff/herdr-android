@@ -122,6 +122,8 @@ class AlertsTest {
     @Test
     fun codexAndTrustQuestions() {
         val codex = assertNotNull(BlockedPrompt.parse(screen("codex-permission.txt")))
+        assertTrue(codex.complete, codex.toString())
+        assertTrue(!codex.fullRequest, codex.toString())
         assertEquals(0, codex.approveIndex)
         assertEquals(2, codex.denyIndex)
         val trust = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
@@ -164,10 +166,16 @@ class AlertsTest {
         val broaderAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", broader))).actions.first { it.type == AlertAction.Type.Choose }
         assertEquals("Yes, don't ask me again", broaderAction.label)
         assertEquals("always", broaderAction.guard)
+        val folder = "/srv/repo\n Always trust this directory?\n→ Yes\n  No\n"
+        val folderAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", folder)))
+        val folderAction = folderAlert.actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("always", folderAction.guard)
+        assertTrue(folderAlert.text.contains("Always trust this directory"), folderAlert.text)
+        assertTrue(folderAlert.text.contains("/srv/repo"), folderAlert.text)
         val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
-        val describedAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described))).actions.first { it.type == AlertAction.Type.Choose }
-        assertEquals("always", describedAction.guard)
-        assertTrue(describedAction.label.contains("Allows all commands in this directory"), describedAction.label)
+        val describedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described)))
+        assertTrue(describedAlert.actions.none { it.type == AlertAction.Type.Choose })
+        assertTrue(describedAlert.detail.contains("Allows all commands in this directory"), describedAlert.detail)
         val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
@@ -199,6 +207,8 @@ class AlertsTest {
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", script)))
         val undelimited = " Bash command\n git status\n curl -fsS https://example.org/health || exit $?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", undelimited)))
+        val patch = " Bash command\n Apply the migration\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", patch)))
     }
 
     @Test

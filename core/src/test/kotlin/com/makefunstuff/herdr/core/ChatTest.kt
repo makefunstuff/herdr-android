@@ -206,6 +206,18 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun croppedAllowQuestionNeedsEvidenceAndFolderTrustIsScoped() {
+        val cropped = assertNotNull(BlockedPrompt.parse(" Allow this command?\n→ Yes\n  No\n"))
+        assertTrue(!cropped.complete, cropped.toString())
+        assertEquals(null, cropped.directApproveIndex)
+        val folder = assertNotNull(BlockedPrompt.parse("/srv/repo\n Always trust this directory?\n→ Yes\n  No\n"))
+        assertTrue(folder.requestScoped, folder.toString())
+        assertTrue(folder.isScopedOption(0), folder.toString())
+        assertTrue(folder.needsGuard(0), folder.toString())
+        assertEquals(null, folder.directApproveIndex)
+    }
+
+    @Test
     fun standalonePersistenceIsNotDenial() {
         val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. Don't ask again\n  3. No\n"))
         assertEquals(OptionRole.Always, p.role(1))

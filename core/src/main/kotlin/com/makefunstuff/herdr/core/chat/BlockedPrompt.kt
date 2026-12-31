@@ -9,7 +9,7 @@ package com.makefunstuff.herdr.core.chat
  * something." row for your own words and "Chat about this".
  */
 private val GRANT_SCOPE = Regex(
-    """always allow|don['’]?t ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
+    """always allow|always trust|don['’]?t ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -124,6 +124,11 @@ data class BlockedPrompt(
     /** The first option that grants a scope, if there is one. */
     fun grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
 
+    /** An affirmative permission choice with a scope the parser does not recognize. */
+    fun requiresExplicitReview(index: Int): Boolean =
+        isPermissionRequest() && isAffirmativeOption(index) &&
+            !options[index].description.isNullOrBlank() && !isScopedOption(index)
+
     /** Whether this is a permission request rather than an ordinary question mentioning a path. */
     fun isPermissionRequest(): Boolean =
         hasCommand || hasTarget || details.any { it.startsWith("$ ") } ||
@@ -164,8 +169,9 @@ data class BlockedPrompt(
     }
 
     /** The direct one-time approval, excluding scoped and unknown-scope choices. */
-    val directApproveIndex: Int? get() = options.indices.firstOrNull {
-        role(it) == OptionRole.Yes && knownOneTimeOption(it) && !isScopedOption(it) && !isAmbiguousApproval(it)
+    val directApproveIndex: Int? get() = if (!complete || fullRequest) null else options.indices.firstOrNull {
+        role(it) == OptionRole.Yes && knownOneTimeOption(it) && !isScopedOption(it) && !isAmbiguousApproval(it) &&
+            options[it].description.isNullOrBlank()
     }
 
     /** The yes choice, when one exists; permanent grants are excluded, and bare Allow/Approve is ambiguous. */
@@ -219,7 +225,7 @@ data class BlockedPrompt(
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
-        private val ALWAYS = Regex("don['’]?t ask (me )?again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
+        private val ALWAYS = Regex("always trust|don['’]?t ask (me )?again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
         private val TELL = Regex("\\btell\\b.*\\b(differently|instead)\\b|what to do", RegexOption.IGNORE_CASE)
         private val CUSTOM = Regex("^type something\\.?$", RegexOption.IGNORE_CASE)
         private val CHAT = Regex("^chat about this$", RegexOption.IGNORE_CASE)
@@ -428,6 +434,7 @@ data class BlockedPrompt(
             }
             val complete = !contextCut && content.isNotEmpty() && when {
                 trustPrompt -> targetLike && targetComplete
+                permissionQuestion -> commandLike || (targetLike && targetComplete)
                 permissionLike || generic -> commandLike || (targetLike && targetComplete)
                 else -> true
             }
@@ -481,7 +488,8 @@ data class BlockedPrompt(
                 patchBlockLines.count { it.startsWith("apply_patch") } == 1
             val uncertainContinuation = requestLines.any { line ->
                 val s = line.trim()
-                s.isNotBlank() && s.endsWith("?") && s != question.trim()
+                s.isNotBlank() && s.endsWith("?") && s != question.trim() &&
+                    (line in commandBlockLines || line in commandEvidenceLines || s in trailingCommands)
             }
             val singleCommandBlock = commandBlockLines.size == 1 && run {
                 val s = commandBlockLines.single().trim()
