@@ -192,7 +192,9 @@ fun TasksScreen(
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
-                AgentInput.choose(session.awaitAgent(q.agent.agent.paneId, 10_000), q.agent.agent.paneId, prompt, index, named = true)
+                val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
+                if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
+                AgentInput.choose(api, q.agent.agent.paneId, prompt, index, named = true)
                 session.refresh()
             }
                 .onSuccess {
@@ -223,6 +225,7 @@ fun TasksScreen(
                 val prompt = r.prompt ?: error("Answer this one in the chat")
                 val live = AgentInput.promptNow(api, q.agent.agent.paneId)
                 if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
+                if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
                 if (prompt == null || (tellIndex == null && customIndex == null)) error("Answer this one in the chat")
@@ -415,14 +418,14 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset <= deckInfo.size * 3 / 4) {
+                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
                         onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                         onGive = { if (w is Waiting.Secret) giving = w },
                         onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                        onReply = { if (w is Waiting.Question && w.key !in busy) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt) else openDecision(w) },
+                        onReply = { mode -> if (w is Waiting.Question && w.key !in busy) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
                     )
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
@@ -521,8 +524,8 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (needsYou.isEmpty() && hosts.isNotEmpty() &&
-                        hosts.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
+                    } else if (needsYou.isNotEmpty().not() && hosts.any { it.machine.enabled } &&
+                        hosts.filter { it.machine.enabled }.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
                         boardProblems.isEmpty() &&
                         boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.onShepherdr || it.shpPresent == true }.map { it.machine.id })) {
                         item(key = "deck-clear") {

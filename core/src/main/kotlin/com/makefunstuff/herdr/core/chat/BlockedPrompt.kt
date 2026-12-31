@@ -117,7 +117,9 @@ data class BlockedPrompt(
      */
     fun same(other: BlockedPrompt?): Boolean =
         other != null && other.question == question && other.details.map(::steady) == details.map(::steady) &&
-            other.options.map { it.label } == options.map { it.label } && other.multiSelect == multiSelect
+            other.options.map { it.label } == options.map { it.label } &&
+            other.options.map { it.description } == options.map { it.description } &&
+            other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect
 
     private fun steady(line: String): String = withoutCountdown(line)
 

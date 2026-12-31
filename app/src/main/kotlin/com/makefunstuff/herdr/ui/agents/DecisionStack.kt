@@ -49,6 +49,7 @@ import com.makefunstuff.herdr.core.shepherdr.V2Evidence
 import com.makefunstuff.herdr.ui.board.prNumberOf
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.DangerButton
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SecondaryButton
 import com.makefunstuff.herdr.ui.theme.CodeStyle
@@ -200,11 +201,8 @@ fun DecisionDock(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        SecondaryButton(
-            denyLabel, enabled = onDeny != null,
-            onClick = { if (onDeny != null) onDeny() },
-            modifier = Modifier.weight(1f),
-        )
+        if (onDeny != null) DangerButton(denyLabel, onClick = { onDeny() }, modifier = Modifier.weight(1f))
+        else SecondaryButton(denyLabel, enabled = false, onClick = {}, modifier = Modifier.weight(1f))
         Box(
             Modifier.size(48.dp).clip(CircleShape).background(Herdr.colors.card)
                 .border(1.dp, Herdr.colors.lineStrong, CircleShape)
