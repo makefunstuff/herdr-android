@@ -303,10 +303,13 @@ private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
 private val GRANT_SCOPE = Regex("always allow|don'?t ask again|future sessions|for this session|during this session", RegexOption.IGNORE_CASE)
 
-/** The option that grants permanently: its role or its described scope says so. */
+/** The option that grants permanently: its label or its described scope says so. */
 fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { idx ->
-    role(idx) == OptionRole.Always || options[idx].description?.contains(GRANT_SCOPE) == true
+    role(idx) == OptionRole.Always || options[idx].label.contains(GRANT_SCOPE) || options[idx].description?.contains(GRANT_SCOPE) == true
 }
+
+/** Whether an option carries a permanent or session grant scope. */
+fun BlockedPrompt.isScopedOption(index: Int): Boolean = grantIndex() == index
 
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
@@ -537,7 +540,7 @@ fun DecisionDockFor(
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
-            val actionable = if (simple) p?.approveIndex else null
+            val actionable = if (simple) p?.approveIndex?.takeUnless { p.isScopedOption(it) } else null
             val alwaysIndex = p?.grantIndex()
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",

@@ -241,7 +241,7 @@ fun TasksScreen(
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
-        if (prompt.role(index) == OptionRole.Always || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
+        if (prompt.grantIndex() == index || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
@@ -413,7 +413,7 @@ fun TasksScreen(
     // (pinned included) plus board-only running tasks.
     val agentTaskIds = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }
         .mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
-    val agentTitlesUnfiltered = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }.map { titleOf(it.agent, it.task) }.toSet()
+    val agentTitlesUnfiltered = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working && it.task == null }.map { titleOf(it.agent, null) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
             .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }

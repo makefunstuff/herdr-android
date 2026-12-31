@@ -214,7 +214,12 @@ data class BlockedPrompt(
             }
 
             val above = context(lines, start, width).filterNot { CLAUDE_TABS.containsMatchIn(it) }
-            val complete = start <= 14 && above.isNotEmpty()
+            // Completeness is about content, not position: earlier transcript lines are fine,
+            // but a cropped menu with no command or target behind it is not actionable.
+            val grants = rows.indices.any { i ->
+                ALWAYS.containsMatchIn(rows[i].label) || rows[i].description?.let(ALWAYS::containsMatchIn) == true
+            }
+            val complete = (above.isNotEmpty() && !grants) || detailsCommand(above)
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
                 ?: 0
@@ -318,6 +323,10 @@ data class BlockedPrompt(
                 .sortedBy { it.key == "esc" }
 
         /** The lines above the menu that explain it, joined back into sentences where they wrapped. */
+        /** A command or target line in the request context (a shell line, or context beyond the question). */
+        private fun detailsCommand(above: List<String>): Boolean =
+            above.any { it.trim().startsWith("$ ") } || above.size > 1
+
         private fun context(lines: List<String>, menuStart: Int, width: Int): List<String> {
             val picked = mutableListOf<String>()
             var i = menuStart - 1
