@@ -154,7 +154,7 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                     "No agent works in this checkout and ${host.machine.label} has no work board, so there is no one to send it to now. Keep it with the comments for later.",
                     style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted,
                 )
-            } else {
+            } else if (!spot.readOnly) {
                 Column {
                     FieldLabel("Send to")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {

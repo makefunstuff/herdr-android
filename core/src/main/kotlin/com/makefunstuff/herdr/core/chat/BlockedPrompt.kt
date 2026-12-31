@@ -22,6 +22,8 @@ data class BlockedPrompt(
     val multiSelect: Boolean = false,
     /** The row the cursor is on, counted as the arrow keys move ([PromptOption.row]). */
     val cursor: Int = options.getOrNull(selected)?.row ?: selected,
+    /** False when the screen was cut before the whole request was visible (inline actions need the full text). */
+    val complete: Boolean = true,
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -212,13 +214,14 @@ data class BlockedPrompt(
             }
 
             val above = context(lines, start, width).filterNot { CLAUDE_TABS.containsMatchIn(it) }
+            val complete = start <= 14 && above.isNotEmpty()
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
                 ?: 0
             val question = above.getOrNull(questionAt) ?: "The agent needs your answer"
             val details = above.filterIndexed { i, _ -> i != questionAt }
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
-            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi)
+            return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
         }
 
         /**

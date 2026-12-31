@@ -73,6 +73,8 @@ object AgentInput {
             if (status == AgentStatus.Blocked) throw DeniedButUndelivered("The agent is waiting on something else. Look at it again before sending.")
             if (named && !api.prompt(paneId, text)) throw DeniedButUndelivered("The agent refused the message. Look at it again before sending.")
             if (!named) api.type(paneId, text)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            throw DeniedButUndelivered(e.message ?: "The message didn't go through")
         } catch (e: java.util.concurrent.CancellationException) {
             throw e
         } catch (e: DeniedButUndelivered) {

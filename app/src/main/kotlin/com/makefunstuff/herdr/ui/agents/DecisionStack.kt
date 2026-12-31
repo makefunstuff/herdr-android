@@ -301,10 +301,17 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
+private val GRANT_SCOPE = Regex("always allow|don'?t ask again|future sessions|for this session|during this session", RegexOption.IGNORE_CASE)
+
+/** The option that grants permanently: its role or its described scope says so. */
+fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { idx ->
+    role(idx) == OptionRole.Always || options[idx].description?.contains(GRANT_SCOPE) == true
+}
+
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
         prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true ||
-        prompt.options.indices.any { idx -> prompt.role(idx) == OptionRole.Always })
+        prompt.grantIndex() != null)
 
 /**
  * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
@@ -333,11 +340,11 @@ fun DecisionCard(
         is Waiting.Question -> {
             val prompt = asked?.prompt
             val permission = isPermission(prompt)
-            val alwaysIndex = prompt?.options?.indices?.firstOrNull { idx -> prompt?.role(idx) == OptionRole.Always }
+            val alwaysIndex = prompt?.grantIndex()
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
-                        if (permission) (prompt?.details?.firstOrNull()?.takeIf { TOOL_HEADER.matches(it) }?.uppercase()?.let { "$it PERMISSION" } ?: "BASH PERMISSION")
+                        if (permission) (prompt?.details?.firstOrNull()?.takeIf { TOOL_HEADER.matches(it) }?.uppercase()?.let { "$it PERMISSION" } ?: if (prompt?.details?.any { it.startsWith("$ ") } == true) "BASH PERMISSION" else "TOOL PERMISSION")
                         else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}",
                         if (permission) c.working else c.accent,
                     )
@@ -501,7 +508,7 @@ private fun StatTile(value: String, label: String, color: Color, modifier: Modif
 /** One-tap answers are only safe for simple single-choice prompts: not multi-select forms,
  * multi-step questions, or forms with a "type something" row. Those stay in the chat. */
 fun isSimplePrompt(prompt: BlockedPrompt): Boolean =
-    !prompt.multiSelect && prompt.steps.isEmpty()
+    prompt.complete && !prompt.multiSelect && prompt.steps.isEmpty()
 
 /** Inline reply is only safe for simple prompts with a "tell it" or custom row; the rest go to chat. */
 fun replyEligible(prompt: BlockedPrompt?): Boolean =
@@ -531,7 +538,7 @@ fun DecisionDockFor(
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
             val actionable = if (simple) p?.approveIndex else null
-            val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
+            val alwaysIndex = p?.grantIndex()
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",
                 // A "No, tell it..." choice collects words first; only a plain No submits at once.
