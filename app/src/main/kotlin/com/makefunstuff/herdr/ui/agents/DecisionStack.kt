@@ -565,7 +565,7 @@ fun DecisionDockFor(
 
 /** The calm queue-clear card: all agents unblocked, with shortcuts to the fleet and a new task. */
 @Composable
-fun QueueClearCard(active: Int, onFleet: () -> Unit, onNewTask: () -> Unit, modifier: Modifier = Modifier) {
+fun QueueClearCard(active: Int, onFleet: () -> Unit, onNewTask: () -> Unit, modifier: Modifier = Modifier, newTaskLabel: String = "New task") {
     val c = Herdr.colors
     Column(
         modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)
@@ -586,7 +586,7 @@ fun QueueClearCard(active: Int, onFleet: () -> Unit, onNewTask: () -> Unit, modi
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             SecondaryButton("Live fleet", onClick = onFleet, modifier = Modifier.weight(1f))
-            PrimaryButton("New task", onClick = onNewTask, modifier = Modifier.weight(1f))
+            PrimaryButton(newTaskLabel, onClick = onNewTask, modifier = Modifier.weight(1f))
         }
     }
 }

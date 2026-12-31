@@ -375,7 +375,8 @@ fun TasksScreen(
     }
     // One deduplicated running count, computed before the search filter: working agents
     // (pinned included) plus board-only running tasks.
-    val agentTaskIds = (home.working + home.pinned).mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
+    val agentTaskIds = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }
+        .mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
     val agentTitlesUnfiltered = (home.working + home.pinned).map { titleOf(it.agent, it.task) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
@@ -403,9 +404,13 @@ fun TasksScreen(
             val found = runCatching {
                 val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
                 val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
-                if (prompt == null) return@runCatching null
                 val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
-                Asked(prompt.question ?: PromptGuess.question(text) ?: said ?: return@runCatching null, prompt)
+                val guessed = PromptGuess.question(text) ?: said
+                if (prompt == null) {
+                    if (guessed != null) askedCache[askedKey] = Asked(guessed, null)
+                    return@runCatching null
+                }
+                Asked(prompt.question ?: guessed ?: return@runCatching null, prompt)
             }.getOrNull()
             if (found != null) { askedCache[askedKey] = found; return@LaunchedEffect }
             delay(1_500)
@@ -423,7 +428,7 @@ fun TasksScreen(
 
     fun inspectDecision(w: Waiting) = when (w) {
         is Waiting.Question -> scope.launch {
-            val remote = HcMapping.address(w.agent.agent.paneId)
+            val remote = HcMapping.address(w.agent.agent.paneId)?.takeIf { it.contains('/') }?.substringBefore('/')
             val target = remote?.let { name ->
                 hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id
             }
@@ -434,7 +439,7 @@ fun TasksScreen(
             val dir = container.hosts.session(machineId)?.state?.value?.view?.panes
                 ?.firstOrNull { it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
@@ -456,6 +461,7 @@ fun TasksScreen(
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
                 if (deckInfo != null && deckInfo.offset >= -40 && deckInfo.offset + 120 <= listState.layoutInfo.viewportSize.height) {
+                    androidx.compose.runtime.key(w.key to (askedKey to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -464,6 +470,7 @@ fun TasksScreen(
                         onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                         onReply = { mode -> if (w is Waiting.Question && w.key !in busy) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
                     )
+                    }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
                         SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
@@ -548,7 +555,7 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key,
+                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId),
                                 onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
                                 onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {
@@ -574,10 +581,12 @@ fun TasksScreen(
                         boardProblems.isEmpty() &&
                         boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.onShepherdr || it.shpPresent == true }.map { it.machine.id })) {
                         item(key = "deck-clear") {
+                            val boardHost = boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }
                             QueueClearCard(
                                 active = activeCount,
                                 onFleet = { openFleet() },
-                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { panes.open(nav, Routes.start(it.machineId, board = true)) } ?: run { adding = true } },
+                                newTaskLabel = if (boardHost != null) "New task" else "Start an agent",
+                                onNewTask = { if (boardHost != null) panes.open(nav, Routes.start(boardHost.machineId, board = true)) else panes.open(nav, Routes.start(board = false)) },
                             )
                         }
                     }

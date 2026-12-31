@@ -652,7 +652,7 @@ fun HerdrFab(
 fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     val c = Herdr.colors
     Box(
-        modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).background(c.red).padding(horizontal = 4.dp),
+        modifier.defaultMinSize(minWidth = 16.dp, minHeight = 16.dp).clip(HerdrShapes.Pill).background(c.red).padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
