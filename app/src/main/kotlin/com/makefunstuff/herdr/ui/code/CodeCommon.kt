@@ -107,7 +107,7 @@ sealed interface Load<out T> {
  */
 @Composable
 fun <T : Any> rememberLoad(key: String, cache: CodeCache, again: Int = 0, read: suspend () -> T): Load<T> {
-    var state by remember(key) { mutableStateOf<Load<T>>(cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
+    var state by remember(key, again) { mutableStateOf<Load<T>>(if (again > 0) Load.Loading else cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
     LaunchedEffect(key, again) {
         if (again == 0 && state is Load.Ready) return@LaunchedEffect
         if (state !is Load.Ready) state = Load.Loading

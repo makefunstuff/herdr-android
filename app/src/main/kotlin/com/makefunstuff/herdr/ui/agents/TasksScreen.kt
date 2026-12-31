@@ -205,6 +205,8 @@ fun TasksScreen(
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
                 val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
                 if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
+                val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
+                if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 AgentInput.choose(api, q.agent.agent.paneId, prompt, index, named = true)
                 session.refresh()
             }
@@ -241,6 +243,8 @@ fun TasksScreen(
                 val live = AgentInput.promptNow(api, q.agent.agent.paneId)
                 if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
                 if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
+                val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
+                if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
                 if (prompt == null || (r.mode == ReplyMode.Deny && tellIndex == null) || (r.mode == ReplyMode.Custom && customIndex == null)) error("Answer this one in the chat")
@@ -401,7 +405,7 @@ fun TasksScreen(
     val currentDecision = deckQueue.getOrNull(deckIndex)
     val currentQuestion = currentDecision as? Waiting.Question
     val askedKey = currentQuestion?.let { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }
-    LaunchedEffect(focusedKey) { askedNonce++ }
+    LaunchedEffect(focusedKey, askedKey) { askedNonce++; deckContentTop.value = Float.NaN }
     LaunchedEffect(askedKey, askedNonce) {
         if (askedKey == null || (askedCache.containsKey(askedKey) && askedNonce == 0)) return@LaunchedEffect
         val q = currentQuestion ?: return@LaunchedEffect
@@ -467,7 +471,8 @@ fun TasksScreen(
         bottomBar = {
             if (deckShown) {
                 val w = currentDecision!!
-                if (deckContentTop.value >= 0f && deckContentTop.value + 200f <= listState.layoutInfo.viewportSize.height + 200f) {
+                val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
+                if (deckInfo != null && deckContentTop.value.isFinite() && deckContentTop.value >= 0f && deckContentTop.value + 200f <= listState.layoutInfo.viewportSize.height + 200f) {
                     androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,

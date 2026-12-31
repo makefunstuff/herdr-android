@@ -536,8 +536,12 @@ fun DecisionDockFor(
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = p?.denyIndex?.takeIf { simple && (it.let { i -> p.yesNo || permission } && p.denyIndex != null) }?.let { p.shortLabel(it) } ?: "Deny",
-                // An explicit denial choice is enough: Always+Deny menus have no ordinary approval.
-                onDeny = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
+                // A "No, tell it..." choice collects words first; only a plain No submits at once.
+                onDeny = if (simple && p != null && p.denyIndex != null && (p.yesNo || permission)) {
+                    val d = p.denyIndex!!
+                    if (p.role(d) == OptionRole.TellInstead) ({ if (onReply != null) onReply(ReplyMode.Deny) })
+                    else ({ if (onChoose != null) onChoose(p, d) })
+                } else null,
                 onVoice = {
                     val hasDeny = p != null && p.options.indices.any { p.role(it) == OptionRole.TellInstead }
                     val hasCustom = p?.customIndex != null
