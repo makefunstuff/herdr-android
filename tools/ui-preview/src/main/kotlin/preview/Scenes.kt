@@ -284,6 +284,15 @@ fun scenes(): List<Scene> = listOf(
         home(); screenLock = false
         host(DEVBOX).screens += API_AGENT to " Allow the extension to run git push?\n\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
     }, actions = { tapText("Always allow") }),
+    // The Decision Stack: a bash permission card is the default home() queue; a question with
+    // one-tap option cards, a ready PR card, the queue-clear card, and the List view toggle.
+    Scene("deck-question", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which phrasing for offline machines?\n\n→ Recommended · clearer when SSH drops\n  Shorter, fits narrow cards\n"
+    }),
+    Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
+    Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working") }),
+    Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
     Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("Working 3") }),
     Scene("tasks-new", setup = { home(); shepherdr() }, actions = { tapLabel("New task, Assistant or agent") }),
     // An agent asking for a secret by name: its own item under Needs you, then the masked box (empty, then dots: a

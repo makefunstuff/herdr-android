@@ -27,12 +27,13 @@ import com.makefunstuff.herdr.core.code.Role
 import com.makefunstuff.herdr.core.terminal.TerminalPalette
 
 /*
- * The app's look, as docs/DESIGN.md describes it: the Herdr desktop's `workbench` layout (an
- * engineering-puzzle-game console), carried over to a phone. Dark is its theme value for value
- * (herdr-app/themes/workbench.json): near-black panels, amber frames and accent, the theme's status
- * colours. Light is the same language on paper: paper panels with dark-amber frames. Flat: frames
- * and flat fills only, square corners, no shadows or gradients. Screens read these through
- * MaterialTheme and [Herdr]; nothing else defines a colour.
+ * The app's look, as docs/DESIGN.md describes it: the Decision Deck language. Dark is Warm
+ * Charcoal with a vermilion accent; light is Warm Paper with a vermilion accent. Tactile rounded
+ * surfaces (see [Radius]), sentence-case Geist headings and prose, Geist Mono for commands,
+ * paths, counters, diffs and compact status badges. Light text variants of the vermilion and
+ * amber/green states are darkened a step from the prototype fills so every foreground/background
+ * pair stays at or above 4.5:1 (see ContrastTest); the fills themselves keep the approved tones.
+ * Screens read these through MaterialTheme and [Herdr]; nothing else defines a colour.
  */
 
 /** The tokens, named as the app's screens use them; each one's workbench theme key is beside it. */
@@ -52,7 +53,7 @@ class HerdrColors(
     val line: Color,
     /** `border`: a module's frame, a keycap, an unchecked switch. */
     val lineStrong: Color,
-    /** Amber at half strength: the frame of a module (a card, a sheet, a panel). [accent] frames the one in focus. */
+    /** A warm vermilion-tinted frame for a module (a card, a sheet, a panel). [accent] marks the one in focus. */
     val frame: Color,
     /** `selected`: the chosen row (the open space, the chosen segment). */
     val selected: Color,
@@ -64,23 +65,23 @@ class HerdrColors(
     val muted: Color,
     /** `dim`: disabled controls, a resting LED, pins. Not for text that must be read. */
     val off: Color,
-    /** `accent`: amber that reads as text (links, the chosen tab, focus, the cursor) and frames what is in focus. */
+    /** Vermilion that reads as text (links, the chosen tab, focus, the cursor). */
     val accent: Color,
-    /** `accent`, as a fill: your own action (Send, primary buttons, the + button). */
+    /** Vermilion, as a fill: your own action (Send, primary buttons, the + button). */
     val primary: Color,
     /** `accent_foreground`: ink on [primary]. */
     val onPrimary: Color,
     /** `blocked`: needs you, blocked, failed, destructive. */
     val red: Color,
-    /** `working`: an agent or a task at work. Amber, as on the desktop: work is the console's own colour. */
+    /** `working`: an agent or a task at work. */
     val working: Color,
     /** `done`: finished, connected, passed, ready to accept. */
     val done: Color,
     /** `idle`, as text: idle, to do, stopped, unknown. */
     val idle: Color,
-    /** The runtimes' chip ink (bun, node, python): `ansi6`, teal. */
+    /** The runtimes' chip ink (bun, node, python): teal. */
     val teal: Color,
-    /** A warning that something is partial or stale (offline, outdated, minor): `ansi11`. */
+    /** A warning that something is partial or stale (offline, outdated, minor). */
     val notice: Color,
     /** Text on the danger tint (the destructive button). */
     val dangerText: Color,
@@ -109,7 +110,7 @@ class HerdrColors(
     /** A chosen pick, a marked line. */
     val accentTint: Color get() = accent.copy(alpha = if (dark) 0.13f else 0.10f)
 
-    /** No shadows on the workbench: anything that floats is framed instead. Kept transparent for the few callers. */
+    /** Decision Deck surfaces are flat fills with hairlines; anything that floats is framed instead. */
     val shadow: Color get() = Color.Transparent
 
     /** The destructive button's fill. */
@@ -117,21 +118,21 @@ class HerdrColors(
 
     /**
      * A chart's two series (a machine's RAM and CPU): blue and orange, checked for colour-blind
-     * separation and 3:1 on `card` in both themes. Not states, and not amber.
+     * separation and 3:1 on `card` in both themes. Not states.
      */
     val chart1: Color get() = if (dark) Color(0xFF4AA3D8) else Color(0xFF2A78D6)
     val chart2: Color get() = Color(0xFFD95926)
 
-    /** Code's colours: comments dim, functions amber, inserted and deleted the done and blocked states, and six of their own. */
+    /** Code's colours: comments muted, functions vermilion, inserted and deleted the done and blocked states, and six of their own. */
     fun syntax(role: Role): Color = when (role) {
         Role.Keyword -> if (dark) Color(0xFFFF7A6B) else Color(0xFF953414)
         Role.Str -> if (dark) Color(0xFFA6E08F) else Color(0xFF365E14)
         Role.Number -> if (dark) Color(0xFFCFA0F0) else Color(0xFF7A3F8A)
         Role.Type -> if (dark) Color(0xFF7FC4F0) else Color(0xFF155A72)
-        Role.Variable -> if (dark) Color(0xFF8BE8DE) else Color(0xFF0E615A)
+        Role.Variable -> if (dark) Color(0xFF8BE8DE) else Color(0xFF0A5A52)
         Role.Meta -> if (dark) Color(0xFFB07AD8) else Color(0xFF5D4791)
         Role.Comment -> muted
-        Role.Function -> accent
+        Role.Function -> if (dark) accent else Color(0xFF9E2A10)
         Role.Inserted -> done
         Role.Deleted -> red
     }
@@ -152,29 +153,29 @@ private val WORKBENCH_ANSI = ansi(
 )
 
 internal val DarkHerdr = HerdrColors(
-    ground = Color(0xFF0D0F10), panel = Color(0xFF0A0D0C), card = Color(0xFF1B1F21), hover = Color(0xFF252B2E),
-    input = Color(0xFF090A0B), line = Color(0xFF283033), lineStrong = Color(0xFF4E5B57), frame = Color(0xFF7A5809),
-    selected = Color(0xFF1E3A40),
-    text = Color(0xFFDFE4E1), strong = Color(0xFFF4F6F5), muted = Color(0xFF8FA3A8), off = Color(0xFF66727A),
-    accent = Color(0xFFFFB000), primary = Color(0xFFFFB000), onPrimary = Color(0xFF0B0D0E),
-    red = Color(0xFFFF5A4A), working = Color(0xFFFFB000), done = Color(0xFF5FD38A), idle = Color(0xFF8FA3A8),
-    teal = Color(0xFF4FD1C5), notice = Color(0xFFFFCC4D), dangerText = Color(0xFFFFD3CE),
-    scrim = Color(0x99050606), bubbleBorder = Color(0xFF4E5B57), termSelection = Color(0xFF23404A),
-    // backgrounds/workbench.svg's own layers: traces, buses, pads, parts.
-    circuit = listOf(Color(0xFF122019), Color(0xFF1A2A21), Color(0xFF1D2F25), Color(0xFF2E2A1A)),
+    ground = Color(0xFF121110), panel = Color(0xFF161413), card = Color(0xFF1C1A18), hover = Color(0xFF262320),
+    input = Color(0xFF131210), line = Color(0xFF2A2724), lineStrong = Color(0xFF3A3631), frame = Color(0xFF472A20),
+    selected = Color(0xFF2B2724),
+    text = Color(0xFFEAE4DC), strong = Color(0xFFF5F2EC), muted = Color(0xFFA8A29A), off = Color(0xFF78716C),
+    accent = Color(0xFFFF5A36), primary = Color(0xFFFF5A36), onPrimary = Color(0xFF120906),
+    red = Color(0xFFFB7185), working = Color(0xFFFACC15), done = Color(0xFF4ADE80), idle = Color(0xFFA8A29A),
+    teal = Color(0xFF4FD1C5), notice = Color(0xFFFACC15), dangerText = Color(0xFFFDA4AF),
+    scrim = Color(0x99050606), bubbleBorder = Color(0xFF3A3631), termSelection = Color(0xFF2B2724),
+    circuit = listOf(Color(0xFF1C1916), Color(0xFF26221E), Color(0xFF2C2825), Color(0xFF2A2018)),
     ansi = WORKBENCH_ANSI,
     dark = true,
 )
 
 internal val LightHerdr = HerdrColors(
-    ground = Color(0xFFF1EEE6), panel = Color(0xFFECE8DE), card = Color(0xFFFBFAF6), hover = Color(0xFFE4E0D4),
-    input = Color(0xFFFFFFFF), line = Color(0xFFD5CFC0), lineStrong = Color(0xFF8E897C), frame = Color(0xFFB98A3A),
-    selected = Color(0xFFD9E6E3),
-    text = Color(0xFF1E2224), strong = Color(0xFF0B0D0E), muted = Color(0xFF4F5B60), off = Color(0xFF9AA2A3),
-    accent = Color(0xFF7A4C00), primary = Color(0xFFFFB000), onPrimary = Color(0xFF0B0D0E),
-    red = Color(0xFFA3211A), working = Color(0xFF7A4C00), done = Color(0xFF17623A), idle = Color(0xFF4F5B60),
-    teal = Color(0xFF0E7A70), notice = Color(0xFF6E5600), dangerText = Color(0xFF8F1D1D),
-    scrim = Color(0x59281F16), bubbleBorder = Color(0xFF8E897C), termSelection = Color(0xFFF0D9AE),
+    ground = Color(0xFFF2EFE9), panel = Color(0xFFEAE5DC), card = Color(0xFFFAF8F4), hover = Color(0xFFEFECE5),
+    input = Color(0xFFFFFFFF), line = Color(0xFFDDD7CC), lineStrong = Color(0xFFC9C2B6), frame = Color(0xFFC9A189),
+    selected = Color(0xFFEBE7DF),
+    text = Color(0xFF262320), strong = Color(0xFF181614), muted = Color(0xFF5A554E), off = Color(0xFF8C857B),
+    // Text variants darkened from the prototype fills (#D9411E / #B45309 / #117A46) to hold 4.5:1 on panel.
+    accent = Color(0xFFB93414), primary = Color(0xFFC93A18), onPrimary = Color(0xFFFFFFFF),
+    red = Color(0xFFA81A36), working = Color(0xFF92400E), done = Color(0xFF0B5E35), idle = Color(0xFF5A554E),
+    teal = Color(0xFF0A5A52), notice = Color(0xFF92400E), dangerText = Color(0xFF8F1D1D),
+    scrim = Color(0x59281F16), bubbleBorder = Color(0xFFC9C2B6), termSelection = Color(0xFFF0D9AE),
     circuit = listOf(Color(0xFFE6E2D6), Color(0xFFE0DBCD), Color(0xFFDBD5C5), Color(0xFFE3D6B6)),
     ansi = WORKBENCH_ANSI,
     dark = false,
@@ -204,22 +205,23 @@ object Space {
     val card = 12.dp
 }
 
-/** Corners. The workbench has none: every one of these is square, kept by name so a screen says what it draws. */
+/** Corners: tactile Decision Deck radii, kept by name so a screen says what it draws. */
 object Radius {
-    val s = 0.dp
-    val m = 0.dp
-    val l = 0.dp
-    val xl = 0.dp
-    val xxl = 0.dp
+    val s = 10.dp
+    val m = 14.dp
+    val l = 18.dp
+    val xl = 22.dp
+    val xxl = 26.dp
+    val pill = 999.dp
 }
 
-/** Frames: a module's 1dp edge; [focus], the amber edge of what is in focus. */
+/** Frames: a module's 1dp edge; [focus], the vermilion edge of what is in focus. */
 object Frame {
     val width = 1.dp
     val focus = 1.dp
 }
 
-/** Geist (OFL), the workbench's companion face for reading: body text, chat prose, row titles. */
+/** Geist (OFL): headings, titles and prose. */
 val Sans = FontFamily(
     Font(R.font.geist_regular, FontWeight.Normal),
     Font(R.font.geist_medium, FontWeight.Medium),
@@ -227,7 +229,7 @@ val Sans = FontFamily(
     Font(R.font.geist_semibold, FontWeight.Bold),
 )
 
-/** Geist Mono (OFL), the workbench's interface face: headers, labels, buttons, code, paths, keys, the terminal. */
+/** Geist Mono (OFL): commands, paths, counters, diffs and compact status badges. */
 val Mono = FontFamily(
     Font(R.font.geist_mono_regular, FontWeight.Normal),
     Font(R.font.geist_mono_medium, FontWeight.Medium),
@@ -249,7 +251,7 @@ internal val Dark = darkColorScheme(
     surfaceTint = Color.Transparent,
     inverseSurface = DarkHerdr.strong, inverseOnSurface = DarkHerdr.ground,
     error = DarkHerdr.red, onError = DarkHerdr.ground,
-    errorContainer = Color(0xFF3A1D19), onErrorContainer = DarkHerdr.dangerText,
+    errorContainer = Color(0xFF231918), onErrorContainer = DarkHerdr.dangerText,
     outline = DarkHerdr.lineStrong, outlineVariant = DarkHerdr.line,
     scrim = Color(0xFF080604),
     surfaceBright = DarkHerdr.hover, surfaceDim = DarkHerdr.ground,
@@ -272,7 +274,7 @@ internal val Light = lightColorScheme(
     surfaceTint = Color.Transparent,
     inverseSurface = LightHerdr.strong, inverseOnSurface = LightHerdr.panel,
     error = LightHerdr.red, onError = LightHerdr.panel,
-    errorContainer = Color(0xFFF3DCD6), onErrorContainer = LightHerdr.dangerText,
+    errorContainer = Color(0xFFFDECEF), onErrorContainer = LightHerdr.dangerText,
     outline = LightHerdr.lineStrong, outlineVariant = LightHerdr.line,
     scrim = Color(0xFF281F16),
     surfaceBright = LightHerdr.panel, surfaceDim = LightHerdr.hover,
@@ -292,40 +294,44 @@ private fun style(size: Int, line: Double, weight: FontWeight = FontWeight.Norma
  * (`Caps`); what is read at length (prose, row titles, body) is Geist, so a phone stays readable.
  */
 internal val HerdrTypography = Typography(
-    // Top-level screen titles: mono, semibold, in capitals.
-    headlineLarge = style(18, 1.3, FontWeight.SemiBold, 0.04, Mono),
-    headlineMedium = style(18, 1.3, FontWeight.SemiBold, 0.04, Mono),
+    // Top-level screen titles: sentence case, Geist semibold.
+    headlineLarge = style(18, 1.3, FontWeight.SemiBold),
+    headlineMedium = style(18, 1.3, FontWeight.SemiBold),
     // A task's title, Markdown h1.
     headlineSmall = style(18, 1.3, FontWeight.SemiBold),
-    // A detail bar's title, sheet and dialog titles: mono.
-    titleLarge = style(15, 1.35, FontWeight.SemiBold, 0.02, Mono),
+    // A detail bar's title, sheet and dialog titles: sentence case, Geist semibold.
+    titleLarge = style(15, 1.35, FontWeight.SemiBold),
     // Row titles: the reading face, medium.
     titleMedium = style(14, 1.5, FontWeight.Medium),
-    // Module headings: mono, small, semibold, tracked, in capitals.
-    titleSmall = style(12, 1.4, FontWeight.SemiBold, 0.08, Mono),
+    // Module headings: sentence case, Geist semibold.
+    titleSmall = style(12, 1.4, FontWeight.SemiBold),
     // Chat prose, your turns, menu rows, form values.
     bodyLarge = style(15, 1.6),
     // Body and dialog copy, secondary lines.
     bodyMedium = style(14, 1.5),
     // Subtitles, hints, meta lines.
     bodySmall = style(12, 1.5),
-    // Buttons, chips, segments: mono.
-    labelLarge = style(13, 1.4, FontWeight.Medium, 0.02, Mono),
+    // Buttons, chips, segments: sentence case, Geist medium.
+    labelLarge = style(13, 1.4, FontWeight.Medium),
     // Counts, pills, nav labels: mono.
     labelMedium = style(12, 1.35, FontWeight.Medium, 0.02, Mono),
-    // Badges and field labels, in capitals: mono, tracked.
+    // Compact status badges and counters: mono, tracked.
     labelSmall = style(11, 1.3, FontWeight.SemiBold, 0.08, Mono),
 )
 
 /** Code and terminal text: Geist Mono. */
 val CodeStyle = TextStyle(fontFamily = Mono, fontSize = 13.sp, lineHeight = 20.sp)
 
-private val Square = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
+internal val HerdrShapesM3 = Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(Radius.s),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(Radius.m),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(Radius.l),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(Radius.xl),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(Radius.xxl),
+)
 
-internal val HerdrShapesM3 = Shapes(extraSmall = Square, small = Square, medium = Square, large = Square, extraLarge = Square)
-
-/** How the workbench writes a heading, a label or a place: in capitals. */
-fun String.caps(): String = uppercase()
+/** Kept for call sites that used to shout in capitals: Decision Deck writes sentence case. */
+fun String.caps(): String = this
 
 @Composable
 fun HerdrTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
@@ -352,7 +358,7 @@ fun HerdrColors.tone(t: BoardTone): Color = when (t) {
     BoardTone.Pink, BoardTone.Grey -> idle
 }
 
-/** The workbench's agent state colours. */
+/** The Decision Deck agent state colours. */
 fun HerdrColors.status(s: AgentStatus): Color = when (s) {
     AgentStatus.Blocked -> red
     AgentStatus.Working -> working

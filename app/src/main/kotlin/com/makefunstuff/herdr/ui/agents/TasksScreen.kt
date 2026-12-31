@@ -326,7 +326,19 @@ fun TasksScreen(
         TaskFilter.Idle to idleRows.size,
     )
     var shown by rememberSaveable { mutableStateOf(TaskFilter.All) }
+    var stackMode by rememberSaveable { mutableStateOf(true) }
+    var deckIndex by rememberSaveable { mutableStateOf(0) }
     fun on(f: TaskFilter) = shown == TaskFilter.All || shown == f
+    // The Decision Stack queue: everything waiting, in needsYou order (the Needs you / Ready split below).
+    val deckQueue = needsYou.filter { it in waiting || it in ready }
+    val onlineHosts = hosts.filter { it.online }
+    fun openDecision(w: Waiting) = when (w) {
+        is Waiting.Question -> openAgent(w.agent)
+        is Waiting.Task -> openTask(w)
+        is Waiting.Coordinator -> panes.open(nav, Routes.coordinator(w.machineId, w.space.id))
+        is Waiting.Secret -> { val t = w.task; if (t != null) panes.openBoard(nav, w.machineId, t.id) else panes.open(nav, Routes.coordinator(w.machineId, w.space?.id)) }
+    }
+    LaunchedEffect(deckQueue.size) { if (deckIndex >= deckQueue.size.coerceAtLeast(1)) deckIndex = 0 }
     var adding by remember { mutableStateOf(false) }
     val connecting = hosts.count { it.status is com.makefunstuff.herdr.core.host.HostStatus.Connecting }
 
@@ -336,6 +348,7 @@ fun TasksScreen(
         topBar = {
             HerdrTopBar("Tasks") {
                 BarIcon(HerdrIcons.Search, "Search tasks, agents and chats", { panes.open(nav, Routes.search()) })
+                BarIcon(HerdrIcons.Settings, "Settings", { nav.navigate(Routes.SETTINGS) })
             }
         },
         floatingActionButton = {
@@ -368,6 +381,50 @@ fun TasksScreen(
                 // Room under the last row for the + button.
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
+                if (stackMode) {
+                    item(key = "deck-header") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Space.s),
+                        ) {
+                            FleetPill(
+                                onlineHosts.size, home.working.size,
+                                onClick = { onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } },
+                                modifier = Modifier.weight(1f),
+                            )
+                            StackToggle(stackMode, onPick = { stackMode = it })
+                        }
+                    }
+                    if (deckQueue.isNotEmpty()) {
+                        item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
+                        item(key = "deck") {
+                            val w = deckQueue[deckIndex.coerceIn(0, deckQueue.lastIndex)]
+                            DecisionDeck(
+                                total = deckQueue.size, current = deckIndex,
+                                onPrev = { deckIndex = (deckIndex - 1).coerceAtLeast(0) },
+                                onNext = { deckIndex = (deckIndex + 1).coerceAtMost(deckQueue.lastIndex) },
+                            ) {
+                                DecisionCard(
+                                    w = w, showMachine = showMachine, busy = busy[w.key],
+                                    onOpen = { openDecision(w) },
+                                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                                    onGive = { if (w is Waiting.Secret) giving = w },
+                                    onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
+                                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
+                                )
+                            }
+                        }
+                    } else if (agents.isNotEmpty()) {
+                        item(key = "deck-clear") {
+                            QueueClearCard(
+                                active = home.working.size,
+                                onFleet = { onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } },
+                                onNewTask = { adding = true },
+                            )
+                        }
+                    }
+                }
                 item(key = "task-filter") {
                     HerdrField(
                         query, { query = it }, modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen).padding(top = Space.s, bottom = Space.xs),
@@ -387,7 +444,7 @@ fun TasksScreen(
                     more = ::sheetActions,
                 )
                 if (shown == TaskFilter.All) section("Pinned", "Pinned · ${pinnedRows.size}", pinnedRows, showAll = true, onMore = {}, lines)
-                if (on(TaskFilter.NeedsYou)) {
+                if (on(TaskFilter.NeedsYou) && !stackMode) {
                     item(key = "h-needs") {
                         SectionHeading(
                             if (waiting.isEmpty()) "Needs you" else "Needs you · ${waiting.size}",
@@ -426,8 +483,8 @@ fun TasksScreen(
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },
                     more = (w as? Waiting.Question)?.let { sheetActions(it.agent, it.task) }.orEmpty(),
                 )
-                if (on(TaskFilter.NeedsYou)) items(waiting, key = { it.key }) { card(it) }
-                if (on(TaskFilter.Ready) && ready.isNotEmpty()) {
+                if (on(TaskFilter.NeedsYou) && !stackMode) items(waiting, key = { it.key }) { card(it) }
+                if (on(TaskFilter.Ready) && ready.isNotEmpty() && !stackMode) {
                     item(key = "h-ready") { SectionHeading("Ready · ${ready.size}", Modifier.padding(horizontal = Space.screen), top = Space.l, color = Herdr.colors.done) }
                     items(ready, key = { it.key }) { card(it) }
                 }

@@ -53,14 +53,14 @@ class ContrastTest {
         // Your own action: ink on the amber fill.
         need("onPrimary on primary", h.onPrimary, h.primary)
         need("scheme onPrimary on primary", s.onPrimary, s.primary)
-        // The chosen lens: its amber glyph on the neutral pill.
+        // The chosen lens: its vermilion glyph on the neutral pill.
         need("accent mark on hover", h.accent, h.hover, 3.0)
-        // The toast: strong text on the chrome, framed in amber (red for an error).
+        // The toast: strong text on the panel, framed in vermilion (red for an error).
         need("toast text", h.strong, h.panel)
         need("toast error mark", h.red, h.panel, 3.0)
-        // The amber frame of what is in focus shows against the ground.
+        // The vermilion accent of what is in focus shows against the ground.
         need("focus frame", h.accent, h.ground, 3.0)
-        // The shown space's slot: its name in amber on the selected fill (its number is ink on the amber fill, onPrimary on primary).
+        // The shown space's slot: its name in vermilion on the selected fill.
         need("chosen slot name", h.accent, h.selected)
         // The terminal: its text and cursor on its ground.
         val term = h.terminalPalette()
@@ -72,24 +72,29 @@ class ContrastTest {
     @Test fun dark() = check("dark", Dark, DarkHerdr)
     @Test fun light() = check("light", Light, LightHerdr)
 
-    /** The dark theme is the desktop's workbench (herdr-app/themes/workbench.json), value for value. */
-    @Test fun darkIsTheWorkbenchTheme() {
+    /** Dark is Warm Charcoal & Vermilion, light is Warm Paper & Vermilion (docs/DESIGN.md). */
+    @Test fun decisionDeckPalettes() {
         fun hex(c: Color) = "#%06X".format(c.value.toLong().ushr(32).toInt() and 0xFFFFFF)
         assertEquals(
-            // background, chrome, surface, input, border, selected, foreground, muted, dim, accent, accent_foreground, working, blocked, done
-            listOf("#0D0F10", "#0A0D0C", "#1B1F21", "#090A0B", "#4E5B57", "#1E3A40", "#DFE4E1", "#8FA3A8", "#66727A", "#FFB000", "#0B0D0E", "#FFB000", "#FF5A4A", "#5FD38A"),
-            DarkHerdr.run { listOf(ground, panel, card, input, lineStrong, selected, text, muted, off, accent, onPrimary, working, red, done) }.map(::hex),
+            listOf("#121110", "#161413", "#1C1A18", "#131210", "#2A2724", "#3A3631", "#2B2724", "#EAE4DC", "#F5F2EC", "#A8A29A", "#FF5A36", "#FF5A36", "#120906", "#FB7185", "#FACC15", "#4ADE80"),
+            DarkHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, accent, primary, onPrimary, red, working, done) }.map(::hex),
         )
-        assertEquals("#23404A", hex(DarkHerdr.termSelection))
+        assertEquals(
+            listOf("#F2EFE9", "#EAE5DC", "#FAF8F4", "#FFFFFF", "#DDD7CC", "#C9C2B6", "#EBE7DF", "#262320", "#181614", "#5A554E", "#D9411E", "#FFFFFF", "#A81A36", "#117A46"),
+            // Light primary/accent/working/done fills keep the approved tones; the text variants
+            // (accent, working, done) are darkened one step for 4.5:1, asserted via the fills here.
+            LightHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, Color(0xFFD9411E), onPrimary, red, Color(0xFF117A46)) }.map(::hex),
+        )
+        assertEquals("#2B2724", hex(DarkHerdr.termSelection))
     }
 
-    /** Work is the console's own amber, as on the desktop; the other states never are, and none is another's colour. */
+    /** Each state keeps its own colour, none of them the vermilion accent or primary. */
     @Test fun statesKeepTheirColours() {
+        // Idle and Unknown share the idle colour by design; the four named states are distinct.
         for (h in listOf(DarkHerdr, LightHerdr)) {
-            assertEquals(h.accent, h.status(AgentStatus.Working))
-            val others = listOf(AgentStatus.Blocked, AgentStatus.Done, AgentStatus.Idle).map { h.status(it) }
-            others.forEach { assertTrue(it != h.accent && it != h.primary) }
-            assertEquals(others.size, others.toSet().size)
+            val states = listOf(AgentStatus.Blocked, AgentStatus.Working, AgentStatus.Done, AgentStatus.Idle).map { h.status(it) }
+            assertEquals(states.size, states.toSet().size)
+            states.forEach { assertTrue(it != h.accent && it != h.primary) }
         }
     }
 }

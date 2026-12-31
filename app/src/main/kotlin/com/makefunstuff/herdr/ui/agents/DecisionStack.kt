@@ -1,0 +1,497 @@
+package com.makefunstuff.herdr.ui.agents
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.makefunstuff.herdr.core.board.WorkStatus
+import com.makefunstuff.herdr.core.chat.BlockedPrompt
+import com.makefunstuff.herdr.core.chat.OptionRole
+import com.makefunstuff.herdr.core.home.Waiting
+import com.makefunstuff.herdr.ui.board.prNumberOf
+import com.makefunstuff.herdr.ui.design.HerdrIcons
+import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.PrimaryButton
+import com.makefunstuff.herdr.ui.design.SecondaryButton
+import com.makefunstuff.herdr.ui.theme.CodeStyle
+import com.makefunstuff.herdr.ui.theme.Herdr
+import com.makefunstuff.herdr.ui.theme.Mono
+import com.makefunstuff.herdr.ui.theme.Radius
+import com.makefunstuff.herdr.ui.theme.Space
+
+/** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
+@Composable
+private fun DeckBadge(text: String, color: Color) {
+    val c = Herdr.colors
+    Text(
+        text, style = MaterialTheme.typography.labelSmall.copy(fontFamily = Mono),
+        color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.clip(HerdrShapes.Badge).background(c.tint(color)).padding(horizontal = Space.s, vertical = 3.dp),
+    )
+}
+
+/** The top-bar Fleet pill: `● Fleet · N online · M active ▾`, opening the spaces list. */
+@Composable
+fun FleetPill(online: Int, active: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Herdr.colors
+    Row(
+        modifier.clip(HerdrShapes.Pill).background(c.card)
+            .clickable(onClickLabel = "Open spaces and fleet", onClick = onClick)
+            .padding(start = Space.m, end = Space.s, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(c.done))
+        Text("Fleet", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.strong)
+        Text("· $online online · $active active", style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1)
+        Icon(HerdrIcons.ChevronDown, null, tint = c.muted, modifier = Modifier.size(16.dp))
+    }
+}
+
+/** The List / Stack view toggle beside the fleet pill. */
+@Composable
+fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val c = Herdr.colors
+    Row(
+        modifier.clip(HerdrShapes.Pill).background(c.card).padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(true to "Stack", false to "List").forEach { (isStack, label) ->
+            val on = stack == isStack
+            Box(
+                Modifier.clip(HerdrShapes.Pill).background(if (on) c.selected else Color.Transparent)
+                    .clickable(onClickLabel = "Show $label view", onClick = { onPick(isStack) })
+                    .padding(horizontal = Space.m, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = if (on) c.strong else c.muted)
+            }
+        }
+    }
+}
+
+/** The segmented queue progress bar under the top bar: one segment per waiting item, `1 OF N`. */
+@Composable
+fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
+    val c = Herdr.colors
+    Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.s)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(total.coerceAtLeast(1)) { i ->
+                    Box(
+                        Modifier.weight(1f).height(4.dp).clip(HerdrShapes.Pill)
+                            .background(if (i <= current) c.accent else c.line),
+                    )
+                }
+            }
+            Text(
+                "${(current + 1).coerceIn(1, total.coerceAtLeast(1))} OF ${total.coerceAtLeast(1)}",
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
+                color = c.muted,
+            )
+        }
+    }
+}
+
+/**
+ * The tactile stacked deck: the current card over peeking edges of the cards behind it, with
+ * prev / next chevrons. The card itself is [content]; the deck only frames it.
+ */
+@Composable
+fun DecisionDeck(
+    total: Int,
+    current: Int,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val c = Herdr.colors
+    Box(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)) {
+        if (total > current + 2) {
+            Box(
+                Modifier.fillMaxWidth().height(140.dp).offset(y = 14.dp).clip(HerdrShapes.Card)
+                    .background(c.hover).border(1.dp, c.lineStrong, HerdrShapes.Card),
+            )
+        }
+        if (total > current + 1) {
+            Box(
+                Modifier.fillMaxWidth().height(140.dp).offset(y = 8.dp).clip(HerdrShapes.Card)
+                    .background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Card),
+            )
+        }
+        Column {
+            content()
+            Row(
+                Modifier.fillMaxWidth().padding(top = Space.s),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeckNav(HerdrIcons.ChevronLeft, "Previous decision", enabled = current > 0, onClick = onPrev)
+                Text(
+                    "Previous / next decision",
+                    style = MaterialTheme.typography.bodySmall, color = c.off, maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(horizontal = Space.m),
+                )
+                DeckNav(HerdrIcons.ChevronRight, "Next decision", enabled = current < total - 1, onClick = onNext)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeckNav(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val c = Herdr.colors
+    Box(
+        Modifier.size(40.dp).clip(HerdrShapes.Pill).background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Pill)
+            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = if (enabled) c.text else c.off, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** The one-thumb decision dock: Deny, a voice / reply button, and the primary vermilion CTA. */
+@Composable
+fun DecisionDock(
+    denyLabel: String,
+    onDeny: (() -> Unit)?,
+    onVoice: () -> Unit,
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
+    primaryEnabled: Boolean = true,
+) {
+    Row(
+        modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m, bottom = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        SecondaryButton(
+            denyLabel, enabled = onDeny != null,
+            onClick = { if (onDeny != null) onDeny() },
+            modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(Herdr.colors.card)
+                .border(1.dp, Herdr.colors.lineStrong, CircleShape)
+                .clickable(onClickLabel = "Hold to answer by voice", onClick = onVoice),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(HerdrIcons.Mic, null, tint = Herdr.colors.text, modifier = Modifier.size(20.dp))
+        }
+        PrimaryButton(
+            primaryLabel, enabled = primaryEnabled,
+            onClick = onPrimary,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** A rounded card surface for a decision. */
+@Composable
+private fun DeckCardSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val c = Herdr.colors
+    Column(
+        modifier.fillMaxWidth().clip(HerdrShapes.Card).background(c.card)
+            .border(1.dp, c.lineStrong, HerdrShapes.Card).padding(Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
+    ) { content() }
+}
+
+/** The inset command / diff preview block inside a permission card. */
+@Composable
+private fun CommandBlock(lines: List<String>) {
+    val c = Herdr.colors
+    Column(
+        Modifier.fillMaxWidth().clip(HerdrShapes.Field).background(c.input)
+            .border(1.dp, c.line, HerdrShapes.Field).padding(Space.m),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        lines.take(6).forEach { line ->
+            Text(
+                line, style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                color = if (line.startsWith("+")) c.done else if (line.startsWith("-")) c.red else c.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A one-tap option card inside a question card. */
+@Composable
+private fun OptionCard(label: String, detail: String?, primary: Boolean, onClick: () -> Unit) {
+    val c = Herdr.colors
+    Column(
+        Modifier.fillMaxWidth().clip(HerdrShapes.Field)
+            .background(if (primary) c.accentTint else c.hover)
+            .border(1.dp, if (primary) c.accent else c.lineStrong, HerdrShapes.Field)
+            .clickable(onClickLabel = "Answer: $label", onClick = onClick)
+            .padding(Space.m),
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!detail.isNullOrBlank()) {
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Footer links under a decision card. */
+@Composable
+private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+        links.forEach { (label, onClick) ->
+            Text(
+                label, style = MaterialTheme.typography.labelLarge, color = Herdr.colors.accent,
+                modifier = Modifier.clip(HerdrShapes.Pill).clickable(onClickLabel = label, onClick = onClick)
+                    .padding(horizontal = Space.s, vertical = Space.xs),
+            )
+        }
+    }
+}
+
+private fun isPermission(prompt: BlockedPrompt?): Boolean =
+    prompt != null && (prompt.details.any { it.startsWith("$ ") } || prompt.options.indices.any { prompt.role(it) == OptionRole.Always })
+
+/**
+ * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
+ * [onChoose] answers a blocked prompt, [onMerge] accepts a ready task, [onGive] opens a secret box.
+ */
+@Composable
+fun DecisionCard(
+    w: Waiting,
+    showMachine: Boolean,
+    busy: String?,
+    onOpen: () -> Unit,
+    onMerge: () -> Unit,
+    onGive: () -> Unit,
+    onChoose: ((BlockedPrompt, Int) -> Unit)?,
+    onReply: (() -> Unit)?,
+) {
+    val c = Herdr.colors
+    when (w) {
+        is Waiting.Question -> {
+            val asked = rememberAsked(w.agent)
+            val prompt = asked?.prompt
+            val permission = isPermission(prompt)
+            val alwaysIndex = prompt?.options?.indices?.firstOrNull { idx -> prompt?.role(idx) == OptionRole.Always }
+            var alwaysAllow by remember(w.key) { mutableStateOf(false) }
+            DeckCardSurface {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+                    DeckBadge(if (permission) "BASH PERMISSION" else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}", if (permission) c.working else c.accent)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        listOfNotNull(w.task?.listName?.takeIf { it.isNotBlank() }, w.agent.machineLabel.takeIf { showMachine }).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
+                    )
+                }
+                Text(
+                    w.task?.title ?: w.agent.agent.subtitle ?: w.agent.agent.displayName,
+                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    asked?.question ?: "Waiting for your answer",
+                    style = MaterialTheme.typography.bodyMedium, color = if (asked == null) c.muted else c.text,
+                    maxLines = 3, overflow = TextOverflow.Ellipsis,
+                )
+                prompt?.details?.takeIf { it.isNotEmpty() }?.let { CommandBlock(it) }
+                if (permission) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Always allow", style = MaterialTheme.typography.bodyMedium, color = c.strong)
+                            Text(
+                                "Don't ask again for this command on this machine",
+                                style = MaterialTheme.typography.bodySmall, color = c.muted,
+                            )
+                        }
+                        Switch(
+                            checked = alwaysAllow,
+                            onCheckedChange = { on ->
+                                alwaysAllow = on
+                                if (on && alwaysIndex != null && prompt != null) onChoose?.invoke(prompt, alwaysIndex)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = c.onPrimary, checkedTrackColor = c.primary,
+                                uncheckedThumbColor = c.muted, uncheckedTrackColor = c.hover,
+                                uncheckedBorderColor = c.lineStrong,
+                            ),
+                        )
+                    }
+                }
+                if (!permission && prompt != null && prompt.options.size in 1..4) {
+                    prompt.options.forEachIndexed { i, _ ->
+                        OptionCard(
+                            prompt.shortLabel(i),
+                            prompt.options[i].description?.takeIf { it.isNotBlank() },
+                            primary = i == prompt.selected || (prompt.yesNo && i == prompt.approveIndex),
+                        ) { onChoose?.invoke(prompt, i) }
+                    }
+                }
+                DeckFooter("Open chat" to onOpen, "Inspect diff & steer" to onOpen)
+                if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
+            }
+            // Dock: Deny / voice / primary. For a yes-no prompt Deny is the No option;
+            // otherwise Deny stays disabled and the voice button replies or opens the chat.
+            val p = prompt
+            DecisionDock(
+                denyLabel = "Deny",
+                onDeny = p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } },
+                onVoice = { if (onReply != null) onReply() else onOpen() },
+                primaryLabel = when {
+                    p == null -> "Open chat"
+                    p.yesNo -> p.shortLabel(p.approveIndex!!)
+                    p.options.isNotEmpty() -> p.shortLabel(0)
+                    else -> "Open chat"
+                },
+                onPrimary = when {
+                    p == null -> onOpen
+                    p.yesNo -> { { if (onChoose != null) onChoose(p, p.approveIndex!!) } }
+                    p.options.isNotEmpty() -> { { if (onChoose != null) onChoose(p, 0) } }
+                    else -> onOpen
+                },
+            )
+        }
+        is Waiting.Task -> {
+            val t = w.task!!
+            val pr = prNumberOf(t.pr)
+            val added = Regex("""\+(\d+)""").find(t.line)?.groupValues?.get(1)
+            val removed = Regex("""-(\d+)""").find(t.line)?.groupValues?.get(1)
+            DeckCardSurface {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+                    DeckBadge(
+                        if (t.status == WorkStatus.Ready) "READY · PR #${pr ?: "—"}" else "NEEDS YOU · ${t.name}",
+                        if (t.status == WorkStatus.Ready) c.done else c.red,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        listOfNotNull(t.listName.takeIf { it.isNotBlank() }, w.machineLabel.takeIf { showMachine }).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
+                    )
+                }
+                Text(t.title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (t.line.isNotBlank()) {
+                    Text(t.line, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                if (t.status == WorkStatus.Ready) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        StatTile("+${added ?: "—"}", "Added", c.done, Modifier.weight(1f))
+                        StatTile("−${removed ?: "—"}", "Removed", c.red, Modifier.weight(1f))
+                        StatTile("—", "Checks", c.muted, Modifier.weight(1f))
+                    }
+                    DeckFooter("Inspect diff" to onOpen)
+                } else {
+                    DeckFooter("Open chat" to onOpen)
+                }
+                if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
+            }
+            DecisionDock(
+                denyLabel = if (t.status == WorkStatus.Ready) "Not yet" else "Deny",
+                onDeny = null,
+                onVoice = onOpen,
+                primaryLabel = if (t.status == WorkStatus.Ready) "Accept" else "Open",
+                onPrimary = if (t.status == WorkStatus.Ready) onMerge else onOpen,
+            )
+        }
+        is Waiting.Secret -> {
+            DeckCardSurface {
+                DeckBadge("SECRET · ${w.ask.name}", c.red)
+                Text(
+                    w.task?.title ?: "${w.space?.name ?: "A space"}'s Assistant",
+                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                w.ask.why?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                DeckFooter("Open chat" to onOpen)
+            }
+            DecisionDock("Deny", null, onOpen, "Give it", onGive)
+        }
+        is Waiting.Coordinator -> {
+            DeckCardSurface {
+                DeckBadge("ASSISTANT · ${w.space.name}", c.accent)
+                Text(
+                    "${w.space.name}'s Assistant asks you",
+                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text("Its question is waiting in the Assistant chat.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                DeckFooter("Open chat" to onOpen)
+            }
+            DecisionDock("Deny", null, onOpen, "Open", onOpen)
+        }
+    }
+}
+
+@Composable
+private fun StatTile(value: String, label: String, color: Color, modifier: Modifier = Modifier) {
+    val c = Herdr.colors
+    Column(
+        modifier.clip(HerdrShapes.Field).background(c.hover).border(1.dp, c.line, HerdrShapes.Field)
+            .padding(vertical = Space.m),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(value, style = MaterialTheme.typography.titleMedium, color = color)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = c.muted)
+    }
+}
+
+/** The calm queue-clear card: all agents unblocked, with shortcuts to the fleet and a new task. */
+@Composable
+fun QueueClearCard(active: Int, onFleet: () -> Unit, onNewTask: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Herdr.colors
+    Column(
+        modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)
+            .clip(HerdrShapes.Card).background(c.card).border(1.dp, c.done, HerdrShapes.Card).padding(Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(c.tint(c.done)), contentAlignment = Alignment.Center) {
+                Icon(HerdrIcons.Check, null, tint = c.done, modifier = Modifier.size(20.dp))
+            }
+            Column {
+                Text("Queue clear", style = MaterialTheme.typography.titleMedium, color = c.strong)
+                Text(
+                    "All agents unblocked. $active task${if (active == 1) "" else "s"} running.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            SecondaryButton("Live fleet", onClick = onFleet, modifier = Modifier.weight(1f))
+            PrimaryButton("New task", onClick = onNewTask, modifier = Modifier.weight(1f))
+        }
+    }
+}

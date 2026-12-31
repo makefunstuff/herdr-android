@@ -8,6 +8,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -106,21 +107,22 @@ import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 
 /*
- * The app's shared components (docs/DESIGN.md), drawn as the Herdr desktop's workbench: flat
- * fills and 1dp frames, square corners, no shadows or gradients; module headings in mono capitals,
- * status as a square LED and its word, amber for your own action, focus and what is shown. Screens
- * build from these instead of stock Material ones, so spacing, shapes and colours come from one place.
+ * The app's shared components (docs/DESIGN.md), drawn in the Decision Deck language: flat fills
+ * and 1dp hairlines on tactile rounded surfaces, no shadows or gradients; sentence-case Geist
+ * headings, Geist Mono for commands, paths, counters and badges, vermilion for your own action,
+ * focus and what is shown. Screens build from these instead of stock Material ones, so spacing,
+ * shapes and colours come from one place.
  */
 
-/** Every shape is square on the workbench; the names say what each one is for. */
+/** Decision Deck radii, by use; see [Radius] in the theme. */
 object HerdrShapes {
-    val Sheet = RectangleShape
-    val Dialog = RectangleShape
-    val Card = RectangleShape
-    val Field = RectangleShape
-    val Tile = RectangleShape
-    val Badge = RectangleShape
-    val Pill = RectangleShape
+    val Sheet = RoundedCornerShape(Radius.xl)
+    val Dialog = RoundedCornerShape(Radius.xl)
+    val Card = RoundedCornerShape(Radius.l)
+    val Field = RoundedCornerShape(Radius.m)
+    val Tile = RoundedCornerShape(Radius.m)
+    val Badge = RoundedCornerShape(Radius.s)
+    val Pill = RoundedCornerShape(Radius.pill)
 }
 
 /** A 1dp frame, the edge of modules, fields, bars and buttons. */
@@ -678,7 +680,7 @@ fun BottomActionBar(modifier: Modifier = Modifier, content: @Composable RowScope
 }
 
 // ---------------------------------------------------------------------------------------------
-// Buttons: square, 48dp tall to tap, mono labels. Primary is your own amber with ink text;
+// Buttons: rounded, 48dp tall to tap, sentence-case labels. Primary is your own vermilion;
 // secondary a frame on the ground; quiet has no fill or edge; danger is the danger tint with a red
 // frame and only confirms something destructive.
 
