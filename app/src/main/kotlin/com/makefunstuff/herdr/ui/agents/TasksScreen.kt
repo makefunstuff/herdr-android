@@ -108,7 +108,7 @@ private const val FOLDED = 4
 /** A card as it stood when it was answered here: it stays hidden until this changes. */
 private fun sig(w: Waiting): String = when (w) {
     is Waiting.Question -> "${w.agent.agent.stateChangeSeq}"
-    is Waiting.Task -> "${w.task.status}|${w.task.line}"
+    is Waiting.Task -> "${w.task.status}|${w.task.line}|${w.task.age}"
     is Waiting.Coordinator -> "asks"
     is Waiting.Secret -> "secret"
 }
@@ -421,7 +421,7 @@ fun TasksScreen(
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
-            val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.id == name || it.machine.label == name }?.machine?.id }
+            val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id }
             if (folderInfo?.folder.isNullOrBlank() || (folderInfo?.machine != null && there == null)) openTask(w)
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(there ?: w.machineId, folderInfo.folder, task = w.task.id, taskName = w.task.name, board = w.machineId.takeIf { it != there }), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         } else openTask(w)
@@ -477,7 +477,7 @@ fun TasksScreen(
                     LoadingState("Connecting to ${hosts.size} machine${if (hosts.size == 1) "" else "s"}")
                 }
 
-            agents.isEmpty() && boards.isEmpty() && !hosts.all { it.online && it.agentsKnown } -> EmptyState(
+            agents.isEmpty() && boards.isEmpty() && !hosts.filter { it.machine.enabled }.all { it.online && it.agentsKnown } -> EmptyState(
                 if (hosts.any { it.online }) "Nothing to do" else "Couldn't connect",
                 if (hosts.any { it.online }) "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent."
                 else "None of your machines answered. Open the spaces list to see why.",
@@ -512,18 +512,22 @@ fun TasksScreen(
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
                             val w = currentDecision!!
-                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
-                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line) {
+                            val needId = boards.firstOrNull { it.machineId == w.machineId }?.work?.needs?.firstOrNull { it.task == (w as? Waiting.Task)?.task?.id }?.id
+                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId) {
                                 needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
                             }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
-                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr, boards.size) {
-                                readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
-                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
+                                while (true) {
+                                    readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
+                                        runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
+                                    delay(30_000)
+                                }
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                ((listState.layoutInfo.viewportSize.height - 340.dp.toPx()).coerceAtLeast(240.dp.toPx())).toFloat() / density
+                                ((listState.layoutInfo.viewportSize.height - 340.dp.toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
@@ -539,7 +543,7 @@ fun TasksScreen(
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                                     onReply = { mode -> if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
-                                    alwaysAllow = stagedAlways && stagedKey == askedKey,
+                                    alwaysAllow = stagedAlways && stagedKey == stagedPromptKey,
                                     onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) stagedPromptKey else null },
                                     asked = deckAsked,
                                     evidence = readyEvidence,

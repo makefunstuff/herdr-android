@@ -278,7 +278,7 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision"); settle(); tapExact("Accept") }),
     Scene("agents-reply", setup = { home() }, actions = { settle(6); tapLabel("Show List view"); tapText("Reply") }),
     // Answered from its card: the question is read again and answered, the approved task leaves the list.
-    Scene("agents-yes", setup = { home() }, actions = { tapText("Yes") }),
+    Scene("agents-yes", setup = { home() }, actions = { settle(); tapExact("Yes") }),
     // A two-option menu with a permanent allow on a card: it carries the fingerprint, and asks before it presses.
     Scene("agents-always-confirm", setup = {
         home(); screenLock = false
