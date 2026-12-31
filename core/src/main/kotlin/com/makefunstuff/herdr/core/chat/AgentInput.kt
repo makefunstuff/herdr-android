@@ -9,6 +9,8 @@ import java.io.IOException
  * [AgentPort] (classic herdr's or herdr-core's).
  */
 object AgentInput {
+    /** A follow-up after a refusal: the denial went through, the message did not. */
+    class DeniedButUndelivered(message: String) : IOException(message)
     /** Presses [keys] in the agent's pane ([named]: an agent herdr started itself). */
     suspend fun keys(api: AgentPort, paneId: String, keys: List<String>, named: Boolean) = api.keys(paneId, keys, named)
 
@@ -65,8 +67,8 @@ object AgentInput {
         // A null status means the agent is gone (its terminal is live but empty): never type
         // into it, and never send while it is still blocked.
         if (status == null) throw IOException("The agent is gone. Look at it again before sending.")
-        if (status == AgentStatus.Blocked) throw IOException("The agent is waiting on something else. Look at it again before sending.")
-        if (named && !api.prompt(paneId, text)) throw IOException("The agent refused the message. Look at it again before sending.")
+        if (status == AgentStatus.Blocked) throw DeniedButUndelivered("The agent is waiting on something else. Look at it again before sending.")
+        if (named && !api.prompt(paneId, text)) throw DeniedButUndelivered("The agent refused the message. Look at it again before sending.")
         if (!named) api.type(paneId, text)
     }
 

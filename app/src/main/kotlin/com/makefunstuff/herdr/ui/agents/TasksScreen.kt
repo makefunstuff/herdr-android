@@ -205,8 +205,14 @@ fun TasksScreen(
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
                 val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
                 if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
-                val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
-                if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                if (HcMapping.address(q.agent.agent.paneId) != null) {
+                    val core = session.awaitHerdrCore(paneId = q.agent.agent.paneId)
+                    val pane = core.get(HcMapping.address(q.agent.agent.paneId)!!)
+                    if ((pane.statusMs ?: pane.createdMs) != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                } else {
+                    val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
+                    if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                }
                 AgentInput.choose(api, q.agent.agent.paneId, prompt, index, named = true)
                 session.refresh()
             }
@@ -243,8 +249,14 @@ fun TasksScreen(
                 val live = AgentInput.promptNow(api, q.agent.agent.paneId)
                 if (!prompt.same(live)) error("The question changed. Look at it again before sending.")
                 if (api.status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) error("It isn't waiting any more.")
-                val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
-                if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                if (HcMapping.address(q.agent.agent.paneId) != null) {
+                    val core = session.awaitHerdrCore(paneId = q.agent.agent.paneId)
+                    val pane = core.get(HcMapping.address(q.agent.agent.paneId)!!)
+                    if ((pane.statusMs ?: pane.createdMs) != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                } else {
+                    val liveSeq = session.state.value?.snapshot?.agents?.firstOrNull { it.paneId == q.agent.agent.paneId }?.stateChangeSeq
+                    if (liveSeq != null && liveSeq != q.agent.agent.stateChangeSeq) error("The agent moved on. Look at it again.")
+                }
                 val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
                 val customIndex = prompt?.customIndex
                 if (prompt == null || (r.mode == ReplyMode.Deny && tellIndex == null) || (r.mode == ReplyMode.Custom && customIndex == null)) error("Answer this one in the chat")
@@ -259,9 +271,10 @@ fun TasksScreen(
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
-                    val msg = it.message ?: "Couldn't send that"
-                    if (msg.startsWith("The agent")) context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
-                    else refusal = Refusal(msg)
+                    if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
+                        context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
+                        refusal = null
+                    } else refusal = Refusal(it.message ?: "Couldn't send that")
                 }
             busy.remove(q.key)
             readNow.trySend(Unit)
@@ -448,8 +461,10 @@ fun TasksScreen(
             val machineId = target ?: w.machineId
             val localId = w.agent.agent.paneId.substringAfter('/', w.agent.agent.paneId)
             val dir = w.agent.agent.cwd?.takeIf { it.isNotBlank() }
-                ?: container.hosts.session(machineId)?.state?.value?.view?.panes
+                ?: container.hosts.session(w.machineId)?.state?.value?.view?.panes
                     ?.firstOrNull { it.paneId == localId || it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
+                ?: container.hosts.session(machineId)?.state?.value?.view?.panes
+                    ?.firstOrNull { it.paneId == localId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true, fresh = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
@@ -472,7 +487,9 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckContentTop.value.isFinite() && deckContentTop.value >= 0f && deckContentTop.value + 200f <= listState.layoutInfo.viewportSize.height + 200f) {
+                val listTop = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.offset?.toFloat() ?: 0f
+                val listHeight = listState.layoutInfo.viewportSize.height.toFloat()
+                if (deckInfo != null && deckContentTop.value.isFinite() && deckContentTop.value >= listTop && deckContentTop.value + 200f <= listTop + listHeight) {
                     androidx.compose.runtime.key(w.key to (deckAsked?.prompt?.identity() to stagedAlways)) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
@@ -569,7 +586,7 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId), onContentPosition = { deckContentTop.value = it },
+                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key to (askedKey to needId), onContentPosition = { deckContentTop.value = it - (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.offset?.toFloat() ?: 0f) },
                                 onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
                                 onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {
