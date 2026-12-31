@@ -190,9 +190,17 @@ fun TasksScreen(
         is Waiting.Secret -> "secret"
     }
     val askedCache = remember { mutableStateMapOf<String, Asked>() }
+    fun cacheAsked(key: String, asked: Asked?) {
+        if (asked != null) askedCache[key] = asked else askedCache.remove(key)
+        if (asked?.prompt != null) container.promptIdentities[key] = asked.prompt.identity()
+        else container.promptIdentities.remove(key)
+    }
     /** The signature of a card as it stands now: a follow-up with a new prompt is never suppressed. */
     fun currentSig(w: Waiting): String = when (w) {
-        is Waiting.Question -> sig(w) + "|" + askedCache["${w.agent.key}/${w.agent.agent.stateChangeSeq}"]?.prompt?.identity().orEmpty()
+        is Waiting.Question -> {
+            val key = "${w.agent.key}/${w.agent.agent.stateChangeSeq}"
+            sig(w) + "|" + (container.promptIdentities[key] ?: askedCache[key]?.prompt?.identity().orEmpty())
+        }
         else -> sig(w)
     }
     val needsYou = home.needsYou.filter { handled[it.key] != currentSig(it) }
@@ -217,7 +225,7 @@ fun TasksScreen(
                 }.getOrNull() ?: return@repeat
                 val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
                 val (prompt, status, screen) = found
-                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt, screen) else askedCache.remove(key)
+                cacheAsked(key, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
                 if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) return@launch
                 delay(1_500)
             }
@@ -266,13 +274,13 @@ fun TasksScreen(
                 session.refresh()
             }
                 .onSuccess {
-                    handled[q.key] = currentSig(q)
+                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${prompt.identity()}"
                     refreshPrompt(q)
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++; askedNonce++
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++; askedNonce++
                     stagedAlways = false; stagedKey = null
                     context.toast(it.message ?: "Couldn't answer")
                 }
@@ -332,10 +340,10 @@ fun TasksScreen(
             }
                 .onSuccess {
                     if (r.mode == ReplyMode.Deny) container.drafts.clearPendingReply(draftKey, attempt)
-                    handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
+                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${r.prompt?.identity().orEmpty()}"; refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
                     when {
                         // The coroutine was cancelled after No may have gone through. Keep the
@@ -488,10 +496,22 @@ fun TasksScreen(
     val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = enabledHosts.filter { it.online }
-    val unverifiedHosts = enabledHosts.filter { !it.online || !it.agentsKnown || (it.hasBoard && !it.boardChecked) }
+    val unverifiedHosts = enabledHosts.filter { !it.online || !it.agentsKnown || !it.boardChecked }
     val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first }).distinct()
     val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() &&
         boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id })
+    fun retryVerification() {
+        val targets = enabledHosts.filter { host ->
+            !host.online || !host.agentsKnown || !host.boardChecked || boardProblems.any { it.first == host.machine.label }
+        }
+        targets.forEach { host ->
+            container.hosts.session(host.machine.id)?.let { session ->
+                session.retry()
+                session.refresh()
+            }
+        }
+        readNow.trySend(Unit)
+    }
     var fleetChooser by remember { mutableStateOf(false) }
     val openDrawer = LocalBarDrawer.current
     fun openFleet() { if (openDrawer != null) openDrawer() else fleetChooser = true }
@@ -515,12 +535,12 @@ fun TasksScreen(
                 val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
                 val guessed = PromptGuess.question(text) ?: said
                 if (prompt == null) {
-                    if (guessed != null) askedCache[askedKey] = Asked(guessed, null, text)
+                    if (guessed != null) cacheAsked(askedKey, Asked(guessed, null, text))
                     return@runCatching null
                 }
                 Asked(prompt.question ?: guessed ?: return@runCatching null, prompt, text)
             }.getOrNull()
-            if (found != null) { askedCache[askedKey] = found; return@LaunchedEffect }
+            if (found != null) { cacheAsked(askedKey, found); return@LaunchedEffect }
             delay(1_500)
         }
     }
@@ -640,7 +660,7 @@ fun TasksScreen(
                 icon = HerdrIcons.Server,
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    PrimaryButton("Retry") { readNow.trySend(Unit) }
+                    PrimaryButton("Retry") { retryVerification() }
                     SecondaryButton("Fleet") { openFleet() }
                 }
             }
@@ -661,7 +681,15 @@ fun TasksScreen(
             ) {
                 if (stackMode) {
                     if (deckQueue.isNotEmpty()) {
-                        item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
+                        item(key = "deck-progress") {
+                            val heading = when (val decision = currentDecision!!) {
+                                is Waiting.Question -> if (isPermission(deckAsked?.prompt)) "Permission" else "Question"
+                                is Waiting.Task -> if (decision.task.status == WorkStatus.Ready) "Ready" else "Needs you"
+                                is Waiting.Secret -> "Secret"
+                                is Waiting.Coordinator -> "Assistant"
+                            }
+                            QueueProgress(deckIndex, deckQueue.size, heading = heading)
+                        }
                         item(key = "deck") {
                             val w = currentDecision!!
                             val needId = boards.firstOrNull { it.machineId == w.machineId }?.work?.needs?.firstOrNull { it.task == (w as? Waiting.Task)?.task?.id }?.id
@@ -736,7 +764,11 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (home.needsYou.isEmpty() && verificationComplete) {
+                    } else {
+                        item(key = "deck-progress") {
+                            QueueProgress(0, 0, heading = if (home.needsYou.isEmpty()) "Queue clear" else "No decisions in this filter")
+                        }
+                        if (home.needsYou.isEmpty() && verificationComplete) {
                         item(key = "deck-clear") {
                             val boardHost = boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }
                             QueueClearCard(
@@ -745,6 +777,7 @@ fun TasksScreen(
                                 newTaskLabel = if (boardHost != null) "New task" else "Start an agent",
                                 onNewTask = { if (boardHost != null) panes.open(nav, Routes.start(boardHost.machineId, board = true)) else panes.open(nav, Routes.start(board = false)) },
                             )
+                        }
                         }
                     }
                 }
@@ -760,12 +793,12 @@ fun TasksScreen(
                     ErrorMessage(
                         "Still checking ${verificationLabels.joinToString(", ").ifEmpty { "the selected task boards" }}",
                         Modifier.padding(horizontal = Space.screen, vertical = Space.xs),
-                        onRetry = { readNow.trySend(Unit) },
+                        onRetry = { retryVerification() },
                     )
                 }
                 boardProblems.forEach { (label, p) ->
                     item(key = "problem/$label") {
-                        ErrorMessage("$label's tasks: $p", Modifier.padding(horizontal = Space.screen, vertical = Space.xs), onRetry = { readNow.trySend(Unit) })
+                        ErrorMessage("$label's tasks: $p", Modifier.padding(horizontal = Space.screen, vertical = Space.xs), onRetry = { retryVerification() })
                     }
                 }
                 val lines = Lines(

@@ -68,6 +68,15 @@ class DecisionStackTest {
     }
 
     @Test
+    fun requestLevelScopeGuardsGenericYes() {
+        val p = BlockedPrompt.parse(" Always allow git push for this project?\n\n→ Yes\n  No\n")!!
+        assertTrue(p.requestScoped)
+        assertTrue(p.isScopedOption(0))
+        assertNull(p.directApproveIndex)
+        assertTrue(shouldGuardAlways(p, 0))
+    }
+
+    @Test
     fun checksStatesAndPrFallbackAreDistinct() {
         val failed = V2Evidence(evidence = V2EvidenceBody(checks = V2Checks(state = "failed", text = "")))
         assertEquals("Failed", decisionChecksText(failed, null))

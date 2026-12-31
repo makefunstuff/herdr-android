@@ -314,6 +314,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         when (p) {
             is PromptPress.Option -> {
                 if (asked == null) return
+                if (!asked.complete || asked.fullRequest) {
+                    context.toast("Review the full request in the terminal menu before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                    return
+                }
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
                 when {
                     asked.fullRequest -> {

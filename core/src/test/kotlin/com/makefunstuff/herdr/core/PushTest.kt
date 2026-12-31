@@ -147,12 +147,26 @@ class AlertsTest {
 
     @Test
     fun scopedAndUnknownChoicesUseExplicitReview() {
-        val scoped = " Allow for this project?\n\n→ Allow for this project\n  No\n"
+        val scoped = " Bash command\n git push\n\n Allow for this project?\n\n→ Allow for this project\n  No\n"
         val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
         assertEquals("always", a.actions.first { it.type == AlertAction.Type.Choose }.guard)
-        val unknown = " Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
+        val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
+    }
+
+    @Test
+    fun incompleteAndFullRequestsHaveNoNotificationApproval() {
+        fun noApproval(change: AlertChange) {
+            when (change) {
+                is AlertChange.Show -> assertTrue(change.alert.actions.none { it.type == AlertAction.Type.Choose })
+                is AlertChange.Clear -> Unit
+            }
+        }
+        val cropped = screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", cropped)))
+        val full = " Bash command\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n git push\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", full)))
     }
 
     @Test

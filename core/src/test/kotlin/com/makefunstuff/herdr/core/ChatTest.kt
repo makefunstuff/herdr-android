@@ -147,6 +147,13 @@ class BlockedPromptTest {
         val withPush = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n git push\n╌")))
         assertTrue(withPush.fullRequest, withPush.toString())
         assertTrue("git push" in withPush.command, withPush.command)
+        val withMake = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n make publish\n╌")))
+        assertTrue(withMake.fullRequest, withMake.toString())
+        assertTrue("make publish" in withMake.command, withMake.command)
+        val oldPatch = "*** Begin Patch\n*** Update File: old.sql\n@@\n-old\n+old-new\n*** End Patch\n" + "─".repeat(120) + "\n" + screen
+        val current = assertNotNull(BlockedPrompt.parse(oldPatch))
+        assertTrue(!current.requestText.contains("old.sql"), current.requestText)
+        assertEquals("a.sql", com.makefunstuff.herdr.core.chat.EditCalls.patch(current.requestText)?.single()?.path)
     }
 
     @Test
@@ -159,6 +166,9 @@ class BlockedPromptTest {
         val twice = assertNotNull(BlockedPrompt.parse(script("./deploy\n ./deploy")))
         assertTrue(once.command != twice.command)
         assertTrue(!once.same(twice))
+        val raw = assertNotNull(BlockedPrompt.parse(" echo build\n make publish\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"))
+        assertEquals(2, raw.command.lines().size)
+        assertTrue(raw.fullRequest, raw.toString())
     }
 
     @Test
@@ -187,6 +197,8 @@ class BlockedPromptTest {
         val demo = assertNotNull(BlockedPrompt.parse(DEMO))
         // The command stays a line of its own under Claude's tool header.
         assertEquals(listOf("Bash command", "npm run db:migrate", "Apply the new migration"), demo.details)
+        assertEquals("npm run db:migrate", demo.command.trim(), demo.command)
+        assertTrue(demo.requestText.lines().any { it.trim() == "Apply the new migration" }, demo.requestText)
         assertEquals("Always for npm run", demo.shortLabel(1))
         assertEquals(OptionRole.TellInstead, demo.role(2))
         // The yes is never the permanent one, so a notification's Approve can't press it.

@@ -95,6 +95,9 @@ fun rememberAsked(agent: HomeAgent): Asked? {
             // herdr-core's agents also say what they ask (OSC 7501's msg): the question when the screen shows none we know.
             val said = agent.agent.title?.takeIf { HcMapping.address(agent.agent.paneId) != null }
             cache[key] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt, text)
+            val identityKey = "${agent.key}/${agent.agent.stateChangeSeq}"
+            if (prompt != null) container.promptIdentities[identityKey] = prompt.identity()
+            else container.promptIdentities.remove(identityKey)
         }
     }
     return cache[key]

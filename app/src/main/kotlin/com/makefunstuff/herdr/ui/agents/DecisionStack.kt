@@ -65,7 +65,7 @@ import com.makefunstuff.herdr.ui.theme.Space
 
 /** Full identity of a displayed prompt: every detail, choice, description and step. */
 fun BlockedPrompt.identity(): String =
-    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(), evidence).joinToString("\u0001")
+    listOf(question, details.joinToString("\n"), options.joinToString("\n") { "${it.label}|${it.description}" }, steps.joinToString(",") { it.label }, multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(), evidence, requestText, requestScoped.toString()).joinToString("\u0001")
 
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
@@ -121,12 +121,15 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
 
 /** The segmented queue progress bar under the top bar: one segment per waiting item, `1 OF N`. */
 @Composable
-fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
+fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, heading: String? = null) {
     val c = Herdr.colors
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.s)) {
+        heading?.let {
+            Text(it, style = MaterialTheme.typography.titleSmall, color = c.strong, modifier = Modifier.padding(bottom = Space.xs))
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(total.coerceAtLeast(1)) { i ->
+                repeat(total) { i ->
                     Box(
                         Modifier.weight(1f).height(4.dp).clip(HerdrShapes.Pill)
                             .background(if (i <= current) c.accent else c.line),
@@ -134,7 +137,7 @@ fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                "${(current + 1).coerceIn(1, total.coerceAtLeast(1))} OF ${total.coerceAtLeast(1)}",
+                if (total == 0) "0 LEFT" else "${(current + 1).coerceIn(1, total)} OF $total",
                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
                 color = c.muted,
             )
@@ -373,7 +376,7 @@ fun DecisionCard(
             val prompt = asked?.prompt
             val permission = isPermission(prompt)
             val alwaysIndex = prompt?.grantIndex()
-            val patchText = asked?.screen?.ifEmpty { prompt?.details?.joinToString("\n").orEmpty() }.orEmpty()
+            val patchText = prompt?.requestText?.ifEmpty { asked?.screen?.ifEmpty { prompt?.details?.joinToString("\n").orEmpty() }.orEmpty() }.orEmpty()
             val patchDiffs = remember(patchText) { EditCalls.patch(patchText) ?: EditCalls.applied(patchText) }
             val requestedTarget = prompt?.target?.lineSequence()?.firstOrNull()?.trim()
             val patchDiff = remember(patchDiffs, requestedTarget) {
@@ -391,17 +394,21 @@ fun DecisionCard(
             val targetText = prompt?.target.orEmpty()
             val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
             val patchLines = patchBody.lines().map { it.trim() }.toSet()
+            val commandLineSet = rawCommand.lines().map { it.trim() }.toSet()
+            val targetLineSet = targetText.lines().map { it.trim() }.toSet()
             val actionSummary = if (patchDiff != null) {
-                asked?.screen?.lineSequence()?.takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
-                    s.isNotBlank() && s !in rawCommand.lines() && s !in targetText.lines() &&
+                patchText.lineSequence().takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
+                    s.isNotBlank() && s !in commandLineSet && s !in targetLineSet &&
                         !s.contains("apply_patch") && !TOOL_HEADER.matches(s) && !s.endsWith("?") &&
                         !s.matches(Regex("^[─━═▔▁╌┄┈╍┅┉\\-–—·.]{6,}$"))
                 }?.joinToString(" ")?.trim().orEmpty()
-            } else prompt?.details.orEmpty().filter { line ->
+            } else prompt?.requestText?.lines().orEmpty().filter { line ->
                 val s = line.trim()
-                s !in rawCommand.lines() && s !in targetText.lines() && s !in patchLines &&
+                s !in commandLineSet && s !in targetLineSet && s !in patchLines &&
                     !TOOL_HEADER.matches(s) && !s.contains(Regex("""(?i)^(environment|working directory|cwd)\s*:""")) &&
-                    !s.endsWith("?")
+                    !s.endsWith("?") && !s.matches(Regex("""^\d+\.\s+.*""")) &&
+                    !s.startsWith("❯") && !s.startsWith("→") &&
+                    !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$"""))
             }.joinToString(" ").trim()
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {

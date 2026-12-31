@@ -34,18 +34,21 @@ object AgentInput {
      * The keys count from where the cursor is now. Throws [Changed] when it moved on.
      */
     suspend fun choose(api: AgentPort, paneId: String, asked: BlockedPrompt, index: Int, named: Boolean) {
+        if (!asked.complete || asked.fullRequest) throw IOException("Open the full request in the terminal before answering.")
         val now = current(api, paneId, asked)
         keys(api, paneId, now.keysFor(index), named)
     }
 
     /** Ticks exactly [wanted] of a multiple choice and sends it, on the same question as [asked]. */
     suspend fun tick(api: AgentPort, paneId: String, asked: BlockedPrompt, wanted: Set<Int>, named: Boolean) {
+        if (!asked.complete || asked.fullRequest) throw IOException("Open the full request in the terminal before answering.")
         val now = current(api, paneId, asked)
         keys(api, paneId, now.keysForTicks(wanted), named)
     }
 
     /** Your own words as the answer: the cursor to "Type something.", the words, Enter. */
     suspend fun typeAnswer(api: AgentPort, paneId: String, asked: BlockedPrompt, text: String, named: Boolean) {
+        if (!asked.complete || asked.fullRequest) throw IOException("Open the full request in the terminal before answering.")
         val now = current(api, paneId, asked)
         val move = now.keysToType() ?: throw IOException("This question takes only its choices.")
         if (move.isNotEmpty()) keys(api, paneId, move, named)

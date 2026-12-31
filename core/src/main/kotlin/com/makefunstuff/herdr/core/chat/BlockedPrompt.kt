@@ -8,6 +8,11 @@ package com.makefunstuff.herdr.core.chat
  * questions (`←  ☒ Route  ☐ Author  ✔ Submit  →`), boxes to tick for a [multiSelect], a "Type
  * something." row for your own words and "Chat about this".
  */
+private val GRANT_SCOPE = Regex(
+    """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
+    RegexOption.IGNORE_CASE,
+)
+
 data class BlockedPrompt(
     val question: String,
     val details: List<String>,
@@ -36,6 +41,10 @@ data class BlockedPrompt(
     val target: String = "",
     /** A script or multi-file patch that needs the full request rather than an inline approval. */
     val fullRequest: Boolean = false,
+    /** The bounded raw request used for evidence, previews and revalidation. */
+    val requestText: String = "",
+    /** The request itself carries a persistent or project scope. */
+    val requestScoped: Boolean = false,
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -86,22 +95,21 @@ data class BlockedPrompt(
         }
     }
 
-    private val grantScope = Regex(
-        """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
-        RegexOption.IGNORE_CASE,
-    )
-
     /** Whether an option is an affirmative choice, not a denial or a reply row. */
     fun isAffirmativeOption(index: Int): Boolean = when (role(index)) {
         OptionRole.Yes, OptionRole.Always -> true
         else -> options[index].label.trim().matches(Regex("""(?i)(yes|allow|approve|trust|continue|ok)\b.*"""))
     }
 
-    /** Whether this affirmative choice grants a permanent or session-scoped permission. */
+    private fun explicitOneTimeOption(index: Int): Boolean =
+        options[index].label.contains(Regex("""(?i)\b(once|proceed|this command|this time)\b"""))
+
+    /** Whether this affirmative choice grants a permanent, project, or session-scoped permission. */
     fun isScopedOption(index: Int): Boolean =
         isAffirmativeOption(index) && (role(index) == OptionRole.Always ||
-            options[index].label.replace('’', '\'').contains(grantScope) ||
-            options[index].description?.replace('’', '\'')?.contains(grantScope) == true)
+            options[index].label.replace('’', '\'').contains(GRANT_SCOPE) ||
+            options[index].description?.replace('’', '\'')?.contains(GRANT_SCOPE) == true ||
+            (requestScoped && !explicitOneTimeOption(index)))
 
     /** The first option that grants a scope, if there is one. */
     fun grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
@@ -168,7 +176,9 @@ data class BlockedPrompt(
             other.options.map { it.label } == options.map { it.label } &&
             other.options.map { it.description } == options.map { it.description } &&
             other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
-            other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget && other.evidence == evidence
+            other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget &&
+            withoutCountdown(other.evidence) == withoutCountdown(evidence) &&
+            withoutCountdown(other.requestText) == withoutCountdown(requestText) && other.requestScoped == requestScoped
 
     private fun steady(line: String): String = withoutCountdown(line)
 
@@ -296,8 +306,8 @@ data class BlockedPrompt(
             }?.plus(1) ?: 0
             val requestStart = maxOf(if (codexStart != null && codexStart >= hardStart) codexStart else hardStart, bulletStart)
             val requestLines = lines.subList(requestStart, start)
-            val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
-            val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh)\b""")
+            val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
+            val commandMention = Regex("""(?i)\b(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|ls|apply_patch|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh)\b""")
             val commandBlockLines = requestLines.indices.flatMap { i ->
                 if (!SOFT_RULE.matches(requestLines[i].trim())) return@flatMap emptyList()
                 val rest = requestLines.drop(i + 1)
@@ -305,7 +315,13 @@ data class BlockedPrompt(
                 if (rest.size > body.size) body.filter { it.isNotBlank() } else emptyList()
             }
             val structuredCommandRequest = above.any { it.contains("run the following command", ignoreCase = true) }
-            val commandEvidenceLines = if (commandBlockLines.isNotEmpty()) commandBlockLines else above.filter { line ->
+            val patchBlock = commandBlockLines.any { it.contains("*** Begin Patch") }
+            val commandBlockCommands = if (patchBlock || commandBlockLines.size == 1) commandBlockLines else commandBlockLines.filter { line ->
+                val s = line.trim()
+                commandWord.containsMatchIn(s) || s.startsWith("$ ") || s.startsWith("/") ||
+                    s.startsWith("./") || s.startsWith("../") || s.contains("&&") || s.contains(";")
+            }
+            val commandEvidenceLines = if (commandBlockLines.isNotEmpty()) commandBlockCommands else requestLines.filter { line ->
                 val s = line.trim()
                 !s.startsWith("Reason:") && !s.endsWith("?") &&
                     (s.startsWith("$ ") || s.startsWith("/") || (!s.matches(toolHeader) && commandWord.containsMatchIn(s)))
@@ -345,15 +361,21 @@ data class BlockedPrompt(
                 val s = line.trim()
                 s.isNotBlank() && s !in patchBodyLines && !s.matches(toolHeader) && !s.endsWith("?") &&
                     !s.startsWith("PATCH") && !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
-                    !s.contains("apply_patch") && outsideCommand.containsMatchIn(s)
+                    !s.contains("apply_patch") && (commandWord.containsMatchIn(s) || outsideCommand.containsMatchIn(s) || s.startsWith("/"))
             }
-            val fullRequest = if (patchFiles > 0) patchFiles > 1 || outsideCommands.isNotEmpty()
+            val patchTerminated = patchText.contains("*** End Patch")
+            val trailingCommands = patchText.substringAfter("*** End Patch", "").lines().map { it.trim() }.filter { s ->
+                s.isNotBlank() && s != "PATCH" && !s.endsWith("?") &&
+                    !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$""")) &&
+                    !s.matches(Regex("""^\d+\.\s+.*""")) && !s.startsWith("❯") && !s.startsWith("→")
+            }
+            val fullRequest = if (patchFiles > 0) !patchTerminated || patchFiles > 1 || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
             else commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
             val displayCommandLines = if (fullRequest && patchFiles > 0) {
                 val blockLines = commandBlockLines.map { it.trim() }.toSet()
                 requestLines.filter { line ->
                     val s = line.trim()
-                    s in blockLines || s.contains("apply_patch") || (!toolHeader.matches(s) && outsideCommand.containsMatchIn(s))
+                    s in blockLines || s.contains("apply_patch") || (!toolHeader.matches(s) && (commandWord.containsMatchIn(s) || outsideCommand.containsMatchIn(s) || s.startsWith("/")))
                 }
             } else commandEvidenceLines
             val evidence = (displayCommandLines + targetLines + listOfNotNull(questionCommandEvidence)).joinToString("\n")
@@ -363,6 +385,8 @@ data class BlockedPrompt(
                 steps = tabsAbove(lines, start), multiSelect = multi, complete = complete,
                 hasCommand = commandLike, hasTarget = targetLike, evidence = evidence,
                 command = displayCommandLines.joinToString("\n"), target = targetLines.joinToString("\n"), fullRequest = fullRequest,
+                requestText = requestLines.joinToString("\n"),
+                requestScoped = GRANT_SCOPE.containsMatchIn(question) || above.any { GRANT_SCOPE.containsMatchIn(it) },
             )
         }
 

@@ -175,7 +175,7 @@ object Alerts {
 
     /** Approve and Deny for a yes-or-no question; a short menu's own options; nothing for a longer one (a tap opens it). */
     private fun choices(prompt: BlockedPrompt?): List<AlertAction> {
-        if (prompt == null) return emptyList()
+        if (prompt == null || !prompt.complete || prompt.fullRequest) return emptyList()
         fun choose(i: Int, label: String) = AlertAction(
             AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
             // Scoped, permanent, and unknown-scope choices all need explicit review.

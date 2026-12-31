@@ -117,6 +117,8 @@ class AppContainer(app: Application) {
     val identity = IdentityStore(app, scope)
     val hosts = HostManager(scope, machines, identity)
     val drafts = DraftStore(app)
+    /** Exact prompt identities shared by the deck and every List row. */
+    val promptIdentities = androidx.compose.runtime.mutableStateMapOf<String, String>()
     val code = com.makefunstuff.herdr.data.CodeStore(java.io.File(app.filesDir, "code.json"))
     val health = HealthStore()
     /** Each machine's providers and limits, as last read there (kept through restarts). */
