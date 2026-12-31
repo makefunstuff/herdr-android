@@ -809,7 +809,7 @@ fun scenes(): List<Scene> = listOf(
     // chip, Shepherdr's own second line and the minutes left), a task as its agent's chat with its cards answered in
     // it, Accept's card, and adding a task, which goes to a space's Assistant.
     Scene("board-v2", route = Routes.board(DEVBOX), setup = { v2() }),
-    Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("DONE · 2") }),
+    Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("Done · 2") }),
     Scene("task-v2-asks", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }),
     Scene("task-v2-answered", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Seen 2 min ago") }),
     Scene("task-v2-multi", route = Routes.board(DEVBOX, "AND-24"), setup = { v2() }, actions = { tapText("Key bar"); tapText("Alert rules") }),

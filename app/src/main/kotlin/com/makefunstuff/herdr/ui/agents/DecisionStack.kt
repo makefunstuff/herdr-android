@@ -248,11 +248,10 @@ private fun CommandBlock(lines: List<String>) {
             .border(1.dp, c.line, HerdrShapes.Field).padding(Space.m),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        lines.take(6).forEach { line ->
+        lines.forEach { line ->
             Text(
                 line, style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 17.sp),
                 color = if (line.startsWith("+")) c.done else if (line.startsWith("-")) c.red else c.text,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -325,7 +324,11 @@ fun DecisionCard(
             val alwaysIndex = prompt?.options?.indices?.firstOrNull { idx -> prompt?.role(idx) == OptionRole.Always }
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-                    DeckBadge(if (permission) "BASH PERMISSION" else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}", if (permission) c.working else c.accent)
+                    DeckBadge(
+                        if (permission) (prompt?.details?.firstOrNull()?.takeIf { TOOL_HEADER.matches(it) }?.uppercase()?.let { "$it PERMISSION" } ?: "BASH PERMISSION")
+                        else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}",
+                        if (permission) c.working else c.accent,
+                    )
                     Spacer(Modifier.weight(1f))
                     Text(
                         listOfNotNull(w.task?.listName?.takeIf { it.isNotBlank() } ?: w.agent.workspace.takeIf { it.isNotBlank() }, w.agent.machineLabel.takeIf { showMachine }).joinToString(" · "),
@@ -371,7 +374,10 @@ fun DecisionCard(
                             prompt.shortLabel(i),
                             prompt.options[i].description?.takeIf { it.isNotBlank() },
                             primary = i == prompt.selected || (prompt.yesNo && i == prompt.approveIndex),
-                        ) { onChoose?.invoke(prompt, i) }
+                        ) {
+                            if (prompt.role(i) == OptionRole.TellInstead && onReply != null) onReply()
+                            else onChoose?.invoke(prompt, i)
+                        }
                     }
                 }
                 DeckFooter("Open chat" to onOpen, *(if (prompt != null && prompt.details.any { it.contains('/') }) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
@@ -488,14 +494,16 @@ fun DecisionDockFor(
                 onVoice = { if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) onReply() else onOpen() },
                 voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) "Reply" else "Open chat",
                 primaryLabel = when {
-                    p == null || !simple || actionable == null -> "Open chat"
+                    p == null || !simple -> "Open chat"
                     alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)
-                    else -> p.shortLabel(actionable)
+                    actionable != null -> p.shortLabel(actionable)
+                    else -> "Open chat"
                 },
                 onPrimary = when {
-                    p == null || !simple || actionable == null -> onOpen
+                    p == null || !simple -> onOpen
                     alwaysAllow && alwaysIndex != null -> { { if (onChoose != null) onChoose(p, alwaysIndex) } }
-                    else -> { { if (onChoose != null) onChoose(p, actionable) } }
+                    actionable != null -> { { if (onChoose != null) onChoose(p, actionable) } }
+                    else -> onOpen
                 },
                 modifier = modifier,
             )

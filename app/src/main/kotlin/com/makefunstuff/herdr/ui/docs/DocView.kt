@@ -172,7 +172,7 @@ fun DocBlockView(block: DocBlock, key: String, machineId: String, modifier: Modi
             Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).background(c.tint(col))) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(col))
                 Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    block.title?.let { Text(it.caps(), style = MaterialTheme.typography.labelSmall, color = col) }
+                    block.title?.let { Text(it.caps(), style = MaterialTheme.typography.labelSmall, color = if (col == c.accent) c.accentOnTint else col) }
                     MarkdownText(block.text, color = c.text)
                 }
             }

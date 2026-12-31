@@ -212,17 +212,18 @@ fun TasksScreen(
     fun say(r: Reply, text: String) {
         val q = (r as? Reply.ToAgent)?.item ?: return
         if (q.key in busy) return
-        val prompt = askedCache["${q.agent.key}/${q.agent.agent.stateChangeSeq}"]?.prompt
-        val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
-        val customIndex = prompt?.customIndex
-        if (prompt == null || (tellIndex == null && customIndex == null)) {
-            context.toast("Answer this one in the chat")
-            return
-        }
         busy[q.key] = "Sending"
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
+                var prompt = askedCache["${q.agent.key}/${q.agent.agent.stateChangeSeq}"]?.prompt
+                if (prompt == null) {
+                    val screen = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                    prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(screen)
+                }
+                val tellIndex = prompt?.options?.indices?.firstOrNull { prompt.role(it) == OptionRole.TellInstead }
+                val customIndex = prompt?.customIndex
+                if (prompt == null || (tellIndex == null && customIndex == null)) error("Answer this one in the chat")
                 val api = session.awaitAgent(q.agent.agent.paneId, 10_000)
                 when {
                     tellIndex != null -> AgentInput.refuseAndTell(api, q.agent.agent.paneId, prompt, tellIndex, text, named = true)
@@ -356,7 +357,7 @@ fun TasksScreen(
     val agentTitlesUnfiltered = (home.working + home.pinned + home.done + home.idle).map { titleOf(it.agent, it.task) }.toSet()
     val boardOnlyRunning = boards.flatMap { b ->
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
-            .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered }
+            .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
     }
     val activeCount = (home.working + home.pinned).distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
@@ -367,6 +368,9 @@ fun TasksScreen(
     var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedKey by rememberSaveable { mutableStateOf<String?>(null) }
     val deckIndex = deckQueue.indexOfFirst { it.key == focusedKey }.takeIf { it >= 0 } ?: 0
+    LaunchedEffect(deckQueue) {
+        if (focusedKey == null || deckQueue.none { it.key == focusedKey }) focusedKey = deckQueue.firstOrNull()?.key
+    }
     val currentDecision = deckQueue.getOrNull(deckIndex)
     val currentQuestion = currentDecision as? Waiting.Question
     val askedKey = currentQuestion?.let { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }
@@ -476,8 +480,8 @@ fun TasksScreen(
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
                             val w = currentDecision!!
-                            var readyEvidence by remember(w.key) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
-                            LaunchedEffect(w.key) {
+                            var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
                                 readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
                             }
@@ -501,7 +505,7 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (needsYou.isEmpty() && hosts.isNotEmpty() && hosts.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online } &&
+                    } else if (needsYou.isEmpty() && hosts.isNotEmpty() && hosts.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked } &&
                         boardProblems.isEmpty() && (agents.isNotEmpty() || boards.isNotEmpty())) {
                         item(key = "deck-clear") {
                             QueueClearCard(

@@ -62,7 +62,8 @@ object AgentInput {
             delay(250)
             blocked = api.status(paneId) == AgentStatus.Blocked
         }
-        send(api, paneId, text, named, blocked = blocked)
+        if (blocked) throw IOException("The agent is waiting on something else. Look at it again before sending.")
+        send(api, paneId, text, named, blocked = false)
     }
 
     private suspend fun current(api: AgentPort, paneId: String, asked: BlockedPrompt): BlockedPrompt {

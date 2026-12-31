@@ -239,7 +239,7 @@ internal fun ReactionPills(w: SpaceChatItem.Words, reactions: ChatReactions?, mo
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(p.emoji, style = MaterialTheme.typography.bodyMedium)
-                if (p.count > 1) Text(" ${p.count}", style = MaterialTheme.typography.labelMedium, color = if (p.mine) c.accent else c.muted)
+                if (p.count > 1) Text(" ${p.count}", style = MaterialTheme.typography.labelMedium, color = if (p.mine) c.accentOnTint else c.muted)
             }
         }
     }
