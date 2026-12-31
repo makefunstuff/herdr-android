@@ -321,10 +321,6 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
                 when {
-                    asked.fullRequest -> {
-                        context.toast("Review the full request in the terminal menu before choosing")
-                        panes.open(nav, Routes.terminal(machineId, paneId))
-                    }
                     // Scoped and permanent grants use the same guard as the Decision Deck.
                     shouldGuardAlways(asked, p.index) -> guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
                     isAmbiguousApproval(asked, p.index) -> {

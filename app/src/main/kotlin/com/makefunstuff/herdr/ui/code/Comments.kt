@@ -92,9 +92,11 @@ sealed interface NoteTarget {
  */
 /** Opens the originating agent's chat with feedback in its draft; sending still needs a separate tap. */
 fun handoffToAgent(nav: NavController, drafts: DraftStore, spot: CodeSpot, text: String) {
-    val pane = spot.pane ?: return
-    drafts.add(DraftStore.agent(spot.machine, pane), text)
-    nav.navigate(Routes.agent(spot.machine, pane))
+    if (!spot.canHandoffToChat()) return
+    val machine = spot.chatMachine ?: spot.machine
+    val pane = spot.chatPane ?: spot.pane ?: return
+    drafts.add(DraftStore.agent(machine, pane), text)
+    nav.navigate(Routes.agent(machine, pane))
 }
 
 fun noteTargets(host: HostState, top: String, spot: CodeSpot, board: HostSession? = null): List<NoteTarget> {
@@ -190,7 +192,7 @@ fun CommentSheet(
                     context.toast("Kept with the comments")
                     onDone()
                 }
-                if (spot.readOnly && spot.pane != null && onHandoff != null) PrimaryButton("Open chat draft", enabled = text.isNotBlank()) {
+                if (spot.readOnly && spot.canHandoffToChat() && onHandoff != null) PrimaryButton("Open chat draft", enabled = text.isNotBlank()) {
                     onHandoff.invoke(ReviewNotes.message(listOf(note())))
                     onDone()
                 }
@@ -270,8 +272,10 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                     if (spot.readOnly) {
                         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                             Text("Read-only inspection: open a chat draft to review feedback; nothing is sent automatically.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
-                            if (spot.pane != null) PrimaryButton("Open chat draft", Modifier.fillMaxWidth()) {
+                            if (spot.canHandoffToChat() && root.trimEnd('/') == spot.dir.trimEnd('/')) PrimaryButton("Open chat draft", Modifier.fillMaxWidth()) {
                                 handoffToAgent(nav, container.drafts, spot, ReviewNotes.message(list))
+                            } else if (root.trimEnd('/') != spot.dir.trimEnd('/')) {
+                                Text("Open this checkout to hand off its comments.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
                             }
                         }
                     } else {

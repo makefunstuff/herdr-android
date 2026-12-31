@@ -187,8 +187,15 @@ object Alerts {
         // A multiple choice or a form of several questions is answered in the chat.
         if (prompt.multiSelect || prompt.steps.isNotEmpty()) return emptyList()
         if (prompt.options.indices.any { prompt.isAmbiguousApproval(it) }) return emptyList()
-        if (prompt.yesNo) return listOf(choose(prompt.approveIndex!!, "Approve"), choose(prompt.denyIndex!!, "Deny"))
-        if (prompt.options.size <= 2) return prompt.options.indices.map { choose(it, short(prompt.shortLabel(it))) }
+        if (prompt.yesNo) {
+            val yes = prompt.directApproveIndex ?: prompt.approveIndex!!
+            val label = if (prompt.directApproveIndex != null) "Approve" else prompt.options[yes].label
+            return listOf(choose(yes, label), choose(prompt.denyIndex!!, "Deny"))
+        }
+        if (prompt.options.size <= 2) return prompt.options.indices.map { i ->
+            val scoped = prompt.isScopedOption(i) || prompt.role(i) == OptionRole.Always
+            choose(i, if (scoped) prompt.options[i].label else short(prompt.shortLabel(i)))
+        }
         return emptyList()
     }
 

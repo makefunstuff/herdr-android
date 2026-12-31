@@ -160,12 +160,40 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun wrappedFolderTargetsAreJoinedAndIncompleteOnesAreNotActionable() {
+        val p = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
+        val expected = "/tmp/claude-1000/-home-dev--herdr-worktrees-herdr-android-work-2-replace-agent-terminals-with-n/518745e3-9052-4b3c-81ca-5ddd766812d8/scratchpad/proj"
+        assertEquals(expected, p.target)
+        assertEquals(3, p.targetFragments.size)
+        assertTrue(p.complete, p.toString())
+        assertTrue(!p.hasCommand, p.toString())
+        assertTrue(p.details.none { "herdr-andro" in it || "4b3c-81ca" in it }, p.details.toString())
+        val cropped = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt").replace("4b3c-81ca-5ddd766812d8/scratchpad/proj", "4b3c-81ca-5ddd766812d8/scratchpad/")))
+        assertTrue(!cropped.complete, cropped.toString())
+    }
+
+    @Test
+    fun multilineCommandBlocksStayWholeAndRequireReview() {
+        val screen = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.fullRequest, p.toString())
+        assertEquals(listOf("git status", "curl -fsS https://example.org/health || exit $?"), p.command.lines().map { it.trim() })
+        assertTrue(p.requestText.contains("curl -fsS"), p.requestText)
+    }
+
+    @Test
     fun persistentScopeSurvivesAGenericYes() {
         val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Always allow git push for this project?\n\n→ Yes, proceed\n  No\n"))
         assertTrue(p.requestScoped, p.toString())
         assertTrue(p.isScopedOption(0), p.toString())
         assertEquals(0, p.grantIndex())
         assertEquals(null, p.directApproveIndex)
+        val broader = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Yes, don't ask me again\n  No\n"))
+        assertTrue(broader.isScopedOption(0), broader.toString())
+        assertEquals(null, broader.directApproveIndex)
+        val unfamiliar = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Yes, go ahead\n  No\n"))
+        assertTrue(unfamiliar.isAmbiguousApproval(0), unfamiliar.toString())
+        assertEquals(null, unfamiliar.directApproveIndex)
     }
 
     @Test
@@ -175,6 +203,10 @@ class BlockedPromptTest {
         assertTrue(!p.hasTarget, p.toString())
         assertTrue(!p.hasCommand, p.toString())
         assertEquals(null, p.grantIndex())
+        val divided = assertNotNull(BlockedPrompt.parse("╌╌╌╌╌╌╌╌\n /srv/api\n╌╌╌╌╌╌╌╌\n Which region?\n❯ 1. East\n  2. West\n"))
+        assertEquals(2, divided.options.size)
+        assertTrue(!divided.hasCommand, divided.toString())
+        assertTrue(!divided.hasTarget, divided.toString())
     }
 
     @Test

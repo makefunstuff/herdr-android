@@ -291,6 +291,14 @@ fun scenes(): List<Scene> = listOf(
         home()
         host(DEVBOX).screens += API_AGENT to " Which phrasing for offline machines?\n\n→ Recommended · clearer when SSH drops\n  Shorter, fits narrow cards\n"
     }),
+    Scene("deck-trust", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"
+    }),
+    Scene("deck-script", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+    }),
     Scene("deck-path-question", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to "/srv/api\n Which region?\n❯ 1. East\n  2. West\n"
@@ -341,6 +349,13 @@ PATCH
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
     Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).refuse = null; host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
     Scene("deck-checking-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
+    Scene("deck-empty-verified", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }),
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
     // Stack -> List -> Stack: the toggle stays reachable in List view.
     Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),

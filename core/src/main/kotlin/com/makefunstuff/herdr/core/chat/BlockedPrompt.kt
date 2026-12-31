@@ -9,7 +9,7 @@ package com.makefunstuff.herdr.core.chat
  * something." row for your own words and "Chat about this".
  */
 private val GRANT_SCOPE = Regex(
-    """always allow|don['’]?t ask again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
+    """always allow|don['’]?t ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this folder)|folder trust""",
     RegexOption.IGNORE_CASE,
 )
 
@@ -45,6 +45,8 @@ data class BlockedPrompt(
     val requestText: String = "",
     /** The request itself carries a persistent or project scope. */
     val requestScoped: Boolean = false,
+    /** Raw lines that were joined into [target], so wrapped paths are not shown again as prose. */
+    val targetFragments: List<String> = emptyList(),
 ) {
     /**
      * Keys that pick option [index]: move the cursor there, then Enter. This works for claude,
@@ -102,7 +104,13 @@ data class BlockedPrompt(
     }
 
     private fun explicitOneTimeOption(index: Int): Boolean =
-        options[index].label.contains(Regex("""(?i)\b(once|this time)\b"""))
+        options[index].label.contains(Regex("""(?i)\b(once|this command|this time)\b"""))
+
+    /** Only an explicit one-use affirmation can be pressed without reviewing the grant. */
+    private fun knownOneTimeOption(index: Int): Boolean {
+        val label = KEY_SUFFIX.replace(options[index].label, "").trim()
+        return label.matches(Regex("""(?i)^(yes|allow|approve|trust|continue|ok)(?:\s*,?\s*(?:proceed|continue|once|this command|this time))?[.!]?$"""))
+    }
 
     /** Whether this affirmative choice grants a permanent, project, or session-scoped permission. */
     fun isScopedOption(index: Int): Boolean =
@@ -137,14 +145,14 @@ data class BlockedPrompt(
 
     /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
     fun isAmbiguousApproval(index: Int): Boolean {
-        val label = options[index].label.trim()
-        return role(index) == OptionRole.Yes && !isScopedOption(index) &&
-            label.matches(Regex("""(?i)(allow|approve)\b(?!\s+(once|proceed|this command|this time))\b.*"""))
+        if (!isAffirmativeOption(index) || isScopedOption(index)) return false
+        val label = KEY_SUFFIX.replace(options[index].label, "").trim()
+        return !knownOneTimeOption(index) || label.matches(Regex("""(?i)^(allow|approve|trust)[.!]?$"""))
     }
 
     /** The direct one-time approval, excluding scoped and unknown-scope choices. */
     val directApproveIndex: Int? get() = options.indices.firstOrNull {
-        role(it) == OptionRole.Yes && !isScopedOption(it) && !isAmbiguousApproval(it)
+        role(it) == OptionRole.Yes && knownOneTimeOption(it) && !isScopedOption(it) && !isAmbiguousApproval(it)
     }
 
     /** The yes choice, when one exists; permanent grants are excluded, and bare Allow/Approve is ambiguous. */
@@ -178,6 +186,7 @@ data class BlockedPrompt(
             other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
             other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget &&
             other.fullRequest == fullRequest && other.command == command && other.target == target &&
+            other.targetFragments == targetFragments &&
             withoutCountdown(other.evidence) == withoutCountdown(evidence) &&
             withoutCountdown(other.requestText) == withoutCountdown(requestText) && other.requestScoped == requestScoped
 
@@ -189,7 +198,7 @@ data class BlockedPrompt(
         steps.joinToString("\n") { it.label },
         multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(),
         withoutCountdown(evidence), withoutCountdown(requestText), command, target,
-        fullRequest.toString(), requestScoped.toString(), hint.orEmpty(),
+        fullRequest.toString(), requestScoped.toString(), hint.orEmpty(), targetFragments.joinToString("\n"),
     ).joinToString("\u0001")
 
     private fun steady(line: String): String = withoutCountdown(line)
@@ -197,7 +206,7 @@ data class BlockedPrompt(
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
-        private val ALWAYS = Regex("don['’]?t ask again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
+        private val ALWAYS = Regex("don['’]?t ask (me )?again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
         private val TELL = Regex("\\btell\\b.*\\b(differently|instead)\\b|what to do", RegexOption.IGNORE_CASE)
         private val CUSTOM = Regex("^type something\\.?$", RegexOption.IGNORE_CASE)
         private val CHAT = Regex("^chat about this$", RegexOption.IGNORE_CASE)
@@ -327,7 +336,6 @@ data class BlockedPrompt(
                 if (rest.size > body.size) body.filter { it.isNotBlank() } else emptyList()
             }
             val structuredCommandRequest = above.any { it.contains("run the following command", ignoreCase = true) }
-            val patchBlock = commandBlockLines.any { it.contains("*** Begin Patch") }
             val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
             val fileToolPrompt = above.any {
                 it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
@@ -336,39 +344,83 @@ data class BlockedPrompt(
             // A location in an ordinary question is context, not permission evidence.
             val pathPermissionContext = fileToolPrompt || trustPrompt || grants || permissionQuestion ||
                 (permissionHeading && (generic || explicitPermissionHeading))
-            val commandBlockCommands = if (patchBlock) commandBlockLines else commandBlockLines.filter { line ->
-                val s = line.trim()
-                commandWord.containsMatchIn(s) || s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
-                    ((s.startsWith("./") || s.startsWith("../")) && pathPermissionContext) || s.contains("&&") || s.contains(";")
+            val relativeTarget = Regex("""^(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+\.[A-Za-z0-9]+$""")
+            val absoluteExecutable = Regex("""^/.+/(?:bin|sbin)/[^/]+(?:\s+.*)?$""")
+            val targetRawLines = mutableListOf<String>()
+            val targetLines = mutableListOf<String>()
+            val targetGroupComplete = mutableListOf<Boolean>()
+            if (trustPrompt) {
+                // Codex wraps a folder path at terminal width, often in the middle of a
+                // word. Join only path-shaped continuation lines; a question, command,
+                // rule, or a new absolute path ends the target.
+                var i = 0
+                while (i < requestLines.size) {
+                    val start = requestLines[i].trim()
+                    if ((!start.startsWith("/") && !start.startsWith("~/")) || start.contains("://") || absoluteExecutable.matches(start)) {
+                        i++
+                        continue
+                    }
+                    val fragments = mutableListOf<String>()
+                    var j = i
+                    while (j < requestLines.size) {
+                        val s = requestLines[j].trim()
+                        val continuation = j > i && s.isNotEmpty() && s.none { it.isWhitespace() } &&
+                            !s.startsWith("/") && !s.startsWith("~/") && !s.endsWith("?") &&
+                            !s.contains("? ") && !s.matches(toolHeader) && !commandWord.containsMatchIn(s) &&
+                            !s.startsWith("Reason:") && !s.startsWith("❯") && !s.startsWith("→") &&
+                            !SOFT_RULE.matches(s) && !HARD_RULE.matches(s)
+                        if ((j == i && (s.startsWith("/") || s.startsWith("~/"))) || continuation) {
+                            fragments += requestLines[j]
+                            j++
+                        } else break
+                    }
+                    if (fragments.isNotEmpty()) {
+                        targetRawLines += fragments
+                        targetLines += fragments.joinToString("") { it.trim() }
+                        val last = fragments.last().trim()
+                        targetGroupComplete += last.isNotEmpty() && !last.endsWith("-") && !last.endsWith("/") && !last.endsWith(".")
+                        i = j
+                    } else i++
+                }
+            } else {
+                requestLines.forEach { line ->
+                    val s = line.trim()
+                    if (!s.contains("://") && !absoluteExecutable.matches(s) && (((s.startsWith("/") || s.startsWith("~/")) && pathPermissionContext) ||
+                        (fileToolPrompt && relativeTarget.matches(s)))) {
+                        targetRawLines += line
+                        targetLines += s
+                        targetGroupComplete += s.isNotEmpty() && !s.endsWith("-") && !s.endsWith("/") && !s.endsWith(".")
+                    }
+                }
             }
-            val commandEvidenceLines = if (commandBlockLines.isNotEmpty()) commandBlockCommands else requestLines.filter { line ->
+            val targetLike = targetLines.isNotEmpty()
+            val targetComplete = !contextCut && targetGroupComplete.all { it }
+            // Delimiters delimit the whole request block: do not drop a second command,
+            // a continuation, or a line that happens to end in a question mark.
+            val commandEvidenceLines = (if (commandBlockLines.isNotEmpty()) commandBlockLines.filter { line ->
+                val s = line.trim()
+                pathPermissionContext || !(s.startsWith("/") || s.startsWith("~/") || s.startsWith("./") || s.startsWith("../"))
+            } else requestLines.filter { line ->
                 val s = line.trim()
                 !s.startsWith("Reason:") && !s.endsWith("?") &&
                     (s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
                         (!s.matches(toolHeader) && commandWord.containsMatchIn(s) &&
                             (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
-            }
+            }).filterNot { it in targetRawLines }
             val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
                 permissionQuestion && commandMention.containsMatchIn(question)) question else null
             val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
-            val relativeTarget = Regex("""^(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+\.[A-Za-z0-9]+$""")
-            val targetLines = requestLines.filter { line ->
-                val s = line.trim()
-                !s.contains("://") && (((s.startsWith("/") || s.startsWith("~/")) && pathPermissionContext) ||
-                    (fileToolPrompt && relativeTarget.matches(s)))
-            }
-            val targetLike = targetLines.isNotEmpty()
             val permissionLike = grants || permissionHeading || rows.any {
                 it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))
             }
             val complete = !contextCut && content.isNotEmpty() && when {
-                trustPrompt -> targetLike
-                permissionLike || generic -> commandLike || targetLike
+                trustPrompt -> targetLike && targetComplete
+                permissionLike || generic -> commandLike || (targetLike && targetComplete)
                 else -> true
             }
             // Keep the original ordered lines, including repeated commands and whitespace.
             // The command block is extracted once; no distinctBy/distinct can erase a script change.
-            val returnedDetails = details
+            val returnedDetails = details.filterNot { it in targetRawLines || it.trim() in targetLines }
             val patchText = requestLines.joinToString("\n")
             val patchFiles = Regex("""\*\*\* (Add|Update|Delete) File:""").findAll(patchText).count()
             val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
@@ -396,9 +448,16 @@ data class BlockedPrompt(
                 patchBlockLines.last() == "PATCH" &&
                 patchBlockLines[patchBlockLines.lastIndex - 1] == "*** End Patch" &&
                 patchBlockLines.count { it.startsWith("apply_patch") } == 1
+            val singleCommandBlock = commandBlockLines.size == 1 && run {
+                val s = commandBlockLines.single().trim()
+                commandWord.containsMatchIn(s) || s.startsWith("$ ") ||
+                    (s.startsWith("/") && pathPermissionContext) ||
+                    ((s.startsWith("./") || s.startsWith("../")) && pathPermissionContext)
+            }
             val fullRequest = if (patchFiles > 0) {
                 !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
-            } else commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
+            } else (commandBlockLines.isNotEmpty() && commandEvidenceLines.isNotEmpty() && !singleCommandBlock) ||
+                commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
             val displayCommandLines = if (fullRequest && patchFiles > 0) {
                 val blockLines = commandBlockLines.map { it.trim() }.toSet()
                 requestLines.filter { line ->
@@ -415,6 +474,7 @@ data class BlockedPrompt(
                 command = displayCommandLines.joinToString("\n"), target = targetLines.joinToString("\n"), fullRequest = fullRequest,
                 requestText = requestLines.joinToString("\n"),
                 requestScoped = GRANT_SCOPE.containsMatchIn(question) || above.any { GRANT_SCOPE.containsMatchIn(it) },
+                targetFragments = targetRawLines,
             )
         }
 

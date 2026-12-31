@@ -60,7 +60,14 @@ data class CodeSpot(
     val readOnly: Boolean = false,
     /** Read fresh on entry, ignoring the cache (a decision inspection). */
     val fresh: Boolean = false,
+    /** The original chat, which can differ from the checkout machine and bare local pane. */
+    val chatMachine: String? = null,
+    val chatPane: String? = null,
+    val chatDir: String? = null,
 ) {
+    /** Whether feedback from this exact checkout may be handed to the originating chat. */
+    fun canHandoffToChat(): Boolean =
+        (chatPane ?: pane) != null && (chatDir == null || dir.trimEnd('/') == chatDir.trimEnd('/'))
     /** The route's query: `dir=…&task=…&tname=…&pane=…&board=…`. */
     fun query(): String = listOfNotNull(
         "dir=" + Uri.encode(dir),
@@ -70,11 +77,14 @@ data class CodeSpot(
         board?.let { "board=" + Uri.encode(it) },
         if (readOnly) "ro=1" else null,
         if (fresh) "fresh=1" else null,
+        chatMachine?.let { "chatMachine=" + Uri.encode(it) },
+        chatPane?.let { "chatPane=" + Uri.encode(it) },
+        chatDir?.let { "chatDir=" + Uri.encode(it) },
     ).joinToString("&")
 
     companion object {
         /** The query's part of a route pattern. */
-        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}&fresh={fresh}"
+        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}&fresh={fresh}&chatMachine={chatMachine}&chatPane={chatPane}&chatDir={chatDir}"
 
         fun of(machine: String, arg: (String) -> String?) = CodeSpot(
             machine,
@@ -85,6 +95,9 @@ data class CodeSpot(
             board = arg("board")?.let(Uri::decode)?.ifEmpty { null },
             readOnly = arg("ro") == "1",
             fresh = arg("fresh") == "1",
+            chatMachine = arg("chatMachine")?.let(Uri::decode)?.ifEmpty { null },
+            chatPane = arg("chatPane")?.let(Uri::decode)?.ifEmpty { null },
+            chatDir = arg("chatDir")?.let(Uri::decode)?.ifEmpty { null },
         )
     }
 }

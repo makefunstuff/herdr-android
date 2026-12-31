@@ -49,6 +49,8 @@ import com.makefunstuff.herdr.core.chat.BlockedPrompt
 import com.makefunstuff.herdr.core.chat.EditCalls
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.home.Waiting
+import com.makefunstuff.herdr.core.github.PrRef
+import com.makefunstuff.herdr.core.shepherdr.V2PrAnswer
 import com.makefunstuff.herdr.core.shepherdr.Accept
 import com.makefunstuff.herdr.core.shepherdr.V2Evidence
 import com.makefunstuff.herdr.ui.board.prNumberOf
@@ -304,6 +306,7 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 }
 
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
+private val TARGET_HEADER = Regex("^(folder access|accessing workspace)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
 fun isPermission(prompt: BlockedPrompt?): Boolean =
@@ -324,6 +327,37 @@ fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
 /** A yes-looking row whose scope is not explicit enough for a direct press. */
 fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
     isPermission(prompt) && prompt.role(index) == OptionRole.Yes && !isOneTimeApproval(prompt, index)
+
+internal data class DecisionPrIdentity(val number: String?, val link: String, val conflict: Boolean)
+
+/** One PR identity for the badge, statistics and inspection; conflicting lookup data is not a fallback. */
+internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionPrIdentity {
+    val lookup = answer?.pr
+    val overviewNumber = prNumberOf(overview)
+    val lookupNumber = lookup?.number?.takeIf { it > 0 }?.toString()
+    val overviewRef = PrRef.parse(overview)
+    val lookupRef = PrRef.parse(lookup?.url.orEmpty())
+    val bareOverviewNumber = overview.trim().removePrefix("#").matches(Regex("""^\d+$"""))
+    val conflict = when {
+        overview.isBlank() || lookup == null -> false
+        overviewNumber == null || lookupNumber == null -> true
+        overviewNumber != lookupNumber -> true
+        overviewRef != null && lookupRef != null && !overviewRef.repo.equals(lookupRef.repo, ignoreCase = true) -> true
+        overviewRef == null && lookupRef == null && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
+        overviewRef == null && !bareOverviewNumber && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
+        else -> false
+    }
+    val useLookup = lookup != null && !conflict
+    return DecisionPrIdentity(
+        number = if (useLookup) lookupNumber else overviewNumber,
+        link = when {
+            useLookup && lookup.url.isNotBlank() -> lookup.url
+            useLookup && lookupNumber != null -> "pr:$lookupNumber"
+            else -> overview
+        },
+        conflict = conflict,
+    )
+}
 
 /** Checks words for a Ready card: known evidence states are explicit; unknown evidence falls through to PR data. */
 fun decisionChecksText(evidence: V2Evidence?, prAnswer: com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?): String {
@@ -353,7 +387,7 @@ fun DecisionCard(
     showMachine: Boolean,
     busy: String?,
     onOpen: () -> Unit,
-    onInspect: () -> Unit,
+    onInspect: (String?) -> Unit,
     onMerge: () -> Unit,
     onGive: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)?,
@@ -391,18 +425,20 @@ fun DecisionCard(
             val patchBody = patchText.substringAfter("*** Begin Patch", "").substringBefore("*** End Patch")
             val patchLines = patchBody.lines().map { it.trim() }.toSet()
             val commandLineSet = rawCommand.lines().map { it.trim() }.toSet()
-            val targetLineSet = targetText.lines().map { it.trim() }.toSet()
+            val targetLineSet = (targetText.lines() + prompt?.targetFragments.orEmpty()).map { it.trim() }.toSet()
+            val summaryQuestion = prompt?.question?.trim().orEmpty()
             val actionSummary = if (patchDiff != null) {
                 patchText.lineSequence().takeWhile { !it.contains("*** Begin Patch") }?.map { it.trim() }?.filter { s ->
                     s.isNotBlank() && s !in commandLineSet && s !in targetLineSet &&
-                        !s.contains("apply_patch") && !TOOL_HEADER.matches(s) && !s.endsWith("?") &&
+                        !s.contains("apply_patch") && !TOOL_HEADER.matches(s) && !TARGET_HEADER.matches(s) &&
+                        s != summaryQuestion && !s.endsWith("?") &&
                         !s.matches(Regex("^[─━═▔▁╌┄┈╍┅┉\\-–—·.]{6,}$"))
                 }?.joinToString(" ")?.trim().orEmpty()
             } else prompt?.requestText?.lines().orEmpty().filter { line ->
                 val s = line.trim()
                 s !in commandLineSet && s !in targetLineSet && s !in patchLines &&
-                    !TOOL_HEADER.matches(s) && !s.contains(Regex("""(?i)^(environment|working directory|cwd)\s*:""")) &&
-                    !s.endsWith("?") && !s.matches(Regex("""^\d+\.\s+.*""")) &&
+                    !TOOL_HEADER.matches(s) && !TARGET_HEADER.matches(s) && !s.contains(Regex("""(?i)^(environment|working directory|cwd)\s*:""")) &&
+                    s != summaryQuestion && !s.endsWith("?") && !s.matches(Regex("""^\d+\.\s+.*""")) &&
                     !s.startsWith("❯") && !s.startsWith("→") &&
                     !s.matches(Regex("""^[─━═▔▁╌┄┈╍┅┉\-–—·.]{6,}$"""))
             }.joinToString(" ").trim()
@@ -436,6 +472,7 @@ fun DecisionCard(
                 if (permission) {
                     when {
                         prompt?.fullRequest == true -> Text("Full request required in chat", style = MaterialTheme.typography.bodySmall, color = c.red)
+                        prompt?.complete == false -> Text("Incomplete request — open chat", style = MaterialTheme.typography.bodySmall, color = c.red)
                         patchDiff != null -> EditDiff(patchDiff, "decision-${w.key}")
                         else -> Text("Diff preview unavailable", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
@@ -470,7 +507,7 @@ fun DecisionCard(
                         OptionCard(
                             p.shortLabel(i),
                             p.options[i].description?.takeIf { it.isNotBlank() },
-                            primary = i == p.selected || (p.yesNo && i == p.approveIndex),
+                            primary = i == p.selected || (p.yesNo && i == p.directApproveIndex),
                         ) {
                             when (p.role(i)) {
                                 OptionRole.TellInstead -> if (onReply != null) onReply(ReplyMode.Deny) else onOpen()
@@ -481,16 +518,21 @@ fun DecisionCard(
                         }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, *(if (prompt != null && (permission || prompt.hasTarget)) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null && (permission || prompt.hasTarget)) arrayOf("Inspect diff & steer" to { onInspect(null) }) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
         }
         is Waiting.Task -> {
             val t = w.task!!
-            val pr = prNumberOf(t.pr)
-            val ev = evidence?.evidence
+            val identity = resolveDecisionPr(t.pr, prAnswer)
+            val pr = identity.number
+            val statsAnswer = if (identity.conflict) null else prAnswer
+            val statsEvidence = if (identity.conflict) evidence?.let { e ->
+                e.copy(evidence = e.evidence?.copy(diff = null, checks = null))
+            } else evidence
+            val ev = statsEvidence?.evidence
             val diff = ev?.diff
-            val summary = evidence?.let { com.makefunstuff.herdr.core.chat.Markdown.plain(Accept.words(it.evidence).first) }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
+            val summary = if (identity.conflict) t.line else evidence?.let { com.makefunstuff.herdr.core.chat.Markdown.plain(Accept.words(it.evidence).first) }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
@@ -509,11 +551,11 @@ fun DecisionCard(
                 }
                 if (t.status == WorkStatus.Ready) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        StatTile(diff?.let { "+${it.added}" } ?: prAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
-                        StatTile(diff?.let { "\u2212${it.removed}" } ?: prAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(decisionChecksText(evidence, prAnswer), "Checks", c.muted, Modifier.weight(1f))
+                        StatTile(diff?.let { "+${it.added}" } ?: statsAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
+                        StatTile(diff?.let { "\u2212${it.removed}" } ?: statsAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
+                        StatTile(decisionChecksText(statsEvidence, statsAnswer), "Checks", c.muted, Modifier.weight(1f))
                     }
-                    DeckFooter("Inspect diff" to onInspect)
+                    DeckFooter("Inspect diff" to { onInspect(identity.link) })
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&
                     needCard.replyTo.isEmpty() && needCard.question.kind != "Plan" && needCard.question.parts.isNullOrEmpty() &&
                     needCard.question.plan.isNullOrBlank() && needCard.question.steps.isNullOrEmpty() &&
@@ -614,7 +656,7 @@ fun DecisionDockFor(
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
-            val actionable = if (simple) p?.approveIndex?.takeIf { isOneTimeApproval(p, it) } else null
+            val actionable = if (simple) p?.directApproveIndex?.takeIf { isOneTimeApproval(p, it) } else null
             val alwaysIndex = if (simple) p?.grantIndex() else null
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",

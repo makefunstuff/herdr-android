@@ -185,7 +185,7 @@ fun PromptBar(question: String, telling: Boolean, onOpen: () -> Unit, onCancelTe
 /** A permission to give: few short choices with a yes among them, as buttons. Claude's own questions list their options. */
 private fun approval(p: BlockedPrompt): Boolean =
     p.complete && !p.multiSelect && p.steps.isEmpty() && !p.fullRequest && p.customIndex == null && p.options.size <= 4 &&
-        p.options.none { it.description != null } && p.approveIndex != null
+        p.options.none { it.description != null } && p.directApproveIndex != null
 
 /** The command or the folder it asks about, in the one mono box; three lines until it is opened. */
 @Composable
@@ -224,7 +224,7 @@ private fun Details(lines: List<String>) {
  */
 @Composable
 private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolean, onPress: (PromptPress) -> Unit) {
-    val yes = p.approveIndex!!
+    val yes = p.directApproveIndex!!
     val always = p.options.indices.filter { it != yes && p.role(it) == OptionRole.Always }
     val rest = p.options.indices.filter { it != yes && it !in always }
     val keys = p.hintKeys

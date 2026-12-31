@@ -77,6 +77,34 @@ class DecisionStackTest {
     }
 
     @Test
+    fun scopedFirstMenuStillFindsTheOneTimeApproval() {
+        val p = BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Allow for this project\n  Allow once\n  Deny\n")!!
+        assertEquals(1, p.directApproveIndex)
+        assertTrue(p.yesNo)
+        assertTrue(isOneTimeApproval(p, 1))
+        assertTrue(!isOneTimeApproval(p, 0))
+    }
+
+    @Test
+    fun prLookupSuppliesIdentityOnlyWhenItDoesNotConflict() {
+        val url = "https://github.com/acme/widgets/pull/142"
+        val lookup = V2PrAnswer(pr = V2PullRequest(number = 142, url = url, add = 4, del = 2))
+        val fromLookup = resolveDecisionPr("", lookup)
+        assertEquals("142", fromLookup.number)
+        assertEquals(url, fromLookup.link)
+        assertTrue(!fromLookup.conflict)
+
+        val conflict = resolveDecisionPr(url, V2PrAnswer(pr = V2PullRequest(number = 143, url = "https://github.com/acme/widgets/pull/143", add = 99)))
+        assertEquals("142", conflict.number)
+        assertEquals(url, conflict.link)
+        assertTrue(conflict.conflict)
+
+        val same = resolveDecisionPr(url, lookup)
+        assertTrue(!same.conflict)
+        assertEquals(url, same.link)
+    }
+
+    @Test
     fun checksStatesAndPrFallbackAreDistinct() {
         val failed = V2Evidence(evidence = V2EvidenceBody(checks = V2Checks(state = "failed", text = "")))
         assertEquals("Failed", decisionChecksText(failed, null))

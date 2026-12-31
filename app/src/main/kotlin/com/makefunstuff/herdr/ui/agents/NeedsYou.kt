@@ -218,10 +218,14 @@ fun QuestionCard(
     val prompt = asked?.prompt
     // What its buttons do, first: TalkBack offers the answers without finding each button.
     val answers = if (busy != null) emptyList() else when {
-        prompt != null && prompt.yesNo -> listOf(
-            CustomAccessibilityAction("Answer yes") { onChoose(prompt, prompt.approveIndex!!); true },
-            CustomAccessibilityAction("Answer no") { onChoose(prompt, prompt.denyIndex!!); true },
-        )
+        prompt != null && prompt.yesNo -> buildList {
+            prompt.directApproveIndex?.let { i ->
+                add(CustomAccessibilityAction("Answer yes") { onChoose(prompt, i); true })
+            }
+            prompt.denyIndex?.let { i ->
+                add(CustomAccessibilityAction("Answer no") { onChoose(prompt, i); true })
+            }
+        }
         prompt != null && prompt.options.size <= 2 -> prompt.options.indices.map { i ->
             CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { onChoose(prompt, i); true }
         }
@@ -261,8 +265,13 @@ fun QuestionCard(
         ) {
             when {
                 prompt != null && prompt.yesNo -> {
-                    AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose(prompt, prompt.approveIndex!!) }
-                    AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose(prompt, prompt.denyIndex!!) }
+                    prompt.directApproveIndex?.let { i ->
+                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose(prompt, i) }
+                    }
+                    prompt.denyIndex?.let { i ->
+                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose(prompt, i) }
+                    }
+                    if (prompt.directApproveIndex == null) AnswerButton("Open", null, primary = false, enabled = true) { onOpen() }
                 }
                 prompt != null && prompt.options.size <= 2 -> prompt.options.forEachIndexed { i, o ->
                     // A permanent allow carries the fingerprint, as it asks for one first.
@@ -529,7 +538,7 @@ fun WaitingRow(
             OptionRole.TellInstead -> if (onReply != null) onReply?.invoke(p, ReplyMode.Deny) else onChoose?.invoke(p, i)
             OptionRole.Custom -> if (onReply != null) onReply?.invoke(p, ReplyMode.Custom) else onOpen()
             OptionRole.Chat -> onOpen()
-            else -> onChoose?.invoke(p, i)
+            else -> if (p.isAffirmativeOption(i) && isPermission(p) && p.directApproveIndex != i) onOpen() else onChoose?.invoke(p, i)
         }
     }
     val answers = if (prompt == null) emptyList() else prompt.options.indices.map { i ->
@@ -596,8 +605,13 @@ fun WaitingRow(
             ) {
                 when {
                     prompt.yesNo -> {
-                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { answerTap(prompt.approveIndex!!) }
-                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { answerTap(prompt.denyIndex!!) }
+                        prompt.directApproveIndex?.let { i ->
+                            AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { answerTap(i) }
+                        }
+                        prompt.denyIndex?.let { i ->
+                            AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { answerTap(i) }
+                        }
+                        if (prompt.directApproveIndex == null) AnswerButton("Open", null, primary = false, enabled = true) { onOpen() }
                     }
                     else -> prompt.options.forEachIndexed { i, _ ->
                         when (prompt.role(i)) {

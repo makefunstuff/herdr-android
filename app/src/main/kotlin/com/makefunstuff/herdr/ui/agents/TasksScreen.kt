@@ -557,7 +557,7 @@ fun TasksScreen(
         is Waiting.Secret -> { val t = w.task; if (t != null) panes.openBoard(nav, w.machineId, t.id) else panes.open(nav, Routes.coordinator(w.machineId, w.space?.id)) }
     }
 
-    fun inspectDecision(w: Waiting) = when (w) {
+    fun inspectDecision(w: Waiting, resolvedPr: String? = null) = when (w) {
         is Waiting.Question -> scope.launch {
             val remote = HcMapping.address(w.agent.agent.paneId)?.takeIf { it.contains('/') }?.substringBefore('/')
             val target = remote?.let { name ->
@@ -574,15 +574,23 @@ fun TasksScreen(
                 ?: container.hosts.session(machineId)?.state?.value?.view?.panes
                     ?.firstOrNull { it.paneId == localId }?.let { it.foregroundCwd ?: it.cwd }
             if (dir.isNullOrBlank()) panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true, fresh = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(
+                machineId, dir, pane = localId, readOnly = true, fresh = true,
+                chatMachine = w.machineId, chatPane = w.agent.agent.paneId, chatDir = dir,
+            ), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
             // A hosted PR's changed-files view is the exact comparison; never substitute a
             // working-tree diff with a different base.
-            if (w.task.pr.startsWith("http")) {
-                val ref = PrRef.parse(w.task.pr)
+            val prLink = resolvedPr ?: w.task.pr
+            if (prLink.startsWith("pr:")) {
+                openTask(w)
+                return@launch
+            }
+            if (prLink.startsWith("http")) {
+                val ref = PrRef.parse(prLink)
                 val files = ref?.let { "https://github.com/${it.owner}/${it.name}/pull/${it.number}/files" }
-                    ?: w.task.pr.substringBefore('?').trimEnd('/') + "/files"
+                    ?: prLink.substringBefore('?').trimEnd('/') + "/files"
                 if (!context.openUrl(files)) {
                     // Never substitute a local checkout with a different base or working tree.
                     context.copyToClipboard("Hosted PR", files, "Couldn't open it; the exact PR link is copied")
@@ -668,7 +676,7 @@ fun TasksScreen(
                 }
             }
 
-            agents.isEmpty() && boards.isEmpty() && verificationComplete -> EmptyState(
+            agents.isEmpty() && boards.isEmpty() && verificationComplete && !stackMode -> EmptyState(
                 "Nothing to do",
                 "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent.",
                 icon = HerdrIcons.ClipboardList,
@@ -716,7 +724,7 @@ fun TasksScreen(
                                                 val body = evidence?.evidence
                                                 // A summary-only evidence answer does not suppress the
                                                 // optional diff/check lookup. Fetch whatever is missing.
-                                                val needsPr = body?.diff == null || body?.checks?.text.isNullOrBlank()
+                                                val needsPr = w.task.pr.isBlank() || body?.diff == null || body?.checks?.text.isNullOrBlank()
                                                 val newPrAnswer = if (needsPr) {
                                                     val ref = PrRef.parse(w.task.pr)
                                                     val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
@@ -752,7 +760,7 @@ fun TasksScreen(
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
                                     onOpen = { openDecision(w) },
-                                    onInspect = { inspectDecision(w) },
+                                    onInspect = { link -> inspectDecision(w, link) },
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },

