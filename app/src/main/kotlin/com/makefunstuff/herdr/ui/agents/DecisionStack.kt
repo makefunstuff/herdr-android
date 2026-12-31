@@ -158,10 +158,12 @@ fun DecisionDeck(
         if (total > current + 1) {
             Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
         }
-        androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
-                .verticalScroll(androidx.compose.foundation.rememberScrollState(scrollKey?.hashCode() ?: 0)),
-        ) { content() }
+        androidx.compose.runtime.key(scrollKey) {
+            androidx.compose.foundation.layout.Column(
+                Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+            ) { content() }
+        }
         Row(
             Modifier.fillMaxWidth().padding(top = Space.s),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,8 +425,15 @@ fun DecisionCard(
                     DeckFooter("Inspect diff" to onInspect)
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&
                     needCard.replyTo.isEmpty() && needCard.question.kind != "Plan" && needCard.question.parts.isNullOrEmpty() &&
-                    needCard.question.plan.isNullOrBlank() && needCard.question.steps.isNullOrEmpty()
+                    needCard.question.plan.isNullOrBlank() && needCard.question.steps.isNullOrEmpty() &&
+                    (!needCard.question.press || !needCard.question.screen.isNullOrBlank())
                 ) {
+                    needCard.question.screen?.takeIf { it.isNotBlank() }?.takeIf { needCard.question.press }?.let { screen ->
+                        Text(
+                            screen, style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 17.sp),
+                            color = c.muted, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         needCard.question.title.ifEmpty { needCard.question.asks ?: "Waiting for your answer" },
                         style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -517,7 +526,7 @@ fun DecisionDockFor(
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = "Deny",
-                onDeny = if (p?.yesNo == true) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
+                onDeny = if (simple && p?.yesNo == true) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
                 onVoice = {
                     val hasDeny = p != null && p.options.indices.any { p.role(it) == OptionRole.TellInstead }
                     val hasCustom = p?.customIndex != null

@@ -188,6 +188,7 @@ fun TasksScreen(
     val askedCache = remember { mutableStateMapOf<String, Asked>() }
 
     fun press(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
+        if (!isSimplePrompt(prompt)) { context.toast("Answer this one in the chat"); return }
         if (q.key in busy) return
         val label = prompt.options[index].label
         busy[q.key] = "Answering: $label"
@@ -246,6 +247,7 @@ fun TasksScreen(
                 .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++
+                    stagedAlways = false; stagedKey = null
                     refusal = Refusal(it.message ?: "Couldn't send that")
                 }
             busy.remove(q.key)
@@ -401,6 +403,7 @@ fun TasksScreen(
         }
     }
     val deckAsked = askedKey?.let { askedCache[it] }
+    val stagedPromptKey = askedKey?.let { "$it|${deckAsked?.prompt?.question}|${deckAsked?.prompt?.details?.firstOrNull()}" }
     LaunchedEffect(askedKey) { stagedAlways = false; stagedKey = null }
     fun openDecision(w: Waiting) = when (w) {
         is Waiting.Question -> openAgent(w.agent)
@@ -417,9 +420,10 @@ fun TasksScreen(
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, dir, pane = w.agent.agent.paneId), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
-            val folder = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task)?.folder }.getOrNull()
-            if (folder.isNullOrBlank()) openTask(w)
-            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(w.machineId, folder, task = w.task.id, taskName = w.task.name), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
+            val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
+            val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.id == name || it.machine.label == name }?.machine?.id }
+            if (folderInfo?.folder.isNullOrBlank() || (folderInfo?.machine != null && there == null)) openTask(w)
+            else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(there ?: w.machineId, folderInfo.folder, task = w.task.id, taskName = w.task.name, board = w.machineId.takeIf { it != there }), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         } else openTask(w)
         is Waiting.Coordinator, is Waiting.Secret -> openDecision(w)
     }
@@ -434,9 +438,9 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height - with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx().toInt() }) {
+                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset + deckInfo.size <= listState.layoutInfo.viewportSize.height) {
                     DecisionDockFor(
-                        w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
+                        w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
                         onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                         onGive = { if (w is Waiting.Secret) giving = w },
@@ -445,7 +449,7 @@ fun TasksScreen(
                     )
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
-                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(0) } }, modifier = Modifier.weight(1f))
+                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -514,7 +518,7 @@ fun TasksScreen(
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
                             }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
-                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr, boards.size) {
                                 readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
                             }
@@ -536,7 +540,7 @@ fun TasksScreen(
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                                     onReply = { mode -> if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
                                     alwaysAllow = stagedAlways && stagedKey == askedKey,
-                                    onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) askedKey else null },
+                                    onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) stagedPromptKey else null },
                                     asked = deckAsked,
                                     evidence = readyEvidence,
                                     needCard = needDetails?.cards?.takeIf { it.size == 1 }?.firstOrNull(),
