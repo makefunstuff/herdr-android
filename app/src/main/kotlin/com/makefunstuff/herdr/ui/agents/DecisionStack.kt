@@ -306,10 +306,17 @@ private val GRANT_SCOPE = Regex("""always allow|don['’]?t ask again|future ses
 /** The option that grants permanently: its label or its described scope says so. */
 fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
 
+/** Whether an option is an affirmative choice, not a denial or a reply row. */
+fun BlockedPrompt.isAffirmativeOption(index: Int): Boolean = when (role(index)) {
+    OptionRole.Yes, OptionRole.Always -> true
+    else -> options[index].label.trim().matches(Regex("""(?i)(yes|allow|approve|trust|continue|ok)\b.*"""))
+}
+
 /** Whether an option carries a permanent or session grant scope (label or description). */
 fun BlockedPrompt.isScopedOption(index: Int): Boolean =
-    role(index) == OptionRole.Always || options[index].label.replace('\u2019', '\u0027').contains(GRANT_SCOPE) ||
-        options[index].description?.replace('\u2019', '\u0027')?.contains(GRANT_SCOPE) == true
+    isAffirmativeOption(index) && (role(index) == OptionRole.Always ||
+        options[index].label.replace('\u2019', '\u0027').contains(GRANT_SCOPE) ||
+        options[index].description?.replace('\u2019', '\u0027')?.contains(GRANT_SCOPE) == true)
 
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
@@ -438,7 +445,7 @@ fun DecisionCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         StatTile(diff?.let { "+${it.added}" } ?: prAnswer?.pr?.let { "+${it.add}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: prAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(ev?.checks?.text ?: prAnswer?.pr?.checks?.let { "${it.size} checks" } ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
+                        StatTile(ev?.checks?.text ?: prAnswer?.pr?.checks?.let { com.makefunstuff.herdr.core.shepherdr.Worktree.checksLine(it) } ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
                     }
                     DeckFooter("Inspect diff" to onInspect)
                 } else if (needCard != null && needCard.question.choices.size in 1..3 && !needCard.question.multi &&
@@ -559,7 +566,7 @@ fun DecisionDockFor(
                 voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } xor (p.customIndex != null))) "Reply" else "Open chat",
                 primaryLabel = when {
                     p == null || !simple -> "Open chat"
-                    alwaysAllow && alwaysIndex != null -> p.options[alwaysIndex].label.let { if (it.length <= 32) it else "Always allow" }
+                    alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex).let { if (it.length <= 32) it else it.take(31).trimEnd() + "\u2026" }
                     actionable != null -> p.shortLabel(actionable)
                     else -> "Open chat"
                 },

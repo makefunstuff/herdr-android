@@ -71,6 +71,16 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun croppedPermissionAndTrustAreNotComplete() {
+        val claude = screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(claude)).complete)
+        val codex = screen("codex-trust.txt").lines().filterNot {
+            "/tmp/" in it || it.trim().startsWith("id-work-") || it.trim().startsWith("4b3c-")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(codex)).complete)
+    }
+
+    @Test
     fun piSelectList() {
         val screen = " Allow the extension to run git push?\n\n  Allow once\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
         val p = assertNotNull(BlockedPrompt.parse(screen))

@@ -237,14 +237,19 @@ data class BlockedPrompt(
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
             val permissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*"""))
-            // A permission needs to show its command or target, not just prose around it.
+            // A permission needs its actual command or trust target, not prose around it.
+            val commandWord = Regex("""(?i)^(sudo\s+)?(touch|printf|npm|git|mkdir|rm|cp|mv|echo|cat|sed|awk|python3?|node|bun|cargo|go|docker|kubectl|ssh|scp|rsync|make|cmake|gradle|pytest|vite|bash|sh|zsh|\./|\.\./)\b""")
             val commandLike = above.any { line ->
                 val s = line.trim()
-                s.startsWith("$ ") || (s.isNotEmpty() && !s.endsWith("?") && s.contains(" ") &&
-                    !s.matches(Regex("""(?i)(environment|working directory|cwd|reason|bash command)\s*:.*""")) &&
-                    !s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")))
+                s.startsWith("$ ") || (!s.matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) && commandWord.containsMatchIn(s))
             }
+            val targetLike = above.any { line ->
+                val s = line.trim()
+                s.contains("/") && !s.contains("://") && !s.startsWith("See ")
+            }
+            val trustPrompt = question.contains("trust", ignoreCase = true)
             val complete = !contextCut && content.isNotEmpty() && when {
+                trustPrompt -> targetLike
                 grants || permissionHeading -> commandLike || (!generic && !permissionHeading)
                 else -> content.size > 1 || !generic
             }

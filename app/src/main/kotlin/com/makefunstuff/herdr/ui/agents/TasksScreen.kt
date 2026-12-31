@@ -1,6 +1,8 @@
 package com.makefunstuff.herdr.ui.agents
 
 import com.makefunstuff.herdr.core.hc.HcMapping
+import com.makefunstuff.herdr.core.github.PrRef
+import com.makefunstuff.herdr.ui.board.github
 import com.makefunstuff.herdr.ui.manage.ExplainSheet
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.platform.LocalView
@@ -81,6 +83,7 @@ import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.MarkdownText
 import com.makefunstuff.herdr.ui.common.StatusDot
+import com.makefunstuff.herdr.ui.common.openUrl
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ErrorMessage
@@ -192,7 +195,7 @@ fun TasksScreen(
     val needsYou = home.needsYou.filter { handled[it.key] != currentSig(it) }
     val showMachine = hosts.size > 1
     // A card answered here shows again once it changed and waits anew.
-    LaunchedEffect(home.needsYou) {
+    LaunchedEffect(home.needsYou, handled.keys.toList()) {
         val now = home.needsYou.associate { it.key to currentSig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
         handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
@@ -289,6 +292,10 @@ fun TasksScreen(
         val q = (r as? Reply.ToAgent)?.item ?: return
         if (q.key in busy) return
         busy[q.key] = "Sending"
+        val draftKey = com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId)
+        val previousDraft = if (r.mode == ReplyMode.Deny) container.drafts.get(draftKey) else null
+        // Persist the pending reply before No is sent, so cancellation cannot lose it.
+        if (r.mode == ReplyMode.Deny && text.isNotBlank()) container.drafts.add(draftKey, text)
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
@@ -317,7 +324,10 @@ fun TasksScreen(
                 session.refresh()
                 "Sent: $text"
             }
-                .onSuccess { handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it) }
+                .onSuccess {
+                    if (r.mode == ReplyMode.Deny) container.drafts.put(draftKey, previousDraft.orEmpty())
+                    handled[q.key] = currentSig(q); refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
+                }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
@@ -327,7 +337,10 @@ fun TasksScreen(
                         if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.machineId, q.agent.agent.paneId), text)
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
-                    } else refusal = Refusal(it.message ?: "Couldn't send that")
+                    } else {
+                        if (r.mode == ReplyMode.Deny) container.drafts.put(draftKey, previousDraft.orEmpty())
+                        refusal = Refusal(it.message ?: "Couldn't send that")
+                    }
                 }
             busy.remove(q.key)
             readNow.trySend(Unit)
@@ -398,7 +411,8 @@ fun TasksScreen(
         }
     }.toSet()
     var query by rememberSaveable { mutableStateOf("") }
-    fun hit(vararg words: String?) = query.isBlank() || words.filterNotNull().any { it.contains(query.trim(), ignoreCase = true) }
+    var stackMode by rememberSaveable { mutableStateOf(true) }
+    fun hit(vararg words: String?) = stackMode || query.isBlank() || words.filterNotNull().any { it.contains(query.trim(), ignoreCase = true) }
     fun hitRow(r: AgentRow) = hit(r.task?.title, r.task?.name, r.agent.agent.displayName, r.agent.agent.subtitle)
     // The filter narrows all of it, as 3.1's "Filter tasks" does.
     fun rows(list: List<AgentRow>) = list.filter { r ->
@@ -438,8 +452,7 @@ fun TasksScreen(
         TaskFilter.Idle to idleRows.size,
     )
     var shown by rememberSaveable { mutableStateOf(TaskFilter.All) }
-    var stackMode by rememberSaveable { mutableStateOf(true) }
-    fun on(f: TaskFilter) = shown == TaskFilter.All || shown == f
+    fun on(f: TaskFilter) = stackMode || shown == TaskFilter.All || shown == f
     // The Decision Stack queue follows the selected status filter and the search filter,
     // preserving needsYou order (waiting / ready are already hit-filtered).
     val deckQueue = needsYou
@@ -517,6 +530,9 @@ fun TasksScreen(
             else panes.open(nav, Routes.codeAt(com.makefunstuff.herdr.ui.code.CodeSpot(machineId, dir, pane = localId, readOnly = true, fresh = true), com.makefunstuff.herdr.ui.code.CheckoutTab.Changes))
         }
         is Waiting.Task -> if (w.task.status == WorkStatus.Ready) scope.launch {
+            // A hosted PR's changed-files view is the exact comparison; never substitute a
+            // working-tree diff with a different base.
+            if (w.task.pr.startsWith("http") && context.openUrl(w.task.pr.trimEnd('/') + "/files")) return@launch
             val folderInfo = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.folder(w.task) }.getOrNull()
             val there = folderInfo?.machine?.let { name -> hosts.firstOrNull { it.machine.label.equals(name, ignoreCase = true) || it.machine.host.equals(name, ignoreCase = true) || it.machine.host.substringBefore('.').equals(name, ignoreCase = true) }?.machine?.id }
             if (folderInfo?.folder.isNullOrBlank() || (folderInfo?.machine != null && there == null)) openTask(w)
@@ -612,19 +628,27 @@ fun TasksScreen(
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
                             }
                             var readyEvidence by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
+                            var prAnswer by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
                             LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.pr) {
+                                readyEvidence = null
+                                prAnswer = null
                                 lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                                while (true) {
-                                    readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
-                                        runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
-                                    delay(30_000)
+                                    while (true) {
+                                        if (w is Waiting.Task && w.task.status == WorkStatus.Ready) {
+                                            val session = container.hosts.session(w.machineId)
+                                            val board = session?.awaitWorkBoard()
+                                            val evidence = runCatching { board?.evidence(w.task) }.getOrNull()
+                                            readyEvidence = evidence
+                                            prAnswer = if (evidence == null) {
+                                                val ref = PrRef.parse(w.task.pr)
+                                                val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
+                                                val boardPr = runCatching { board?.pullRequest(w.task) }.getOrNull()
+                                                (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) }
+                                            } else null
+                                        }
+                                        delay(30_000)
+                                    }
                                 }
-                                }
-                            }
-                            var prAnswer by remember(w.key) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
-                            LaunchedEffect(w.key, readyEvidence) {
-                                prAnswer = if (w is Waiting.Task && w.task.status == WorkStatus.Ready && readyEvidence == null)
-                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.pullRequest(w.task) }.getOrNull() else null
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
                                 ((listState.layoutInfo.viewportSize.height - (if (stackMode) 200.dp else 340.dp).toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
@@ -653,7 +677,7 @@ fun TasksScreen(
                                 )
                             }
                         }
-                    } else if (handled.isEmpty() && needsYou.isNotEmpty().not() && hosts.any { it.machine.enabled } &&
+                    } else if (home.needsYou.isEmpty() && hosts.any { it.machine.enabled } &&
                         hosts.filter { it.machine.enabled }.all { it.status is com.makefunstuff.herdr.core.host.HostStatus.Online && it.boardChecked && it.agentsKnown } &&
                         boardProblems.isEmpty() &&
                         boards.map { it.machineId }.toSet().containsAll(hosts.filter { it.machine.enabled && (it.onShepherdr || it.shpPresent == true) }.map { it.machine.id })) {
@@ -828,7 +852,7 @@ fun TasksScreen(
                 "This sends No first, then your message.",
                 style = MaterialTheme.typography.bodySmall, color = Herdr.colors.red,
             )
-            HerdrField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, placeholder = { Text("Your answer") })
+            HerdrField(text, { text = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, enabled = r.item.key !in busy && deniedReplyKey != recoveryKey, placeholder = { Text("Your answer") })
         }
     }
     refusal?.let { r ->
