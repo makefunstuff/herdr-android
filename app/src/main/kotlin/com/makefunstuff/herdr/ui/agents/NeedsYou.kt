@@ -520,11 +520,17 @@ fun WaitingRow(
     val asked = if (w is Waiting.Question) rememberAsked(w.agent) else null
     // The answers its card could send in one tap: a yes/no, or a menu of two. More than that is read in the chat.
     val prompt = asked?.prompt?.takeIf { onChoose != null && busy == null && isSimplePrompt(it) && !isPermission(it) && (it.yesNo || it.options.size in 1..2) && it.grantIndex() == null }
-    val answers = if (prompt == null) emptyList() else if (prompt.yesNo) listOf(
-        CustomAccessibilityAction("Answer yes") { onChoose?.invoke(prompt, prompt.approveIndex!!); true },
-        CustomAccessibilityAction("Answer no") { onChoose?.invoke(prompt, prompt.denyIndex!!); true },
-    ) else prompt.options.indices.map { i ->
-        CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { onChoose?.invoke(prompt, i); true }
+    fun answerTap(i: Int) {
+        val p = prompt ?: return
+        when (p.role(i)) {
+            OptionRole.TellInstead -> if (onReply != null) onReply?.invoke(p, ReplyMode.Deny) else onChoose?.invoke(p, i)
+            OptionRole.Custom -> if (onReply != null) onReply?.invoke(p, ReplyMode.Custom) else onOpen()
+            OptionRole.Chat -> onOpen()
+            else -> onChoose?.invoke(p, i)
+        }
+    }
+    val answers = if (prompt == null) emptyList() else prompt.options.indices.map { i ->
+        CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { answerTap(i); true }
     }
     when (w) {
         is Waiting.Question -> {
@@ -587,8 +593,8 @@ fun WaitingRow(
             ) {
                 when {
                     prompt.yesNo -> {
-                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose?.invoke(prompt, prompt.approveIndex!!) }
-                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose?.invoke(prompt, prompt.denyIndex!!) }
+                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { answerTap(prompt.approveIndex!!) }
+                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { answerTap(prompt.denyIndex!!) }
                     }
                     else -> prompt.options.forEachIndexed { i, _ ->
                         when (prompt.role(i)) {

@@ -189,12 +189,16 @@ fun TasksScreen(
     fun refreshPrompt(q: Waiting.Question) {
         scope.launch {
             val session = container.hosts.session(q.machineId) ?: return@launch
-            runCatching {
-                val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-                val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+            repeat(4) {
+                val found = runCatching {
+                    val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                    com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+                }.getOrNull()
                 val key = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
-                if (prompt != null) askedCache[key] = Asked(prompt.question, prompt)
+                if (found != null) askedCache[key] = Asked(found.question, found)
                 else askedCache.remove(key)
+                if (found != null && session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId) != com.makefunstuff.herdr.core.api.AgentStatus.Blocked) return@launch
+                delay(1_500)
             }
         }
     }
@@ -426,12 +430,7 @@ fun TasksScreen(
     fun on(f: TaskFilter) = shown == TaskFilter.All || shown == f
     // The Decision Stack queue follows the selected status filter and the search filter,
     // preserving needsYou order (waiting / ready are already hit-filtered).
-    val deckQueue = when (shown) {
-        TaskFilter.All -> (waiting + ready).sortedBy { needsYou.indexOf(it) }
-        TaskFilter.NeedsYou -> waiting
-        TaskFilter.Ready -> ready
-        else -> emptyList()
-    }
+    val deckQueue = needsYou
     // One deduplicated running count, computed before the search filter: working agents
     // (pinned included) plus board-only running tasks.
     val agentTaskIds = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }
@@ -604,6 +603,11 @@ fun TasksScreen(
                                 }
                                 }
                             }
+                            var prAnswer by remember(w.key) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
+                            LaunchedEffect(w.key, readyEvidence) {
+                                prAnswer = if (w is Waiting.Task && w.task.status == WorkStatus.Ready && readyEvidence == null)
+                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.pullRequest(w.task) }.getOrNull() else null
+                            }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
                                 ((listState.layoutInfo.viewportSize.height - (if (stackMode) 200.dp else 340.dp).toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
                             }
@@ -626,6 +630,7 @@ fun TasksScreen(
                                     asked = deckAsked,
                                     evidence = readyEvidence,
                                     needCard = needDetails?.cards?.takeIf { it.size == 1 }?.firstOrNull(),
+                                    prAnswer = prAnswer,
                                     onNeedChoose = { card, i -> if (w is Waiting.Task) choose(w, card, i) },
                                 )
                             }
@@ -791,7 +796,7 @@ fun TasksScreen(
                         if (text.isNotBlank()) container.drafts.add(com.makefunstuff.herdr.data.DraftStore.agent(q.item.machineId, q.item.agent.agent.paneId), text)
                         draftBackup = null
                         reply = null
-                        openDecision(q.item)
+                        panes.open(nav, Routes.agent(q.item.machineId, q.item.agent.agent.paneId))
                     })
                 } else {
                     PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy) { say(r, text.trim()) }

@@ -295,7 +295,7 @@ fun scenes(): List<Scene> = listOf(
     Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
     // Stack -> List -> Stack: the toggle stays reachable in List view.
     Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),
-    Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("Working 3") }),
+    Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("List"); tapText("Working 3") }),
     Scene("tasks-new", setup = { home(); shepherdr() }, actions = { tapLabel("New task, Assistant or agent") }),
     // An agent asking for a secret by name: its own item under Needs you, then the masked box (empty, then dots: a
     // made-up value, never a real one), and the list once it is kept.

@@ -229,7 +229,9 @@ data class BlockedPrompt(
             // A self-contained question names its own request; a generic "proceed?" with no
             // command or target behind it does not.
             val generic = question.matches(Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE))
-            val complete = !contextCut && above.isNotEmpty() && (above.size > 1 || !generic)
+            // A tool header or other metadata is not the request itself.
+            val content = above.filterNot { it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) }
+            val complete = !contextCut && content.isNotEmpty() && (content.size > 1 || !generic)
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
         }
