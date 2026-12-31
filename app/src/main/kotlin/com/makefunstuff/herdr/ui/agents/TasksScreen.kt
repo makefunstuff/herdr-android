@@ -90,6 +90,7 @@ import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.PrimaryButton
+import com.makefunstuff.herdr.ui.design.SecondaryButton
 import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.design.SectionHeading
 import com.makefunstuff.herdr.ui.manage.AgentActionsSheet
@@ -207,6 +208,7 @@ fun TasksScreen(
     }
 
     fun say(r: Reply, text: String) {
+        if (r.item.key in busy) return
         val w = r.item
         busy[w.key] = "Sending"
         scope.launch {
@@ -331,20 +333,45 @@ fun TasksScreen(
     var stackMode by rememberSaveable { mutableStateOf(true) }
     var deckIndex by rememberSaveable { mutableStateOf(0) }
     fun on(f: TaskFilter) = shown == TaskFilter.All || shown == f
-    // The Decision Stack queue follows the selected status filter (Needs you / Ready only).
+    // The Decision Stack queue follows the selected status filter and the search filter,
+    // preserving needsYou order (waiting / ready are already hit-filtered).
     val deckQueue = when (shown) {
-        TaskFilter.All -> needsYou
+        TaskFilter.All -> (waiting + ready).sortedBy { needsYou.indexOf(it) }
         TaskFilter.NeedsYou -> waiting
         TaskFilter.Ready -> ready
         else -> emptyList()
     }
-    // One deduplicated running count: working agents (pinned included) plus board-only work.
+    // One deduplicated running count, computed before the search filter: working agents
+    // (pinned included) plus board-only running tasks.
+    val agentTaskIds = (home.working + home.pinned + home.done + home.idle).mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
+    val boardOnlyRunning = boards.flatMap { b ->
+        b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
+            .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds }
+    }
     val activeCount = (home.working + home.pinned).distinctBy { it.agent.key }
-        .count { it.agent.agent.agentStatus == AgentStatus.Working } + workingTasks.size
+        .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = hosts.filter { it.online }
     val openDrawer = LocalBarDrawer.current
     fun openFleet() { if (openDrawer != null) openDrawer() else onlineHosts.firstOrNull()?.let { panes.open(nav, Routes.machine(it.machine.id)) } }
     var stagedAlways by rememberSaveable { mutableStateOf(false) }
+    var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val currentDecision = deckQueue.getOrNull(deckIndex.coerceIn(0, deckQueue.lastIndex.coerceAtLeast(0)))
+    val currentQuestion = currentDecision as? Waiting.Question
+    val askedCache = remember { mutableStateMapOf<String, Asked>() }
+    val askedKey = currentQuestion?.let { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }
+    LaunchedEffect(askedKey) {
+        if (askedKey == null || askedCache.containsKey(askedKey)) return@LaunchedEffect
+        val q = currentQuestion ?: return@LaunchedEffect
+        val session = container.hosts.session(q.machineId) ?: return@LaunchedEffect
+        runCatching {
+            val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+            val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+            val said = q.agent.agent.title?.takeIf { HcMapping.address(q.agent.agent.paneId) != null }
+            askedCache[askedKey] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt)
+        }
+    }
+    val deckAsked = askedKey?.let { askedCache[it] }
+    LaunchedEffect(currentDecision?.key) { stagedAlways = false; stagedKey = null }
     fun openDecision(w: Waiting) = when (w) {
         is Waiting.Question -> openAgent(w.agent)
         is Waiting.Task -> openTask(w)
@@ -369,15 +396,21 @@ fun TasksScreen(
         containerColor = Herdr.colors.ground,
         bottomBar = {
             if (deckShown) {
-                val w = deckQueue[deckIndex.coerceIn(0, deckQueue.lastIndex)]
-                DecisionDockFor(
-                    w = w, alwaysAllow = stagedAlways,
-                    onOpen = { openDecision(w) },
-                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
-                    onGive = { if (w is Waiting.Secret) giving = w },
-                    onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                    onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
-                )
+                val w = currentDecision!!
+                if (listState.firstVisibleItemIndex <= 2) {
+                    DecisionDockFor(
+                        w = w, alwaysAllow = stagedAlways && stagedKey == w.key, asked = deckAsked,
+                        onOpen = { openDecision(w) },
+                        onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                        onGive = { if (w is Waiting.Secret) giving = w },
+                        onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
+                        onReply = { if (w is Waiting.Question && w.key !in busy) reply = Reply.ToAgent(w) },
+                    )
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(Space.m)) {
+                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
+                    }
+                }
             }
         },
         topBar = {
@@ -434,11 +467,15 @@ fun TasksScreen(
                     if (deckQueue.isNotEmpty()) {
                         item(key = "deck-progress") { QueueProgress(deckIndex, deckQueue.size) }
                         item(key = "deck") {
-                            val w = deckQueue[deckIndex.coerceIn(0, deckQueue.lastIndex)]
+                            val w = currentDecision!!
+                            val readyEvidence by produceState<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null, w) {
+                                value = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
+                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
+                            }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                onPrev = { deckIndex = (deckIndex - 1).coerceAtLeast(0) },
-                                onNext = { deckIndex = (deckIndex + 1).coerceAtMost(deckQueue.lastIndex) },
+                                onPrev = { stagedAlways = false; stagedKey = null; deckIndex = (deckIndex - 1).coerceAtLeast(0) },
+                                onNext = { stagedAlways = false; stagedKey = null; deckIndex = (deckIndex + 1).coerceAtMost(deckQueue.lastIndex) },
                             ) {
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
@@ -448,12 +485,16 @@ fun TasksScreen(
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                                     onReply = { if (w is Waiting.Question) reply = Reply.ToAgent(w) },
-                                    alwaysAllow = stagedAlways,
-                                    onAlwaysAllowChange = { stagedAlways = it },
+                                    alwaysAllow = stagedAlways && stagedKey == w.key,
+                                    onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) w.key else null },
+                                    asked = deckAsked,
+                                    evidence = readyEvidence,
                                 )
                             }
                         }
-                    } else if (needsYou.isEmpty() && (agents.isNotEmpty() || boards.isNotEmpty())) {
+                    } else if (needsYou.isEmpty() && (agents.isNotEmpty() || boards.isNotEmpty()) &&
+                        boardProblems.isEmpty() && hosts.all { it.status !is com.makefunstuff.herdr.core.host.HostStatus.Connecting } &&
+                        hosts.none { it.status is com.makefunstuff.herdr.core.host.HostStatus.Attention }) {
                         item(key = "deck-clear") {
                             QueueClearCard(
                                 active = activeCount,

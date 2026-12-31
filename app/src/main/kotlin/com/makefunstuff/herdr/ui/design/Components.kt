@@ -803,7 +803,7 @@ fun HerdrChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             CompositionLocalProvider(
-                LocalContentColor provides when { !enabled -> c.off; selected -> c.accent; else -> c.text },
+                LocalContentColor provides when { !enabled -> c.off; selected -> c.accentOnTint; else -> c.text },
                 LocalTextStyle provides MaterialTheme.typography.labelLarge,
             ) {
                 if (leadingIcon != null) Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { leadingIcon() }
@@ -833,13 +833,13 @@ fun SegmentedPills(options: List<String>, selected: Int, onSelect: (Int) -> Unit
         return
     }
     Row(
-        modifier.fillMaxWidth().hairline(HerdrShapes.Field, c.lineStrong).padding(2.dp),
+        modifier.fillMaxWidth().clip(HerdrShapes.Field).hairline(HerdrShapes.Field, c.lineStrong).padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 44.dp)
+                Modifier.weight(1f).heightIn(min = 44.dp).clip(HerdrShapes.Field)
                     .background(if (on) c.primary else Color.Transparent)
                     .clickable(role = Role.Tab, onClick = { onSelect(i) })
                     .semantics { this.selected = on }
@@ -1061,7 +1061,7 @@ fun IconTile(
     val c = Herdr.colors
     Box(modifier.size(size)) {
         Box(
-            Modifier.matchParentSize().background(background ?: tint?.let { c.tint(it) } ?: c.card).hairline(HerdrShapes.Tile, c.line),
+            Modifier.matchParentSize().clip(HerdrShapes.Tile).background(background ?: tint?.let { c.tint(it) } ?: c.card).hairline(HerdrShapes.Tile, c.line),
             contentAlignment = Alignment.Center,
         ) {
             if (icon != null) Icon(icon, null, tint = tint ?: c.text, modifier = Modifier.size(size / 2))

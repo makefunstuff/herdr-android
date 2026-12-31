@@ -110,6 +110,9 @@ class HerdrColors(
     /** A chosen pick, a marked line. */
     val accentTint: Color get() = accent.copy(alpha = if (dark) 0.13f else 0.10f)
 
+    /** Accent text on [accentTint] (a selected chip): darkened in light, where the tinted panel is too dark for [accent]. */
+    val accentOnTint: Color get() = if (dark) accent else Color(0xFF9E2A10)
+
     /** Decision Deck surfaces are flat fills with hairlines; anything that floats is framed instead. */
     val shadow: Color get() = Color.Transparent
 

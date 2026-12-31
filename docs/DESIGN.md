@@ -69,8 +69,8 @@ headings in Geist, mono reserved for what is read as data.
 
 Dark is Warm Charcoal & Vermilion, light is Warm Paper & Vermilion. Light text variants of the
 vermilion, working and done states are darkened one step from the prototype fills so every
-foreground/background pair holds ≥ 4.5:1 (`ContrastTest`); the fills keep the approved tones
-(`primary` `#D9411E` light, `#FF5A36` dark).
+foreground/background pair holds ≥ 4.5:1 (`ContrastTest`). The light `primary` fill is
+`#C93A18`, darkened from the prototype `#D9411E` (white on it is only 4.44:1).
 
 | Token (`Herdr.colors`) | Dark | Light | Use |
 | --- | --- | --- | --- |

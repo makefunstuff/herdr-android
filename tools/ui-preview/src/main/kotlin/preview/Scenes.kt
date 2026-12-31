@@ -273,7 +273,7 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-all", heightDp = 1500, setup = { home() }),
     // devbox on Shepherdr 3: its tasks that ask or are ready wait on Needs you too, answered or accepted from the card.
     Scene("agents-v2", heightDp = 1700, setup = { home(); v2() }),
-    Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
+    Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { tapText("List"); settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
     // A Ready task's Accept on its card: the Accept card first.
     Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision"); settle(); tapExact("Accept") }),
     Scene("agents-reply", setup = { home() }, actions = { tapText("List"); tapText("Reply") }),
@@ -310,15 +310,15 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-swipe", heightDp = 1500, setup = { home() }, actions = { drag("Long-context eval", 0.85f to 0.5f, 0.15f to 0.5f) }),
     Scene("agents-swiped-seen", heightDp = 1500, setup = { home() }, actions = { drag("Profile the data loader", 0.1f to 0.5f, 0.7f to 0.5f) }),
     // The same in the long-press sheet: Mark seen, Pin, and its space's Notify (All / Needs me / Off), here picked Off.
-    Scene("agent-triage", heightDp = 1500, setup = { home() }, actions = { longPressText("Profile the data loader") }),
-    Scene("agent-notify", heightDp = 1500, setup = { home() }, actions = { longPressText("Profile the data loader"); tapExact("Off") }),
-    Scene("agent-actions", setup = { home() }, actions = { longPressText("Speed up /jobs") }),
+    Scene("agent-triage", heightDp = 1500, setup = { home() }, actions = { tapText("List"); longPressText("Profile the data loader") }),
+    Scene("agent-notify", heightDp = 1500, setup = { home() }, actions = { tapText("List"); longPressText("Profile the data loader"); tapExact("Off") }),
+    Scene("agent-actions", setup = { home() }, actions = { tapText("List"); longPressText("Speed up /jobs") }),
     // TalkBack: everything behind a long press offered as actions on the card or row (read from the app's semantics,
     // drawn as TalkBack's Actions menu): a question's answers first, then its terminal, why this state, the sheet;
     // a row's triage; a board card's actions. One carried out: why this state.
-    Scene("agent-talkback", setup = { home() }, actions = { talkback("Speed up /jobs") }),
-    Scene("agent-line-talkback", heightDp = 1500, setup = { home() }, actions = { talkback("Profile the data loader") }),
-    Scene("agent-why", setup = { home(); host(DEVBOX).on("agent.explain") { Demo.explain() } }, actions = { talkbackDo("Speed up /jobs", "Why this state?") }),
+    Scene("agent-talkback", setup = { home() }, actions = { tapText("List"); talkback("Speed up /jobs") }),
+    Scene("agent-line-talkback", heightDp = 1500, setup = { home() }, actions = { tapText("List"); talkback("Profile the data loader") }),
+    Scene("agent-why", setup = { home(); host(DEVBOX).on("agent.explain") { Demo.explain() } }, actions = { tapText("List"); talkbackDo("Speed up /jobs", "Why this state?") }),
     // In a chat, another agent starts asking: one line drops from the top (never for the chat that is open).
     Scene("pill", route = Routes.agent(DEVBOX, APP_AGENT), setup = { host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working") }, actions = { ctx ->
         ctx.data.host(DEVBOX).snapshot = Demo.devbox()

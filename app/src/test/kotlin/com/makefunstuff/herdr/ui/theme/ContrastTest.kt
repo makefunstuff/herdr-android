@@ -55,6 +55,10 @@ class ContrastTest {
         need("scheme onPrimary on primary", s.onPrimary, s.primary)
         // The chosen lens: its vermilion glyph on the neutral pill.
         need("accent mark on hover", h.accent, h.hover, 3.0)
+        // A selected chip: accent text on its tint over the grounds text sits on.
+        need("accentOnTint on accent tint over ground", h.accentOnTint, h.accentTint.compositeOver(h.ground))
+        need("accentOnTint on accent tint over panel", h.accentOnTint, h.accentTint.compositeOver(h.panel))
+        need("accentOnTint on accent tint over card", h.accentOnTint, h.accentTint.compositeOver(h.card))
         // The toast: strong text on the panel, framed in vermilion (red for an error).
         need("toast text", h.strong, h.panel)
         need("toast error mark", h.red, h.panel, 3.0)
@@ -79,8 +83,9 @@ class ContrastTest {
             listOf("#121110", "#161413", "#1C1A18", "#131210", "#2A2724", "#3A3631", "#2B2724", "#EAE4DC", "#F5F2EC", "#A8A29A", "#FF5A36", "#FF5A36", "#120906", "#FB7185", "#FACC15", "#4ADE80"),
             DarkHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, accent, primary, onPrimary, red, working, done) }.map(::hex),
         )
-        // Light: the approved fills (#D9411E primary, #117A46 done) keep the prototype tones,
-        // while accent / working / done as text are darkened one step for 4.5:1 on panel.
+        // Light: the primary fill is darkened one step from the prototype #D9411E to #C93A18
+        // (white on #D9411E is only 4.44:1); accent / working / done as text are darkened
+        // further for 4.5:1 on panel. The prototype fills are not asserted as theme values.
         assertEquals(
             listOf("#F2EFE9", "#EAE5DC", "#FAF8F4", "#FFFFFF", "#DDD7CC", "#C9C2B6", "#EBE7DF", "#262320", "#181614", "#5A554E", "#B93414", "#C93A18", "#FFFFFF", "#A81A36", "#92400E", "#0B5E35"),
             LightHerdr.run { listOf(ground, panel, card, input, line, lineStrong, selected, text, strong, muted, accent, primary, onPrimary, red, working, done) }.map(::hex),

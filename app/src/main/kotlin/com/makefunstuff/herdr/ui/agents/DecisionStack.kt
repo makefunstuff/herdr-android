@@ -40,6 +40,8 @@ import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.home.Waiting
+import com.makefunstuff.herdr.core.shepherdr.Accept
+import com.makefunstuff.herdr.core.shepherdr.V2Evidence
 import com.makefunstuff.herdr.ui.board.prNumberOf
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
@@ -139,36 +141,32 @@ fun DecisionDeck(
     content: @Composable () -> Unit,
 ) {
     val c = Herdr.colors
-    Box(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = 48.dp)) {
-        // Peeking rear cards: fixed 48dp strips inset from the front card, so a taller front
-        // card can never cover them completely.
+    Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)) {
         if (total > current + 2) {
             Box(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card)
+                Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card)
                     .background(c.hover).border(1.dp, c.lineStrong, HerdrShapes.Card),
             )
         }
         if (total > current + 1) {
             Box(
-                Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card)
+                Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card)
                     .background(c.card).border(1.dp, c.lineStrong, HerdrShapes.Card),
             )
         }
-        Column(Modifier.fillMaxWidth().offset(y = (-36).dp)) {
-            content()
-            Row(
-                Modifier.fillMaxWidth().padding(top = Space.s),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DeckNav(HerdrIcons.ChevronLeft, "Previous decision", enabled = current > 0, onClick = onPrev)
-                Text(
-                    "Previous / next decision",
-                    style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
-                    modifier = Modifier.weight(1f).padding(horizontal = Space.m),
-                )
-                DeckNav(HerdrIcons.ChevronRight, "Next decision", enabled = current < total - 1, onClick = onNext)
-            }
+        content()
+        Row(
+            Modifier.fillMaxWidth().padding(top = Space.s),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DeckNav(HerdrIcons.ChevronLeft, "Previous decision", enabled = current > 0, onClick = onPrev)
+            Text(
+                "Previous / next decision",
+                style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
+                modifier = Modifier.weight(1f).padding(horizontal = Space.m),
+            )
+            DeckNav(HerdrIcons.ChevronRight, "Next decision", enabled = current < total - 1, onClick = onNext)
         }
     }
 }
@@ -288,7 +286,7 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 }
 
 private fun isPermission(prompt: BlockedPrompt?): Boolean =
-    prompt != null && (prompt.details.any { it.startsWith("$ ") } || prompt.options.indices.any { prompt.role(it) == OptionRole.Always })
+    prompt != null && prompt.details.any { it.startsWith("$ ") }
 
 /**
  * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
@@ -307,11 +305,12 @@ fun DecisionCard(
     onReply: (() -> Unit)?,
     alwaysAllow: Boolean,
     onAlwaysAllowChange: (Boolean) -> Unit,
+    asked: Asked?,
+    evidence: V2Evidence?,
 ) {
     val c = Herdr.colors
     when (w) {
         is Waiting.Question -> {
-            val asked = rememberAsked(w.agent)
             val prompt = asked?.prompt
             val permission = isPermission(prompt)
             val alwaysIndex = prompt?.options?.indices?.firstOrNull { idx -> prompt?.role(idx) == OptionRole.Always }
@@ -320,7 +319,7 @@ fun DecisionCard(
                     DeckBadge(if (permission) "BASH PERMISSION" else "QUESTION · ${w.task?.name ?: w.agent.agent.displayName}", if (permission) c.working else c.accent)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        listOfNotNull(w.task?.listName?.takeIf { it.isNotBlank() }, w.agent.machineLabel.takeIf { showMachine }).joinToString(" · "),
+                        listOfNotNull(w.task?.listName?.takeIf { it.isNotBlank() } ?: w.agent.workspace.takeIf { it.isNotBlank() }, w.agent.machineLabel.takeIf { showMachine }).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
                     )
                 }
@@ -366,36 +365,37 @@ fun DecisionCard(
                         ) { onChoose?.invoke(prompt, i) }
                     }
                 }
-                DeckFooter("Open chat" to onOpen, *(if (prompt != null) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
+                DeckFooter("Open chat" to onOpen, *(if (prompt != null && prompt.details.any { it.contains('/') }) arrayOf("Inspect diff & steer" to onInspect) else emptyArray()))
                 if (busy != null) Text(busy, style = MaterialTheme.typography.bodySmall, color = c.accent)
             }
         }
         is Waiting.Task -> {
             val t = w.task!!
             val pr = prNumberOf(t.pr)
-            val added = Regex("""(?<!\w)\+(\d+)""").find(t.line)?.groupValues?.get(1)
-            val removed = Regex("""(?<!\w)-(\d+)""").find(t.line)?.groupValues?.get(1)
+            val ev = evidence?.evidence
+            val diff = ev?.diff
+            val summary = evidence?.let { Accept.words(it.evidence).first }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
-                        if (t.status == WorkStatus.Ready) "READY · PR #${pr ?: "—"}" else "NEEDS YOU · ${t.name}",
+                        if (t.status == WorkStatus.Ready) "READY \u00b7 PR #${pr ?: "\u2014"}" else "NEEDS YOU \u00b7 ${t.name}",
                         if (t.status == WorkStatus.Ready) c.done else c.red,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
-                        listOfNotNull(t.listName.takeIf { it.isNotBlank() }, w.machineLabel.takeIf { showMachine }).joinToString(" · "),
+                        listOfNotNull(t.listName.takeIf { it.isNotBlank() }, w.machineLabel.takeIf { showMachine }).joinToString(" \u00b7 "),
                         style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
                     )
                 }
                 Text(t.title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (t.line.isNotBlank()) {
-                    Text(t.line, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (summary.isNotBlank()) {
+                    Text(summary, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
                 if (t.status == WorkStatus.Ready) {
                     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        StatTile("+${added ?: "—"}", "Added", c.done, Modifier.weight(1f))
-                        StatTile("−${removed ?: "—"}", "Removed", c.red, Modifier.weight(1f))
-                        StatTile(pr?.let { "PR #$it" } ?: "—", "Pull request", c.muted, Modifier.weight(1f))
+                        StatTile(diff?.let { "+${it.added}" } ?: "\u2014", "Added", c.done, Modifier.weight(1f))
+                        StatTile(diff?.let { "\u2212${it.removed}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
+                        StatTile(ev?.checks?.text ?: "\u2014", "Checks", c.muted, Modifier.weight(1f))
                     }
                     DeckFooter("Inspect diff" to onInspect)
                 } else {
@@ -459,6 +459,7 @@ fun isSimplePrompt(prompt: BlockedPrompt): Boolean =
 fun DecisionDockFor(
     w: Waiting,
     alwaysAllow: Boolean,
+    asked: Asked?,
     onOpen: () -> Unit,
     onMerge: () -> Unit,
     onGive: () -> Unit,
@@ -468,28 +469,26 @@ fun DecisionDockFor(
 ) {
     when (w) {
         is Waiting.Question -> {
-            val prompt = rememberAsked(w.agent)?.prompt
-            val p = prompt
+            val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
+            val actionable = if (simple) p?.options?.indices?.firstOrNull { idx ->
+                p.role(idx) != OptionRole.Always && p.role(idx) != OptionRole.Custom && p.role(idx) != OptionRole.Chat
+            } else null
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = "Deny",
                 onDeny = if (simple) p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
-                onVoice = { if (onReply != null) onReply() else onOpen() },
-                voiceLabel = if (onReply != null) "Reply" else "Open chat",
+                onVoice = { if (simple && onReply != null) onReply() else onOpen() },
+                voiceLabel = if (simple && onReply != null) "Reply" else "Open chat",
                 primaryLabel = when {
-                    p == null || !simple -> "Open chat"
+                    p == null || !simple || actionable == null -> "Open chat"
                     alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)
-                    p.yesNo -> p.shortLabel(p.approveIndex!!)
-                    p.options.isNotEmpty() -> p.shortLabel(0)
-                    else -> "Open chat"
+                    else -> p.shortLabel(actionable)
                 },
                 onPrimary = when {
-                    p == null || !simple -> onOpen
+                    p == null || !simple || actionable == null -> onOpen
                     alwaysAllow && alwaysIndex != null -> { { if (onChoose != null) onChoose(p, alwaysIndex) } }
-                    p.yesNo -> { { if (onChoose != null) onChoose(p, p.approveIndex!!) } }
-                    p.options.isNotEmpty() -> { { if (onChoose != null) onChoose(p, 0) } }
-                    else -> onOpen
+                    else -> { { if (onChoose != null) onChoose(p, actionable) } }
                 },
                 modifier = modifier,
             )
