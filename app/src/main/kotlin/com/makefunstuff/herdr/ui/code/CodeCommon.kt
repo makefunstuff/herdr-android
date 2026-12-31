@@ -106,11 +106,10 @@ sealed interface Load<out T> {
  * was read stays on screen. What was read is kept in [cache] for the next screen that asks.
  */
 @Composable
-fun <T : Any> rememberLoad(key: String, cache: CodeCache, again: Int = 0, read: suspend () -> T): Load<T> {
-    var state by remember(key) { mutableStateOf<Load<T>>(cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
+fun <T : Any> rememberLoad(key: String, cache: CodeCache, again: Int = 0, fresh: Boolean = false, read: suspend () -> T): Load<T> {
+    var state by remember(key, fresh) { mutableStateOf<Load<T>>(if (fresh) Load.Loading else cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
     LaunchedEffect(key, again) {
-        if (again == 0 && state is Load.Ready) return@LaunchedEffect
-        if (again > 0) state = Load.Loading
+        if (again == 0 && state is Load.Ready && !fresh) return@LaunchedEffect
         if (state !is Load.Ready) state = Load.Loading
         state = try {
             withContext(Dispatchers.IO) { read() }.also { cache.put(key, it) }.let { Load.Ready(it) }

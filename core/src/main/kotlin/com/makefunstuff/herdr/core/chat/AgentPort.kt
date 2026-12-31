@@ -37,6 +37,9 @@ class ClassicAgentPort(val api: HerdrApi) : AgentPort {
 
     override suspend fun status(paneId: String): AgentStatus? = api.snapshot().agents.firstOrNull { it.paneId == paneId }?.agentStatus
 
+    /** The live agent record, status and sequence together (a fresh snapshot, not the session cache). */
+    suspend fun record(paneId: String) = api.snapshot().agents.firstOrNull { it.paneId == paneId }
+
     override suspend fun keys(paneId: String, keys: List<String>, named: Boolean) {
         // agent.send_keys reaches agents herdr started itself; one an integration reported answers
         // "not an active named agent", so its keys go to the pane instead.

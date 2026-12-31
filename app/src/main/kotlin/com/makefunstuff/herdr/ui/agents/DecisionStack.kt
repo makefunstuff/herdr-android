@@ -301,9 +301,10 @@ private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
 private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$", RegexOption.IGNORE_CASE)
 
 /** A tool-permission prompt: a `$ ` command line or a tool header naming the tool, as PromptCard reads it. */
-private fun isPermission(prompt: BlockedPrompt?): Boolean =
+fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
-        prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true)
+        prompt.details.firstOrNull()?.let { prompt.details.size > 1 && TOOL_HEADER.matches(it) } == true ||
+        prompt.options.indices.any { idx -> prompt.role(idx) == OptionRole.Always })
 
 /**
  * One decision as a Decision Deck card. Wiring mirrors the Needs you rows in TasksScreen:
@@ -353,7 +354,6 @@ fun DecisionCard(
                 Text(
                     asked?.question ?: "Waiting for your answer",
                     style = MaterialTheme.typography.bodyMedium, color = if (asked == null) c.muted else c.text,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis,
                 )
                 prompt?.details?.takeIf { it.isNotEmpty() }?.let { CommandBlock(it) }
                 if (permission && alwaysIndex != null && prompt != null) {
@@ -420,7 +420,7 @@ fun DecisionCard(
                         style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
                     )
                 }
-                Text(t.title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(t.title, style = MaterialTheme.typography.titleMedium, color = c.strong)
                 if (summary.isNotBlank()) {
                     Text(summary, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
