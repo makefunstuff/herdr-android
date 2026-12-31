@@ -221,7 +221,7 @@ object Routes {
     fun search(mid: String? = null, q: String? = null) =
         "search" + listOfNotNull(mid?.let { "mid=" + Uri.encode(it) }, q?.let { "q=" + Uri.encode(it) }).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
     fun start(mid: String? = null, text: String? = null, board: Boolean? = null) =
-        "start" + listOfNotNull(mid?.let { "mid=" + Uri.encode(it) }, text?.let { "text=" + Uri.encode(it) }).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+        "start" + listOfNotNull(mid?.let { "mid=" + Uri.encode(it) }, text?.let { "text=" + Uri.encode(it) }, board?.let { "board=$it" }).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 
     /** The machine and the task of a [board] route; null for any other route. */
     fun boardOf(route: String): Pair<String, String?>? {

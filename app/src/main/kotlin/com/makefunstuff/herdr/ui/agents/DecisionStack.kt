@@ -146,6 +146,8 @@ fun DecisionDeck(
     onPrev: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    maxContentHeightDp: Float = 520f,
+    scrollKey: Any? = null,
     content: @Composable () -> Unit,
 ) {
     val c = Herdr.colors
@@ -156,8 +158,9 @@ fun DecisionDeck(
         if (total > current + 1) {
             Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
         }
-        androidx.compose.foundation.layout.Box(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp),
+        androidx.compose.foundation.layout.Column(
+            Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState(scrollKey?.hashCode() ?: 0)),
         ) { content() }
         Row(
             Modifier.fillMaxWidth().padding(top = Space.s),
@@ -514,7 +517,7 @@ fun DecisionDockFor(
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
                 denyLabel = "Deny",
-                onDeny = if (simple) p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
+                onDeny = if (p?.yesNo == true) p.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
                 onVoice = {
                     val hasDeny = p != null && p.options.indices.any { p.role(it) == OptionRole.TellInstead }
                     val hasCustom = p?.customIndex != null

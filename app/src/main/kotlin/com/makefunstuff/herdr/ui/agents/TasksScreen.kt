@@ -162,6 +162,7 @@ fun TasksScreen(
     var swiped by remember { mutableStateOf<String?>(null) }
     val triageActions = rememberTriageActions()
     var reply by remember { mutableStateOf<Reply?>(null) }
+    var askedNonce by remember { mutableStateOf(0) }
     var stagedAlways by rememberSaveable { mutableStateOf(false) }
     var stagedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
@@ -205,7 +206,7 @@ fun TasksScreen(
                     context.toast("Answered: $label")
                 }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}")
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; askedNonce++
                     stagedAlways = false; stagedKey = null
                     context.toast(it.message ?: "Couldn't answer")
                 }
@@ -244,7 +245,7 @@ fun TasksScreen(
             }
                 .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}")
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++
                     refusal = Refusal(it.message ?: "Couldn't send that")
                 }
             busy.remove(q.key)
@@ -388,8 +389,8 @@ fun TasksScreen(
     val currentDecision = deckQueue.getOrNull(deckIndex)
     val currentQuestion = currentDecision as? Waiting.Question
     val askedKey = currentQuestion?.let { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }
-    LaunchedEffect(askedKey) {
-        if (askedKey == null || askedCache.containsKey(askedKey)) return@LaunchedEffect
+    LaunchedEffect(askedKey, askedNonce) {
+        if (askedKey == null || (askedCache.containsKey(askedKey) && askedNonce == 0)) return@LaunchedEffect
         val q = currentQuestion ?: return@LaunchedEffect
         val session = container.hosts.session(q.machineId) ?: return@LaunchedEffect
         runCatching {
@@ -472,7 +473,7 @@ fun TasksScreen(
                     LoadingState("Connecting to ${hosts.size} machine${if (hosts.size == 1) "" else "s"}")
                 }
 
-            agents.isEmpty() && boards.isEmpty() -> EmptyState(
+            agents.isEmpty() && boards.isEmpty() && !hosts.all { it.online && it.agentsKnown } -> EmptyState(
                 if (hosts.any { it.online }) "Nothing to do" else "Couldn't connect",
                 if (hosts.any { it.online }) "No tasks or agents on any machine. Ask an Assistant to plan some, or start an agent."
                 else "None of your machines answered. Open the spaces list to see why.",
@@ -517,8 +518,12 @@ fun TasksScreen(
                                 readyEvidence = if (w is Waiting.Task && w.task.status == WorkStatus.Ready)
                                     runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.evidence(w.task) }.getOrNull() else null
                             }
+                            val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                ((listState.layoutInfo.viewportSize.height - 340.dp.toPx()).coerceAtLeast(240.dp.toPx())).toFloat() / density
+                            }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
+                                maxContentHeightDp = deckMaxHeightDp, scrollKey = w.key,
                                 onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
                                 onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {
