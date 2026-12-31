@@ -116,8 +116,10 @@ private fun sig(w: Waiting): String = when (w) {
 /** What is being said back from a card: an answer to an agent's question. */
 private sealed interface Reply {
     val item: Waiting
-    data class ToAgent(override val item: Waiting.Question, val prompt: com.makefunstuff.herdr.core.chat.BlockedPrompt? = null) : Reply
+    data class ToAgent(override val item: Waiting.Question, val prompt: com.makefunstuff.herdr.core.chat.BlockedPrompt? = null, val mode: ReplyMode = ReplyMode.Deny) : Reply
 }
+
+enum class ReplyMode { Deny, Custom }
 
 /** What the board or the machine said no with. */
 private data class Refusal(val words: String)
@@ -190,7 +192,7 @@ fun TasksScreen(
         scope.launch {
             runCatching {
                 val session = container.hosts.session(q.machineId) ?: error("This machine isn't in the app any more")
-                AgentInput.choose(session.awaitAgent(q.agent.agent.paneId, 10_000), q.agent.agent.paneId, prompt.question, index, label, prompt.details)
+                AgentInput.choose(session.awaitAgent(q.agent.agent.paneId, 10_000), q.agent.agent.paneId, prompt, index, named = true)
                 session.refresh()
             }
                 .onSuccess {
@@ -361,7 +363,8 @@ fun TasksScreen(
         b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
             .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
     }
-    val activeCount = (home.working + home.pinned).distinctBy { it.agent.key }
+    val onlineIds = hosts.filter { it.online }.map { it.machine.id }.toSet()
+    val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
         .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
     val onlineHosts = hosts.filter { it.online }
     val openDrawer = LocalBarDrawer.current
@@ -412,7 +415,7 @@ fun TasksScreen(
             if (deckShown) {
                 val w = currentDecision!!
                 val deckInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "deck" }
-                if (deckInfo != null && deckInfo.offset <= deckInfo.size * 3 / 4) {
+                if (deckInfo != null && deckInfo.offset >= 0 && deckInfo.offset <= deckInfo.size * 3 / 4) {
                     DecisionDockFor(
                         w = w, alwaysAllow = stagedAlways && stagedKey == askedKey, asked = deckAsked,
                         onOpen = { openDecision(w) },
@@ -423,7 +426,7 @@ fun TasksScreen(
                     )
                 } else {
                     Row(Modifier.fillMaxWidth().padding(Space.m)) {
-                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(2) } }, modifier = Modifier.weight(1f))
+                        SecondaryButton("Back to decision", onClick = { scope.launch { listState.scrollToItem(0) } }, modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -498,8 +501,8 @@ fun TasksScreen(
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,
-                                onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(2) } },
-                                onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(2) } },
+                                onPrev = { focusedKey = deckQueue.getOrNull(deckIndex - 1)?.key; scope.launch { listState.scrollToItem(0) } },
+                                onNext = { focusedKey = deckQueue.getOrNull(deckIndex + 1)?.key; scope.launch { listState.scrollToItem(0) } },
                             ) {
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
@@ -508,12 +511,12 @@ fun TasksScreen(
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                                    onReply = { if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt) else openDecision(w) },
+                                    onReply = { mode -> if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
                                     alwaysAllow = stagedAlways && stagedKey == askedKey,
                                     onAlwaysAllowChange = { on -> stagedAlways = on; stagedKey = if (on) askedKey else null },
                                     asked = deckAsked,
                                     evidence = readyEvidence,
-                                    needCard = needDetails?.cards?.firstOrNull(),
+                                    needCard = needDetails?.cards?.takeIf { it.size == 1 }?.firstOrNull(),
                                     onNeedChoose = { card, i -> if (w is Waiting.Task) choose(w, card, i) },
                                 )
                             }
@@ -526,7 +529,7 @@ fun TasksScreen(
                             QueueClearCard(
                                 active = activeCount,
                                 onFleet = { openFleet() },
-                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
+                                onNewTask = { boards.firstOrNull { container.hosts.session(it.machineId)?.state?.value?.onShepherdr == true }?.let { container.starts.started(it.machineId, null, board = true, startNow = true); panes.open(nav, Routes.start(it.machineId)) } ?: run { adding = true } },
                             )
                         }
                     }
@@ -585,7 +588,7 @@ fun TasksScreen(
                     onGive = { if (w is Waiting.Secret) giving = w },
                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
-                    onReply = { prompt -> if (w is Waiting.Question) if (prompt != null) reply = Reply.ToAgent(w, prompt) else openDecision(w) },
+                    onReply = { prompt, mode -> if (w is Waiting.Question) if (prompt != null) reply = Reply.ToAgent(w, prompt, mode) else openDecision(w) },
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },
                     more = (w as? Waiting.Question)?.let { sheetActions(it.agent, it.task) }.orEmpty(),
                 )
@@ -660,9 +663,7 @@ fun TasksScreen(
     reply?.let { r ->
         var text by remember(r) { mutableStateOf("") }
         val dismiss = { reply = null }
-        val denyReply = (r as? Reply.ToAgent)?.prompt?.options?.indices?.any {
-            (r as Reply.ToAgent).prompt!!.role(it) == OptionRole.TellInstead
-        } == true
+        val denyReply = (r as? Reply.ToAgent)?.mode == ReplyMode.Deny
         BoardPanel(
             when (r) {
                 is Reply.ToAgent -> if (denyReply) "Deny and reply" else "Answer ${r.item.task?.name ?: r.item.agent.agent.displayName}"

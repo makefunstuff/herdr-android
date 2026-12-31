@@ -304,7 +304,7 @@ fun DecisionCard(
     onMerge: () -> Unit,
     onGive: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)?,
-    onReply: (() -> Unit)?,
+    onReply: ((ReplyMode) -> Unit)?,
     alwaysAllow: Boolean,
     onAlwaysAllowChange: (Boolean) -> Unit,
     asked: Asked?,
@@ -373,8 +373,8 @@ fun DecisionCard(
                             primary = i == prompt.selected || (prompt.yesNo && i == prompt.approveIndex),
                         ) {
                             when (prompt.role(i)) {
-                                OptionRole.TellInstead -> if (onReply != null) onReply() else onOpen()
-                                OptionRole.Custom -> if (onReply != null) onReply() else onOpen()
+                                OptionRole.TellInstead -> if (onReply != null) onReply(ReplyMode.Deny) else onOpen()
+                                OptionRole.Custom -> if (onReply != null) onReply(ReplyMode.Custom) else onOpen()
                                 OptionRole.Chat -> onOpen()
                                 else -> onChoose?.invoke(prompt, i)
                             }
@@ -499,7 +499,7 @@ fun DecisionDockFor(
     onMerge: () -> Unit,
     onGive: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)?,
-    onReply: (() -> Unit)?,
+    onReply: ((ReplyMode) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     when (w) {
@@ -511,8 +511,12 @@ fun DecisionDockFor(
             DecisionDock(
                 denyLabel = "Deny",
                 onDeny = if (simple) p?.denyIndex?.let { d -> { if (onChoose != null) onChoose(p, d) } } else null,
-                onVoice = { if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) onReply() else onOpen() },
-                voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } || p.customIndex != null)) "Reply" else "Open chat",
+                onVoice = {
+                    val hasDeny = p != null && p.options.indices.any { p.role(it) == OptionRole.TellInstead }
+                    val hasCustom = p?.customIndex != null
+                    if (simple && onReply != null && hasDeny != hasCustom) onReply(if (hasDeny) ReplyMode.Deny else ReplyMode.Custom) else onOpen()
+                },
+                voiceLabel = if (simple && onReply != null && p != null && (p.options.indices.any { p.role(it) == OptionRole.TellInstead } xor (p.customIndex != null))) "Reply" else "Open chat",
                 primaryLabel = when {
                     p == null || !simple -> "Open chat"
                     alwaysAllow && alwaysIndex != null -> p.shortLabel(alwaysIndex)

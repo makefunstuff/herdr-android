@@ -199,7 +199,7 @@ fun QuestionCard(
     onOpen: () -> Unit,
     onMenu: () -> Unit,
     onChoose: (BlockedPrompt, Int) -> Unit,
-    onReply: (com.makefunstuff.herdr.core.chat.BlockedPrompt?) -> Unit,
+    onReply: (com.makefunstuff.herdr.core.chat.BlockedPrompt?, ReplyMode) -> Unit,
     /** The rest of its long-press sheet (terminal, why this state, mute, …), for TalkBack after its answers. */
     more: List<CustomAccessibilityAction> = emptyList(),
 ) {
@@ -217,7 +217,7 @@ fun QuestionCard(
             CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { onChoose(prompt, i); true }
         }
         else -> emptyList()
-    } + CustomAccessibilityAction("Reply…") { onReply(asked?.prompt); true }
+    } + CustomAccessibilityAction("Reply…") { onReply(asked?.prompt, ReplyMode.Deny); true }
     WaitingCard(selected, onOpen, onMenu, "Open chat", answers + more) {
         CardHead(
             mark = { AgentMark(a.agent ?: a.displayName) },
@@ -264,7 +264,7 @@ fun QuestionCard(
                     ) { onChoose(prompt, i) }
                 }
             }
-            AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt) })
+            AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt, if (asked?.prompt?.options?.indices?.any { asked.prompt.role(it) == OptionRole.TellInstead } == true) ReplyMode.Deny else ReplyMode.Custom) })
             // Always there at the end of the row, as on a task's card: a tap on the card's blank space isn't found.
             AnswerButton("Open", null, primary = false, enabled = true, onClick = onOpen)
         }
@@ -491,7 +491,7 @@ fun WaitingRow(
     onMerge: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)? = null,
     /** Reply in words, with the question quoted, without opening its chat. Carries the prompt as displayed. */
-    onReply: ((com.makefunstuff.herdr.core.chat.BlockedPrompt?) -> Unit)? = null,
+    onReply: ((com.makefunstuff.herdr.core.chat.BlockedPrompt?, ReplyMode) -> Unit)? = null,
     /** Its long-press sheet (Open terminal, why this state, the rest), or null where it has none. */
     onMenu: (() -> Unit)? = null,
     /** What its long-press sheet offers besides the row's own actions, as TalkBack's actions. */
@@ -600,7 +600,7 @@ fun WaitingRow(
             busy != null -> Unit
             w is Waiting.Task && w.task.status == WorkStatus.Ready -> AnswerButton("Accept", HerdrIcons.Check, primary = true, enabled = true, onClick = onMerge)
             w is Waiting.Secret -> AnswerButton("Give it", HerdrIcons.KeyRound, primary = true, enabled = true, onClick = onGive)
-            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt) })
+            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt, if (asked?.prompt?.options?.indices?.any { asked.prompt.role(it) == OptionRole.TellInstead } == true) ReplyMode.Deny else ReplyMode.Custom) })
             w is Waiting.Task && w.task.status == WorkStatus.Need && w.agent != null -> Text("Answer", style = MaterialTheme.typography.labelMedium, color = c.accent)
             else -> Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp))
         }
