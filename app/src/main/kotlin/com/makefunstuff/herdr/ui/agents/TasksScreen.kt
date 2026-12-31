@@ -105,13 +105,7 @@ import kotlinx.coroutines.launch
 /** Rows a resting section shows before "more". */
 private const val FOLDED = 4
 
-/** A card as it stood when it was answered here: it stays hidden until this changes. */
-private fun sig(w: Waiting): String = when (w) {
-    is Waiting.Question -> "${w.agent.agent.stateChangeSeq}"
-    is Waiting.Task -> "${w.task.status}|${w.task.line}|${w.task.age}"
-    is Waiting.Coordinator -> "asks"
-    is Waiting.Secret -> "secret"
-}
+
 
 /** What is being said back from a card: an answer to an agent's question. */
 private sealed interface Reply {
@@ -173,12 +167,22 @@ fun TasksScreen(
     val busy = remember { mutableStateMapOf<String, String>() }
     val agents = remember(hosts) { HomeAgent.of(hosts) }
     val home = remember(agents, boards, seen, triage, push.rules) { Home.of(agents, boards, seen, triage, push.rules) }
+    /** A card as it stood when it was answered here, keyed by the live board need for tasks. */
+    fun sig(w: Waiting): String = when (w) {
+        is Waiting.Question -> "${w.agent.agent.stateChangeSeq}"
+        is Waiting.Task -> "${w.task.status}|${w.task.line}|${w.task.age}|" +
+            (boards.firstOrNull { it.machineId == w.machineId }?.work?.needs?.firstOrNull { it.task == w.task.id }?.id ?: "")
+        is Waiting.Coordinator -> "asks"
+        is Waiting.Secret -> "secret"
+    }
     val needsYou = home.needsYou.filter { handled[it.key] != sig(it) }
     // A card answered here shows again once it changed and waits anew: a task that asked again, worded the same.
     LaunchedEffect(home.needsYou) {
         // Only on the machines shown: one filtered out hasn't changed.
         val now = home.needsYou.associate { it.key to sig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
+        // Answered and refreshed out of the queue: stop suppressing the key.
+        handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
     }
     val showMachine = hosts.size > 1
 
@@ -207,7 +211,7 @@ fun TasksScreen(
                     context.toast("Answered: $label")
                 }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; askedNonce++
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++; askedNonce++
                     stagedAlways = false; stagedKey = null
                     context.toast(it.message ?: "Couldn't answer")
                 }
@@ -246,7 +250,7 @@ fun TasksScreen(
             }
                 .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++
+                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
                     refusal = Refusal(it.message ?: "Couldn't send that")
                 }
@@ -527,7 +531,7 @@ fun TasksScreen(
                                 }
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                ((listState.layoutInfo.viewportSize.height - 340.dp.toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
+                                ((listState.layoutInfo.viewportSize.height - 260.dp.toPx()).coerceAtLeast(120.dp.toPx())).toFloat() / density
                             }
                             DecisionDeck(
                                 total = deckQueue.size, current = deckIndex,

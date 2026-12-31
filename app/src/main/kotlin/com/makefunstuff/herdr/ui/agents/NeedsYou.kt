@@ -29,7 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +75,9 @@ import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
 import com.makefunstuff.herdr.ui.theme.color
 
+/** Bumped when a submission is rejected as stale, so every prompt cache re-reads the screen. */
+object PromptInvalidation { var nonce: Int by androidx.compose.runtime.mutableIntStateOf(0) }
+
 /** What a blocked agent asks, read off its screen: the question, and the menu when the app could read one. */
 data class Asked(val question: String, val prompt: BlockedPrompt?)
 
@@ -80,7 +86,7 @@ data class Asked(val question: String, val prompt: BlockedPrompt?)
 fun rememberAsked(agent: HomeAgent): Asked? {
     val container = LocalContainer.current
     val cache = remember { mutableStateMapOf<String, Asked>() }
-    val key = "${agent.key}/${agent.agent.stateChangeSeq}"
+    val key = "${agent.key}/${agent.agent.stateChangeSeq}/${PromptInvalidation.nonce}"
     LaunchedEffect(key) {
         val session = container.hosts.session(agent.machineId) ?: return@LaunchedEffect
         runCatching {

@@ -373,7 +373,7 @@ fun DecisionCard(
                     }
                 }
                 val answerRows = if (prompt != null && isSimplePrompt(prompt)) prompt.options.indices.filter { prompt.role(it) != OptionRole.Custom && prompt.role(it) != OptionRole.Chat } else emptyList()
-                if (!permission && prompt != null && answerRows.size in 1..4) {
+                if (!permission && prompt != null && answerRows.size in 1..6) {
                     val p = prompt
                     answerRows.forEach { i ->
                         OptionCard(
@@ -431,7 +431,7 @@ fun DecisionCard(
                     needCard.question.screen?.takeIf { it.isNotBlank() }?.takeIf { needCard.question.press }?.let { screen ->
                         Text(
                             screen, style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 17.sp),
-                            color = c.muted, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                            color = c.muted,
                         )
                     }
                     Text(
