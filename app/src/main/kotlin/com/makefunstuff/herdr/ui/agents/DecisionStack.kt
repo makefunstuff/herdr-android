@@ -304,12 +304,11 @@ private val TOOL_HEADER = Regex("^(bash command|(edit|create|write|read|update) 
 private val GRANT_SCOPE = Regex("always allow|don'?t ask again|future sessions|for this session|during this session", RegexOption.IGNORE_CASE)
 
 /** The option that grants permanently: its label or its described scope says so. */
-fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { idx ->
-    role(idx) == OptionRole.Always || options[idx].label.contains(GRANT_SCOPE) || options[idx].description?.contains(GRANT_SCOPE) == true
-}
+fun BlockedPrompt.grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
 
-/** Whether an option carries a permanent or session grant scope. */
-fun BlockedPrompt.isScopedOption(index: Int): Boolean = grantIndex() == index
+/** Whether an option carries a permanent or session grant scope (label or description). */
+fun BlockedPrompt.isScopedOption(index: Int): Boolean =
+    role(index) == OptionRole.Always || options[index].label.contains(GRANT_SCOPE) || options[index].description?.contains(GRANT_SCOPE) == true
 
 fun isPermission(prompt: BlockedPrompt?): Boolean =
     prompt != null && (prompt.details.any { it.startsWith("$ ") } ||
@@ -366,7 +365,7 @@ fun DecisionCard(
                     style = MaterialTheme.typography.bodyMedium, color = if (asked == null) c.muted else c.text,
                 )
                 prompt?.details?.takeIf { it.isNotEmpty() }?.let { CommandBlock(it) }
-                if (permission && alwaysIndex != null && prompt != null) {
+                if (permission && alwaysIndex != null && prompt != null && isSimplePrompt(prompt)) {
                     // Staged only: the switch records the choice; the dock's primary button
                     // submits it through the guarded answer path, so a cancelled guard
                     // never leaves a permanent allow half-applied.

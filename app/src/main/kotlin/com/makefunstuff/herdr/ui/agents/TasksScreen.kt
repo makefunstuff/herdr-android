@@ -168,6 +168,7 @@ fun TasksScreen(
     var stagedKey by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var deniedReplyKey by remember { mutableStateOf<String?>(null) }
+    var draftBackup by remember { mutableStateOf<Pair<String, String>?>(null) }
     var allDone by rememberSaveable { mutableStateOf(false) }
     var allIdle by rememberSaveable { mutableStateOf(false) }
     // Cards answered here, by key, with how they stood; and the ones whose answer is on its way.
@@ -183,21 +184,28 @@ fun TasksScreen(
         is Waiting.Coordinator -> "asks"
         is Waiting.Secret -> "secret"
     }
-    val needsYou = home.needsYou.filter { handled[it.key] != sig(it) }
+    val askedCache = remember { mutableStateMapOf<String, Asked>() }
+    /** The signature of a card as it stands now: a follow-up with a new prompt is never suppressed. */
+    fun currentSig(w: Waiting): String = when (w) {
+        is Waiting.Question -> sig(w) + "|" + askedCache["${w.agent.key}/${w.agent.agent.stateChangeSeq}"]?.prompt?.identity().orEmpty()
+        else -> sig(w)
+    }
+    val needsYou = home.needsYou.filter { handled[it.key] != currentSig(it) }
     // A card answered here shows again once it changed and waits anew: a task that asked again, worded the same.
     LaunchedEffect(handled.toMap(), home.needsYou) {
         // Only on the machines shown: one filtered out hasn't changed.
-        val now = home.needsYou.associate { it.key to sig(it) }
+        val now = home.needsYou.associate { it.key to currentSig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
         // Answered and refreshed out of the queue: stop suppressing the key.
         handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
+        // Keep only prompts for questions still waiting.
+        val live = home.needsYou.filterIsInstance<Waiting.Question>().map { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }.toSet()
+        askedCache.keys.filter { it !in live }.forEach { askedCache.remove(it) }
     }
     val showMachine = hosts.size > 1
 
     val guard = com.makefunstuff.herdr.ui.common.LocalGuard.current
     val view = LocalView.current
-
-    val askedCache = remember { mutableStateMapOf<String, Asked>() }
 
     fun press(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         if (!isSimplePrompt(prompt)) { context.toast("Answer this one in the chat"); return }
@@ -224,7 +232,7 @@ fun TasksScreen(
                 session.refresh()
             }
                 .onSuccess {
-                    handled[q.key] = sig(q)
+                    handled[q.key] = currentSig(q)
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
@@ -241,7 +249,7 @@ fun TasksScreen(
     fun answer(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
-        if (prompt.grantIndex() == index || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
+        if (prompt.isScopedOption(index) || (isPermission(prompt) && !prompt.options[index].description.isNullOrBlank())) {
             val scope = prompt.options[index].description?.takeIf { it.isNotBlank() }
                 ?: prompt.details.firstOrNull { it.startsWith("$ ") } ?: prompt.question
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
@@ -280,12 +288,13 @@ fun TasksScreen(
                 session.refresh()
                 "Sent: $text"
             }
-                .onSuccess { handled[q.key] = sig(q); if (reply == r) reply = null; context.toast(it) }
+                .onSuccess { handled[q.key] = currentSig(q); if (reply == r) reply = null; context.toast(it) }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
                     stagedAlways = false; stagedKey = null
                     if (it is com.makefunstuff.herdr.core.chat.AgentInput.DeniedButUndelivered) {
                         deniedReplyKey = "${q.key}/${q.agent.agent.stateChangeSeq}/${r.prompt?.identity()}"
+                        draftBackup = q.key to text
                         context.toast("No was sent, but your message didn't go through. Open the chat to retry.")
                         refusal = null
                     } else refusal = Refusal(it.message ?: "Couldn't send that")
@@ -750,7 +759,8 @@ fun TasksScreen(
     }
     why?.let { a -> container.hosts.session(a.machineId)?.let { ExplainSheet(it, a.agent.paneId, onDismiss = { why = null }) } }
     reply?.let { r ->
-        var text by remember(r) { mutableStateOf("") }
+        val backup = draftBackup
+        var text by remember(r) { mutableStateOf(if (backup?.first == r.item.key) backup.second else "") }
         val dismiss = { reply = null }
         val denyReply = (r as? Reply.ToAgent)?.mode == ReplyMode.Deny
         BoardPanel(
@@ -760,7 +770,12 @@ fun TasksScreen(
             onDismiss = dismiss,
             buttons = {
                 PanelCancel(dismiss)
-                PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy && deniedReplyKey != "${r.item.key}/${r.item.agent.agent.stateChangeSeq}/${r.prompt?.identity()}") { say(r, text.trim()) }
+                if (deniedReplyKey == "${r.item.key}/${r.item.agent.agent.stateChangeSeq}/${r.prompt?.identity()}") {
+                    // The denial went through; only the message needs recovery in the chat.
+                    PrimaryButton("Open chat", onClick = { reply = null; (r as? Reply.ToAgent)?.let { openDecision(it.item) } })
+                } else {
+                    PrimaryButton(if (denyReply) "Deny and send" else "Send", enabled = text.isNotBlank() && r.item.key !in busy) { say(r, text.trim()) }
+                }
             },
         ) {
             (r as? Reply.ToAgent)?.prompt?.question?.let {

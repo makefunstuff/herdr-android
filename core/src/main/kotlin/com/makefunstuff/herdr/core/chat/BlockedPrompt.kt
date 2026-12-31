@@ -213,18 +213,23 @@ data class BlockedPrompt(
                 else o.copy(row = i)
             }
 
-            val above = context(lines, start, width).filterNot { CLAUDE_TABS.containsMatchIn(it) }
+            var contextCut = false
+            val above = context(lines, start, width) { contextCut = true }.filterNot { CLAUDE_TABS.containsMatchIn(it) }
             // Completeness is about content, not position: earlier transcript lines are fine,
             // but a cropped menu with no command or target behind it is not actionable.
             val grants = rows.indices.any { i ->
                 ALWAYS.containsMatchIn(rows[i].label) || rows[i].description?.let(ALWAYS::containsMatchIn) == true
             }
-            val complete = (above.isNotEmpty() && !grants) || detailsCommand(above)
+
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
                 ?: 0
             val question = above.getOrNull(questionAt) ?: "The agent needs your answer"
             val details = above.filterIndexed { i, _ -> i != questionAt }
+            // A self-contained question names its own request; a generic "proceed?" with no
+            // command or target behind it does not.
+            val generic = question.matches(Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE))
+            val complete = !contextCut && above.isNotEmpty() && (!grants || above.size > 1 || !generic)
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
             return BlockedPrompt(question, details, rows, selected, hint, steps = tabsAbove(lines, start), multiSelect = multi, complete = complete)
         }
@@ -324,10 +329,7 @@ data class BlockedPrompt(
 
         /** The lines above the menu that explain it, joined back into sentences where they wrapped. */
         /** A command or target line in the request context (a shell line, or context beyond the question). */
-        private fun detailsCommand(above: List<String>): Boolean =
-            above.any { it.trim().startsWith("$ ") } || above.size > 1
-
-        private fun context(lines: List<String>, menuStart: Int, width: Int): List<String> {
+        private fun context(lines: List<String>, menuStart: Int, width: Int, onCut: () -> Unit = {}): List<String> {
             val picked = mutableListOf<String>()
             var i = menuStart - 1
             while (i >= 0 && picked.size < 14) {
@@ -337,6 +339,7 @@ data class BlockedPrompt(
                 picked.add(0, line)
                 i--
             }
+            if (picked.size >= 14 && i >= 0) onCut()
             val out = mutableListOf<String>()
             var prev: String? = null
             for (line in picked) {
