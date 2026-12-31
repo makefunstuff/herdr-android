@@ -363,10 +363,9 @@ fun DecisionCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                         Column(Modifier.weight(1f)) {
                             Text(prompt.options[alwaysIndex].label, style = MaterialTheme.typography.bodyMedium, color = c.strong)
-                            Text(
-                                "Don't ask again for this scope on this machine",
-                                style = MaterialTheme.typography.bodySmall, color = c.muted,
-                            )
+                            prompt.options[alwaysIndex].description?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted)
+                            }
                         }
                         Switch(
                             checked = alwaysAllow,
@@ -530,12 +529,11 @@ fun DecisionDockFor(
         is Waiting.Question -> {
             val p = asked?.prompt
             val simple = p != null && isSimplePrompt(p)
-            val permission = p != null && (p.details.any { it.startsWith("$ ") } ||
-                p.details.firstOrNull()?.let { p.details.size > 1 && TOOL_HEADER.matches(it) } == true)
+            val permission = isPermission(p)
             val actionable = if (simple) p?.approveIndex else null
             val alwaysIndex = p?.options?.indices?.firstOrNull { idx -> p.role(idx) == OptionRole.Always }
             DecisionDock(
-                denyLabel = p?.denyIndex?.takeIf { simple && (it.let { i -> p.yesNo || permission } && p.denyIndex != null) }?.let { p.shortLabel(it) } ?: "Deny",
+                denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",
                 // A "No, tell it..." choice collects words first; only a plain No submits at once.
                 onDeny = if (simple && p != null && p.denyIndex != null && (p.yesNo || permission)) {
                     val d = p.denyIndex!!
