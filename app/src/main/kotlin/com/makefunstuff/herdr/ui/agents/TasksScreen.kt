@@ -81,6 +81,7 @@ import com.makefunstuff.herdr.core.push.Alerts
 import com.makefunstuff.herdr.ui.board.BoardPanel
 import com.makefunstuff.herdr.ui.board.PanelCancel
 import com.makefunstuff.herdr.ui.board.ReadBoards
+import com.makefunstuff.herdr.ui.board.prNumberOf
 import com.makefunstuff.herdr.ui.board.rememberBoardProblems
 import com.makefunstuff.herdr.ui.board.rememberBoards
 import com.makefunstuff.herdr.ui.code.code
@@ -936,7 +937,9 @@ fun TasksScreen(
             // A hosted PR's changed-files view is the exact comparison; never substitute a
             // working-tree diff with a different base.
             val prLink = resolvedPr ?: w.task.pr
-            if (prLink.startsWith("pr:")) {
+            // Number-only references (pr:142, #142, 142) don't locate a hosted diff: open the task
+            // rather than substitute a local working-tree diff for a PR the card names.
+            if (prLink.startsWith("pr:") || (!prLink.startsWith("http") && prNumberOf(prLink) != null)) {
                 openTask(w)
                 return@launch
             }

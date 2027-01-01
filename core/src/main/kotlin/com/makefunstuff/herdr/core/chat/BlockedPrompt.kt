@@ -150,6 +150,8 @@ data class BlockedPrompt(
             CHAT.matches(label) -> OptionRole.Chat
             NO.containsMatchIn(label) && TELL.containsMatchIn(label) -> OptionRole.TellInstead
             asksAgain -> OptionRole.Always
+            // "Always deny/reject/decline/block/refuse/disallow/forbid" is a refusal in any menu.
+            ALWAYS_REFUSAL.containsMatchIn(trimmed) -> OptionRole.No
             NO.containsMatchIn(label) || (startsRefusal && hasPermissionContext()) -> OptionRole.No
             ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || trimmed.startsWith("Always", ignoreCase = true)) ->
                 if (ordinaryChoice(index)) OptionRole.Other else OptionRole.Always

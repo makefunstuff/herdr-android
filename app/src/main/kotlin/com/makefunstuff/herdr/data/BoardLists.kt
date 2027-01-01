@@ -71,13 +71,38 @@ class BoardLists(
 
     /**
      * [machineId]'s task board, read somewhere in the app while its session stood as [state]: the
-     * state from before the read, so one that answers late can't pass for a newer connection's or
-     * another source's.
+     * state from before the read, and the [boardApi] the board itself came from, so one that answers
+     * late can't pass for a newer connection's or another source's.
      */
-    fun put(machineId: String, work: WorkOverview, state: HostState) {
-        readAt[machineId] = now()
-        _lists.update { it + (machineId to Read(work, connectionId = state.connectionId, boardApi = state.boardApi)) }
-        onBoard(machineId, work)
+    fun put(machineId: String, work: WorkOverview, state: HostState, boardApi: BoardApi = state.boardApi) {
+        val recorded = record(machineId, work, state.connectionId, boardApi, state)
+        if (recorded) onBoard(machineId, work)
+    }
+
+    /** Atomically records a read if it is still this connection's and source's, and not older than a read kept. */
+    private fun record(machineId: String, work: WorkOverview, connectionId: Long, boardApi: BoardApi, current: HostState): Boolean {
+        var recorded = false
+        _lists.update { lists ->
+            val existing = lists[machineId]
+            if (!canRecord(machineId, connectionId, boardApi, current, existing)) lists
+            else {
+                recorded = true
+                readAt[machineId] = now()
+                lists + (machineId to Read(work, connectionId = connectionId, boardApi = boardApi))
+            }
+        }
+        return recorded
+    }
+
+    /**
+     * Whether a read from [connectionId] of a board [boardApi] may be recorded over [existing]:
+     * only while the session still stands on that connection and that source (a switch of board
+     * source leaves the connection id unchanged), and never over a newer connection's read.
+     */
+    private fun canRecord(machineId: String, connectionId: Long, boardApi: BoardApi, current: HostState, existing: Read?): Boolean {
+        if (connectionId != current.connectionId || boardApi::class != current.boardApi::class) return false
+        val kept = existing?.connectionId
+        return kept == null || kept <= connectionId
     }
 
     /** Whether [machineId]'s cards come from the board [state] runs now, on its connection ([Read.sameBoard]). */
@@ -103,38 +128,42 @@ class BoardLists(
     }
 
     private suspend fun read(machineId: String) {
+        val session = hosts.session(machineId) ?: return
+        // What the read starts on: a failure or a slow answer is stamped only while the session
+        // still stands on this connection and source (switching the task source keeps the id).
+        val before = session.state.value
+        val startConnection = before.connectionId
+        var originBoardApi: BoardApi = before.boardApi
+        var originConnection = startConnection
         try {
-            val session = hosts.session(machineId) ?: return
-            // Capture the connection before the request; a slower old read must not become current
-            // after a reconnect or a board-source switch. If detection changed the source on this
-            // same connection, use the detected source for the read that follows it.
-            val before = session.state.value
             val board = withTimeout(30_000) { session.awaitWorkBoard() }
+            val boardApi = board.api
             val after = session.state.value
-            val state = if (after.connectionId == before.connectionId) after else before
+            originBoardApi = boardApi
+            originConnection = if (after.connectionId == before.connectionId) after.connectionId else before.connectionId
             val work = withTimeout(30_000) { board.overview() }
-            // A slow read from an old connection, or one overtaken by a newer read, is dropped:
-            // recording it would make the newer board look stale until the next refresh.
-            if (!canRecord(state.connectionId, session.state.value.connectionId, _lists.value[machineId]?.connectionId)) {
-                return@read
-            }
-            put(machineId, work, state)
-            onRead(machineId, work.tasks)
+            val current = session.state.value
+            // Record the board under the source the board itself came from, only while the session
+            // is still on that connection and source (a switch during overview() drops this read).
+            val recorded = record(machineId, work, originConnection, boardApi, current)
+            if (recorded) onRead(machineId, work.tasks)
         } catch (e: CancellationException) {
             if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
-            failed(machineId, "The board took too long to answer")
+            failed(machineId, "The board took too long to answer", session, originConnection, originBoardApi)
         } catch (t: Throwable) {
-            failed(machineId, t.message ?: "Couldn't read the board")
+            failed(machineId, t.message ?: "Couldn't read the board", session, originConnection, originBoardApi)
         }
     }
 
-    private fun canRecord(readConnection: Long, currentConnection: Long, existing: Long?): Boolean =
-        readConnection == currentConnection && (existing == null || existing <= readConnection)
-
-    private fun failed(machineId: String, problem: String) {
+    private fun failed(machineId: String, problem: String, session: com.makefunstuff.herdr.core.host.HostSession, connectionId: Long, boardApi: BoardApi) {
+        // Only stamp a problem when this is still the connection/source that failed: a stale
+        // timeout must not mark a newer connection's or another source's read as failed.
         _lists.update { lists ->
-            val old = lists[machineId]
-            lists + (machineId to Read(old?.work, problem, old?.connectionId, old?.boardApi))
+            val old = lists[machineId] ?: return@update lists
+            val current = session.state.value
+            if (current.connectionId != connectionId || current.boardApi::class != boardApi::class) return@update lists
+            if (old.connectionId != connectionId || old.boardApi?.let { it::class } != boardApi::class) return@update lists
+            lists + (machineId to Read(old.work, problem, old.connectionId, old.boardApi))
         }
     }
 }

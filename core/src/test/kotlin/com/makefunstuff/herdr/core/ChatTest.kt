@@ -354,6 +354,11 @@ class BlockedPromptTest {
             assertEquals(null, p.grantIndex(), "no grant for $deny")
             assertEquals(1, p.denyIndex, "deny index for $deny")
         }
+        // Even where no permission word is in the question, "Always deny" is never a grant.
+        val bare = assertNotNull(BlockedPrompt.parse(" Choose an action?\n→ Always deny\n  Allow once\n"))
+        assertEquals(OptionRole.No, bare.role(0), bare.toString())
+        assertEquals(null, bare.grantIndex(), bare.toString())
+        assertEquals(0, bare.denyIndex, bare.toString())
         // The one "don't" wording that grants stays a grant (with or without its apostrophe).
         listOf("Don't ask me again", "Dont ask me again", "Do not ask again", "Don’t ask again").forEach { allow ->
             val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $allow\n  No\n"))

@@ -381,12 +381,22 @@ internal data class PrLookup(val answer: V2PrAnswer?, val conflict: Boolean)
  */
 internal fun combinePrLookups(github: com.makefunstuff.herdr.core.shepherdr.V2PullRequest?, board: V2PrAnswer?): PrLookup {
     val boardPr = board?.pr
+    val aRef = github?.let { PrRef.parse(it.url) }
+    val bRef = boardPr?.let { PrRef.parse(it.url) }
+    fun inconsistent(pr: com.makefunstuff.herdr.core.shepherdr.V2PullRequest, ref: PrRef?): Boolean =
+        (pr.number > 0 && ref != null && pr.number != ref.number) ||
+            // A github.com address that isn't a pull-request link doesn't match any number it names.
+            (pr.url.isNotBlank() && ref == null && pr.url.contains("github.com", ignoreCase = true))
+    if ((github != null && inconsistent(github, aRef)) || (boardPr != null && inconsistent(boardPr, bRef))) {
+        return PrLookup(null, conflict = true)
+    }
     if (github != null && boardPr != null) {
-        val a = PrRef.parse(github.url)
-        val b = PrRef.parse(boardPr.url)
-        val an = github.number.takeIf { it > 0 } ?: a?.number
-        val bn = boardPr.number.takeIf { it > 0 } ?: b?.number
-        val differ = (an != null && bn != null && an != bn) || (a != null && b != null && !a.repo.equals(b.repo, ignoreCase = true))
+        val an = github.number.takeIf { it > 0 } ?: aRef?.number
+        val bn = boardPr.number.takeIf { it > 0 } ?: bRef?.number
+        val differ = (an != null && bn != null && an != bn) ||
+            (aRef != null && bRef != null && !aRef.repo.equals(bRef.repo, ignoreCase = true)) ||
+            (aRef != null && bRef == null && boardPr.url.isNotBlank()) ||
+            (bRef != null && aRef == null && github.url.isNotBlank())
         if (differ) return PrLookup(null, conflict = true)
     }
     return PrLookup((github ?: boardPr)?.let { V2PrAnswer(pr = it) } ?: board, conflict = false)

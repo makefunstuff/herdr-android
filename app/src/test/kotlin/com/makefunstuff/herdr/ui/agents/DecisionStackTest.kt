@@ -171,6 +171,14 @@ class DecisionStackTest {
         assertNull(conflict.answer)
         // The same number in another repository is another pull request too.
         assertTrue(combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/gadgets/pull/142"))).conflict)
+        // A record whose own number and link disagree is a conflict, even when the other agrees with its number.
+        val selfInconsistent = combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/143")))
+        assertTrue("self-inconsistent board record", selfInconsistent.conflict)
+        assertNull(selfInconsistent.answer)
+        assertTrue(combinePrLookups(github.copy(number = 142, url = "https://github.com/acme/widgets/pull/143"), V2PrAnswer(pr = github)).conflict)
+        // A github.com URL that isn't this PR's link is not silently ignored.
+        assertTrue(combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/issues/142"))).conflict)
+        assertTrue(combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://gitlab.com/acme/widgets/pull/142"))).conflict)
         // Agreeing, GitHub's own record is the one shown; alone, each is.
         val same = combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/142", add = 1)))
         assertTrue(!same.conflict)

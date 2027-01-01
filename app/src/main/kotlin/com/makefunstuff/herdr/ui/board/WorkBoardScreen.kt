@@ -179,14 +179,14 @@ internal fun WorkBoardScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     val readNow = remember { Channel<Unit>(Channel.CONFLATED) }
 
-    /** [o], read while the session stood as [from]: one from another source or connection is not this board. */
-    fun got(o: WorkOverview, from: com.makefunstuff.herdr.core.host.HostState) {
+    /** [o], read from a board [api] while the session stood as [from]: another source or connection is dropped. */
+    fun got(o: WorkOverview, from: com.makefunstuff.herdr.core.host.HostState, api: com.makefunstuff.herdr.core.board.BoardApi) {
         val now = session.state.value
-        if (from.boardApi::class != now.boardApi::class || from.connectionId != now.connectionId) return
+        if (api::class != now.boardApi::class || from.connectionId != now.connectionId) return
         board = o
         problem = null
         loaded = true
-        container.boards.put(machineId, o, from)
+        container.boards.put(machineId, o, from, api)
         container.tally.tasks(machineId, o.tasks)
     }
 
@@ -197,16 +197,18 @@ internal fun WorkBoardScreen(
             coroutineScope {
                 launch {
                     for (x in readNow) runCatching {
+                        // The connection and source are read before the request; the board's own api
+                        // is what it came from. A reconnect during the read leaves it mismatched and dropped.
+                        val before = session.state.value
                         val b = session.awaitWorkBoard()
-                        val from = session.state.value
-                        b.overview() to from
-                    }.onSuccess { (o, from) -> got(o, from) }
+                        b.overview() to (before to b.api)
+                    }.onSuccess { (pair, origin) -> got(pair, origin.first, origin.second) }
                 }
                 while (true) {
                     try {
+                        val before = session.state.value
                         val b = session.awaitWorkBoard()
-                        val from = session.state.value
-                        b.overviews().collect { got(it, from) }
+                        b.overviews().collect { got(it, before, b.api) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
