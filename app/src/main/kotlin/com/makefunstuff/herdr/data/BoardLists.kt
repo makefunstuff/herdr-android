@@ -77,20 +77,28 @@ class BoardLists(
     fun put(machineId: String, work: WorkOverview, state: HostState, boardApi: BoardApi = state.boardApi) {
         // The live state decides whether this read is still current: `state` only names the
         // connection the read was made on (its boardApi may predate a detection done by the read).
-        val current = hosts.session(machineId)?.state?.value ?: return
-        val recorded = record(machineId, work, state.connectionId, boardApi, current)
+        val session = hosts.session(machineId) ?: return
+        val recorded = record(machineId, work, state.connectionId, boardApi, session)
         if (recorded) onBoard(machineId, work)
     }
 
     /** Atomically records a read if it is still this connection's and source's, and not older than a read kept. */
-    private fun record(machineId: String, work: WorkOverview, connectionId: Long, boardApi: BoardApi, current: HostState): Boolean {
+    private fun record(
+        machineId: String,
+        work: WorkOverview,
+        connectionId: Long,
+        boardApi: BoardApi,
+        session: com.makefunstuff.herdr.core.host.HostSession,
+    ): Boolean {
         var recorded = false
         _lists.update { lists ->
             // Reset on every attempt: update retries on contention, and a retry that rejects the
-            // read must not leave an earlier attempt's true behind.
+            // read must not leave an earlier attempt's true behind. Read the session's state live
+            // on each attempt: a source switch may have committed since the last one.
             recorded = false
+            val current = session.state.value
             val existing = lists[machineId]
-            if (!canRecord(machineId, connectionId, boardApi, current, existing)) lists
+            if (!canRecordRead(connectionId, boardApi, current, existing)) lists
             else {
                 recorded = true
                 lists + (machineId to Read(work, connectionId = connectionId, boardApi = boardApi))
@@ -113,17 +121,23 @@ class BoardLists(
         return read.sameBoard(state) && read.problem == null
     }
 
-    /** Reads every connected machine's board now, side by side; one read within [freshMs] is left as it is. */
+    /**
+     * Reads every connected machine's board now, side by side; one read within [freshMs] is left as
+     * it is. A machine whose cached board is not from its current connection and source is always read:
+     * the throttle must not hold a reconnect or a source switch back until it expires.
+     */
     suspend fun readAll(freshMs: Long = 3_000) = coroutineScope {
         val t = now()
-        hosts.hosts.value.filter { it.online && it.hasBoard && t - (readAt[it.machine.id] ?: 0L) >= freshMs }
-            .map { h -> async { read(h.machine.id) } }.awaitAll()
+        hosts.hosts.value.filter {
+            it.online && it.hasBoard && (!isCurrent(it.machine.id, it) || t - (readAt[it.machine.id] ?: 0L) >= freshMs)
+        }.map { h -> async { read(h.machine.id) } }.awaitAll()
         Unit
     }
 
-    /** Reads [machineId]'s board now, unless it was read within [freshMs]: for a screen about one machine. */
+    /** Reads [machineId]'s board now, unless its current board was read within [freshMs]: for a screen about one machine. */
     suspend fun readOne(machineId: String, freshMs: Long = 3_000) {
-        if (now() - (readAt[machineId] ?: 0L) >= freshMs) read(machineId)
+        val state = hosts.session(machineId)?.state?.value
+        if (state == null || !isCurrent(machineId, state) || now() - (readAt[machineId] ?: 0L) >= freshMs) read(machineId)
     }
 
     private suspend fun read(machineId: String) {
@@ -143,10 +157,9 @@ class BoardLists(
             originConnection = after.connectionId
             if (after.boardApi::class != boardApi::class) return
             val work = withTimeout(30_000) { board.overview() }
-            val current = session.state.value
             // Record the board under the source the board itself came from, only while the session
             // is still on that connection and source (a switch or reconnect during overview() drops it).
-            val recorded = record(machineId, work, originConnection, boardApi, current)
+            val recorded = record(machineId, work, originConnection, boardApi, session)
             if (recorded) {
                 onBoard(machineId, work)
                 onRead(machineId, work.tasks)
@@ -160,11 +173,10 @@ class BoardLists(
     }
 
     private fun failed(machineId: String, problem: String, session: com.makefunstuff.herdr.core.host.HostSession, connectionId: Long, boardApi: BoardApi) {
-        // Only stamp a problem while this is still the connection/source that failed: a stale
-        // timeout must not mark a newer connection's or another source's read as failed.
-        val current = session.state.value
-        if (current.connectionId != connectionId || current.boardApi::class != boardApi::class) return
         _lists.update { lists ->
+            // Check the session live on each attempt: a source switch may have committed meanwhile.
+            val current = session.state.value
+            if (current.connectionId != connectionId || current.boardApi::class != boardApi::class) return@update lists
             val entry = failedRead(lists[machineId], problem, connectionId, boardApi) ?: return@update lists
             lists + (machineId to entry)
         }

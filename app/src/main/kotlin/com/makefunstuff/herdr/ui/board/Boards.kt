@@ -74,7 +74,9 @@ fun ReadBoards(readNow: Channel<Unit>, everyMs: Long = 15_000) {
     val container = LocalContainer.current
     val owner = LocalLifecycleOwner.current
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
-    val ids = hosts.filter { it.online && it.hasBoard && it.machine.enabled }.joinToString(",") { it.machine.id }
+    // A reconnect or a task-source switch restarts the loop at once, rather than at the next poll.
+    val ids = hosts.filter { it.online && it.hasBoard && it.machine.enabled }
+        .joinToString(",") { "${it.machine.id}:${it.connectionId}:${it.boardApi::class.simpleName}" }
     LaunchedEffect(ids) {
         if (ids.isEmpty()) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
