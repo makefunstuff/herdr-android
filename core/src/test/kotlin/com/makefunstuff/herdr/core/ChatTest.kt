@@ -217,6 +217,32 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun omittedCommandReferenceNeedsEvidenceButSelfContainedRequestWorks() {
+        val cropped = assertNotNull(BlockedPrompt.parse(" Allow the following git command?\n→ Yes\n  No\n"))
+        assertTrue(!cropped.complete, cropped.toString())
+        assertEquals(null, cropped.directApproveIndex)
+        val selfContained = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push?\n→ Yes\n  No\n"))
+        assertTrue(selfContained.complete, selfContained.toString())
+        assertEquals(0, selfContained.directApproveIndex)
+    }
+
+    @Test
+    fun alwaysApproveInTheQuestionIsAScopedGrant() {
+        val p = assertNotNull(BlockedPrompt.parse(" Always approve git push?\n→ Yes\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun ordinaryDescriptiveYesIsNotAnAmbiguousPermission() {
+        val p = assertNotNull(BlockedPrompt.parse(" Use the shorter label?\n→ Yes, use it\n  No\n"))
+        assertTrue(!p.isAmbiguousApproval(0), p.toString())
+        assertTrue(!p.needsGuard(0), p.toString())
+    }
+
+    @Test
     fun croppedAllowQuestionNeedsEvidenceAndFolderTrustIsScoped() {
         val cropped = assertNotNull(BlockedPrompt.parse(" Allow this command?\n→ Yes\n  No\n"))
         assertTrue(!cropped.complete, cropped.toString())

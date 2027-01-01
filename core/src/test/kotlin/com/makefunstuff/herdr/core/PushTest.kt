@@ -175,6 +175,8 @@ class AlertsTest {
         val genericFolder = "/srv/repo\n Do you trust the files in this folder?\n→ Yes\n  No\n"
         val genericFolderAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", genericFolder)))
         assertEquals("always", genericFolderAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val alwaysApproveAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", " Always approve git push?\n→ Yes\n  No\n")))
+        assertEquals("always", alwaysApproveAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
         val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
         val describedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described)))
         assertTrue(describedAlert.actions.none { it.type == AlertAction.Type.Choose })

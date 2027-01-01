@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -64,6 +65,16 @@ import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Mono
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
+
+@Composable
+private fun deckHeadingStyle() = MaterialTheme.typography.headlineLarge.copy(
+    fontSize = 26.sp, lineHeight = 28.6.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+)
+
+@Composable
+private fun deckTitleStyle() = MaterialTheme.typography.titleLarge.copy(
+    fontSize = 21.sp, lineHeight = 25.2.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp,
+)
 
 /** A Decision Deck badge: compact mono, tracked, on a tint of its state colour. */
 @Composable
@@ -121,24 +132,21 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
 @Composable
 fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, heading: String? = null, emptyLabel: String = "0 LEFT") {
     val c = Herdr.colors
+    val counter = if (total == 0) emptyLabel else "${(current + 1).coerceIn(1, total)} OF $total"
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.s)) {
-        heading?.let {
-            Text(it, style = MaterialTheme.typography.titleSmall, color = c.strong, modifier = Modifier.padding(bottom = Space.xs))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            if (heading != null) {
+                Text(heading, style = deckHeadingStyle(), color = c.strong, modifier = Modifier.weight(1f))
+            } else Spacer(Modifier.weight(1f))
+            Text(counter, style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = c.muted)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(total) { i ->
-                    Box(
-                        Modifier.weight(1f).height(4.dp).clip(HerdrShapes.Pill)
-                            .background(if (i <= current) c.accent else c.line),
-                    )
-                }
+        Row(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(total) { i ->
+                Box(
+                    Modifier.weight(1f).height(4.dp).clip(HerdrShapes.Pill)
+                        .background(if (i <= current) c.accent else c.line),
+                )
             }
-            Text(
-                if (total == 0) emptyLabel else "${(current + 1).coerceIn(1, total)} OF $total",
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono),
-                color = c.muted,
-            )
         }
     }
 }
@@ -161,18 +169,28 @@ fun DecisionDeck(
 ) {
     val c = Herdr.colors
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.m)) {
-        if (total > current + 2) {
-            Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 24.dp).clip(HerdrShapes.Card).background(c.hover))
-        }
-        if (total > current + 1) {
-            Box(Modifier.fillMaxWidth().height(12.dp).padding(horizontal = 12.dp).clip(HerdrShapes.Card).background(c.card))
-        }
-        androidx.compose.runtime.key(scrollKey) {
-            androidx.compose.foundation.layout.Column(
-                Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                    .onGloballyPositioned { onContentPosition(it.positionInRoot().y) },
-            ) { content() }
+        Box(Modifier.fillMaxWidth()) {
+            if (total > current + 2) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).offset(y = 8.dp).fillMaxWidth().height(26.dp)
+                        .padding(horizontal = 18.dp).clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
+                        .background(c.hover).border(1.dp, c.line, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)),
+                )
+            }
+            if (total > current + 1) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).fillMaxWidth().height(26.dp)
+                        .padding(horizontal = 10.dp).clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                        .background(c.card).border(1.dp, c.line, RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)),
+                )
+            }
+            androidx.compose.runtime.key(scrollKey) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.fillMaxWidth().heightIn(max = maxContentHeightDp.dp)
+                        .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        .onGloballyPositioned { onContentPosition(it.positionInRoot().y) },
+                ) { content() }
+            }
         }
         Row(
             Modifier.fillMaxWidth().padding(top = Space.s),
@@ -248,9 +266,10 @@ fun DecisionDock(
 @Composable
 private fun DeckCardSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val c = Herdr.colors
+    val shape = RoundedCornerShape(Radius.xxl)
     Column(
-        modifier.fillMaxWidth().clip(HerdrShapes.Card).background(c.card)
-            .border(1.dp, c.lineStrong, HerdrShapes.Card).padding(Space.l),
+        modifier.fillMaxWidth().clip(shape).background(c.card)
+            .border(1.dp, c.lineStrong, shape).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(Space.m),
     ) { content() }
 }
@@ -460,7 +479,7 @@ fun DecisionCard(
                 }
                 Text(
                     w.task?.title ?: w.agent.agent.subtitle ?: w.agent.agent.displayName,
-                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = deckTitleStyle(), color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     asked?.question ?: "Waiting for your answer",
@@ -562,7 +581,7 @@ fun DecisionCard(
                         style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1,
                     )
                 }
-                Text(t.title, style = MaterialTheme.typography.titleMedium, color = c.strong)
+                Text(t.title, style = deckTitleStyle(), color = c.strong)
                 if (summary.isNotBlank()) {
                     Text(summary, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
@@ -614,7 +633,7 @@ fun DecisionCard(
                 DeckBadge("SECRET · ${w.ask.name}", c.red)
                 Text(
                     w.task?.title ?: "${w.space?.name ?: "A space"}'s Assistant",
-                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = deckTitleStyle(), color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 w.ask.why?.takeIf { it.isNotBlank() }?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -627,7 +646,7 @@ fun DecisionCard(
                 DeckBadge("ASSISTANT · ${w.space.name}", c.accent)
                 Text(
                     "${w.space.name}'s Assistant asks you",
-                    style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = deckTitleStyle(), color = c.strong, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text("Its question is waiting in the Assistant chat.", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 DeckFooter("Open chat" to onOpen)
@@ -739,7 +758,7 @@ fun QueueClearCard(active: Int, onFleet: () -> Unit, onNewTask: () -> Unit, modi
                 Icon(HerdrIcons.Check, null, tint = c.done, modifier = Modifier.size(20.dp))
             }
             Column {
-                Text("Queue clear", style = MaterialTheme.typography.titleMedium, color = c.strong)
+                Text("Queue clear", style = deckTitleStyle(), color = c.strong)
                 Text(
                     "All agents unblocked. $active task${if (active == 1) "" else "s"} running.",
                     style = MaterialTheme.typography.bodySmall, color = c.muted,

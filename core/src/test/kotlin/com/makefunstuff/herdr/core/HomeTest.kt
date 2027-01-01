@@ -220,6 +220,19 @@ class HomeTest {
     }
 
     @Test
+    fun multiSelectGrantCannotBypassReview() = runBlocking {
+        val screen = " Bash command\n git push\n Allow it?\n→ [ ] Always allow git push\n  [ ] Allow once\n\n ↑↓ move · space toggle · enter submit\n"
+        val prompt = BlockedPrompt.parse(screen)!!
+        assertTrue(prompt.multiSelect)
+        assertTrue(prompt.needsGuard(0))
+        val fake = Screen("blocked", screen)
+        assertFailsWith<IOException> {
+            AgentInput.tick(ClassicAgentPort(HerdrApi(fake)), "w1:p1", prompt, setOf(0), named = true)
+        }
+        assertTrue(fake.keys.isEmpty())
+    }
+
+    @Test
     fun aPlainYesDoesNotInheritAnotherOptionsGuard() = runBlocking {
         val shown = BlockedPrompt.parse(menu)!!
         val fake = Screen("blocked", menu)

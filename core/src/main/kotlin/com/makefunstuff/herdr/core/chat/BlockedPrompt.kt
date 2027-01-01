@@ -9,13 +9,14 @@ package com.makefunstuff.herdr.core.chat
  * something." row for your own words and "Chat about this".
  */
 private val GRANT_SCOPE = Regex(
-    """always allow|always trust|(?:don['’]?t|do not) ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
+    """always (allow|approve|accept|trust|proceed|continue)|(?:don['’]?t|do not) ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
     RegexOption.IGNORE_CASE,
 )
 
 private val BARE_FREQUENCY = Regex("^(always|never)$", RegexOption.IGNORE_CASE)
 private val PROMPT_CONTEXT_LINE = Regex("^(environment|working directory|cwd)\\s*:.*", RegexOption.IGNORE_CASE)
 private val PROMPT_WORKING_DIRECTORY = Regex("^(?:working directory|cwd)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
+private val OMITTED_COMMAND_REFERENCE = Regex("""(?i)\b(following|above|below)\b.*\bcommand\b|\bcommand\b.*\b(following|above|below)\b""")
 
 data class BlockedPrompt(
     val question: String,
@@ -188,7 +189,7 @@ data class BlockedPrompt(
 
     /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
     fun isAmbiguousApproval(index: Int): Boolean {
-        if (!isAffirmativeOption(index) || isScopedOption(index) || bareFrequencyChoice(index)) return false
+        if (!isPermissionRequest() || !isAffirmativeOption(index) || isScopedOption(index) || bareFrequencyChoice(index)) return false
         val label = KEY_SUFFIX.replace(options[index].label, "").trim()
         return !knownOneTimeOption(index) || label.matches(Regex("""(?i)^(allow|approve|trust)[.!]?$"""))
     }
@@ -453,7 +454,7 @@ data class BlockedPrompt(
                             (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
             }).filterNot { it in targetRawLines }
             val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
-                permissionQuestion && commandMention.containsMatchIn(question)) question else null
+                permissionQuestion && !OMITTED_COMMAND_REFERENCE.containsMatchIn(question) && commandMention.containsMatchIn(question)) question else null
             val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
             val permissionLike = grants || permissionHeading || rows.any {
                 it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))

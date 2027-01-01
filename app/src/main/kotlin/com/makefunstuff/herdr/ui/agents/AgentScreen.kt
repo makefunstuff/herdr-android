@@ -341,7 +341,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
             }
             is PromptPress.Tell -> if (asked != null) { telling = Telling(asked, p.index); reply() }
-            is PromptPress.Ticks -> if (asked != null) answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }
+            is PromptPress.Ticks -> if (asked != null) {
+                if (p.indices.any { asked.needsGuard(it) || asked.requiresExplicitReview(it) }) {
+                    context.toast("Review every selected permission scope in the terminal before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                } else answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }
+            }
             is PromptPress.Key -> {
                 keys(listOf(p.key))
                 if (p.reply) { amending = true; reply() }

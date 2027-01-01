@@ -224,35 +224,36 @@ fun TasksScreen(
     /** Watch one delivered answer briefly; never send another key while the same menu remains. */
     fun watchAnswer(q: Waiting.Question, expectedIdentity: String, expectedHandled: String) {
         scope.launch {
-            repeat(5) {
-                if (handled[q.key] != expectedHandled) return@launch
-                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
-                val found = runCatching {
+            lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                repeat(5) {
+                    if (handled[q.key] != expectedHandled) return@repeatOnLifecycle
+                    val found = runCatching {
                     val session = container.hosts.session(q.machineId) ?: return@runCatching null
                     val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
                     val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
                     val status = session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
                     Triple(prompt, status, text)
-                }.getOrNull() ?: return@repeat
-                val (prompt, status, screen) = found
-                val cacheKey = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
-                val cachedIdentity = askedCache[cacheKey]?.prompt?.identity() ?: container.promptIdentities[cacheKey]
-                if ((prompt == null && askedCache[cacheKey] != null) || (prompt != null && prompt.identity() != cachedIdentity)) {
-                    cacheAsked(cacheKey, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
+                    }.getOrNull() ?: return@repeat
+                    val (prompt, status, screen) = found
+                    val cacheKey = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
+                    val cachedIdentity = askedCache[cacheKey]?.prompt?.identity() ?: container.promptIdentities[cacheKey]
+                    if ((prompt == null && askedCache[cacheKey] != null) || (prompt != null && prompt.identity() != cachedIdentity)) {
+                        cacheAsked(cacheKey, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
+                    }
+                    if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked || prompt == null || prompt.identity() != expectedIdentity) {
+                        queueRefreshPending = false
+                        return@repeatOnLifecycle
+                    }
+                    delay(1_500)
                 }
-                if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked || prompt == null || prompt.identity() != expectedIdentity) {
+                if (handled[q.key] == expectedHandled) {
+                    handled.remove(q.key)
                     queueRefreshPending = false
-                    return@launch
+                    refusal = Refusal(
+                        "Answer sent, but the same request is still waiting. Open chat to review it; it was not sent again.",
+                        q,
+                    )
                 }
-                delay(1_500)
-            }
-            if (handled[q.key] == expectedHandled) {
-                handled.remove(q.key)
-                queueRefreshPending = false
-                refusal = Refusal(
-                    "Answer sent, but the same request is still waiting. Open chat to review it; it was not sent again.",
-                    q,
-                )
             }
         }
     }
@@ -293,6 +294,12 @@ fun TasksScreen(
     val view = LocalView.current
     var askedNonce by remember { mutableStateOf(0) }
 
+    fun invalidateAsked(q: Waiting.Question) {
+        cacheAsked("${q.agent.key}/${q.agent.agent.stateChangeSeq}", null)
+        askedNonce++
+        PromptInvalidation.nonce++
+    }
+
     fun press(q: Waiting.Question, prompt: BlockedPrompt, index: Int) {
         if (!isSimplePrompt(prompt)) { context.toast("Answer this one in the chat"); return }
         if (q.key in busy) return
@@ -327,7 +334,7 @@ fun TasksScreen(
                 }
                 .onFailure {
                     queueRefreshPending = false
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++; askedNonce++
+                    invalidateAsked(q)
                     stagedAlways = false; stagedKey = null
                     context.toast(it.message ?: "Couldn't answer")
                 }
@@ -397,7 +404,7 @@ fun TasksScreen(
                     handled[q.key] = expectedHandled; queueRefreshPending = true; watchAnswer(q, r.prompt?.identity().orEmpty(), expectedHandled); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
-                    askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
+                    invalidateAsked(q)
                     stagedAlways = false; stagedKey = null
                     when {
                         // The coroutine was cancelled after No may have gone through. Keep the
@@ -537,19 +544,21 @@ fun TasksScreen(
     // The Decision Stack queue follows the selected status filter and the search filter,
     // preserving needsYou order (waiting / ready are already hit-filtered).
     val deckQueue = needsYou
-    // One deduplicated running count, computed before the search filter: working agents
-    // (pinned included) plus board-only running tasks.
-    val agentTaskIds = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working }
-        .mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
-    val agentTitlesUnfiltered = (home.working + home.pinned).filter { it.agent.agent.agentStatus == AgentStatus.Working && it.task == null }.map { titleOf(it.agent, null) }.toSet()
-    val boardOnlyRunning = boards.flatMap { b ->
-        b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
-            .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in agentTaskIds && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
-    }
     val enabledHosts = hosts.filter { it.machine.enabled }
     val onlineIds = enabledHosts.filter { it.online }.map { it.machine.id }.toSet()
-    val activeCount = (home.working + home.pinned).filter { it.agent.machineId in onlineIds }.distinctBy { it.agent.key }
-        .count { it.agent.agent.agentStatus == AgentStatus.Working } + boardOnlyRunning.size
+    // Count work, not panes: linked agents and board rows share one machine/task identity.
+    val workingAgents = (home.working + home.pinned).filter {
+        it.agent.machineId in onlineIds && it.agent.agent.agentStatus == AgentStatus.Working
+    }
+    val linkedRunningTasks = workingAgents.mapNotNull { row -> row.task?.let { tk -> row.agent.machineId to tk.id } }.toSet()
+    val unlinkedRunningAgents = workingAgents.filter { it.task == null }.distinctBy { it.agent.machineId to it.agent.agent.paneId }
+    val agentTitlesUnfiltered = unlinkedRunningAgents.map { titleOf(it.agent, null) }.toSet()
+    val boardOnlyRunning = boards.flatMap { b ->
+        b.tasks.filter { tk -> tk.status == WorkStatus.Work || tk.status == WorkStatus.Merging }
+            .filter { (b.machineId to it.id) !in asked && (b.machineId to it.id) !in linkedRunningTasks && (b.machineId to it.title) !in agentTitlesUnfiltered && (b.machineId to it.title) !in askedTitles }
+            .map { b.machineId to it.id }
+    }.distinct()
+    val activeCount = linkedRunningTasks.size + unlinkedRunningAgents.size + boardOnlyRunning.size
     val onlineHosts = enabledHosts.filter { it.online }
     val unverifiedHosts = enabledHosts.filter {
         !it.online || !it.agentsKnown || !it.boardChecked || (it.machine.taskSource != null && !it.hasBoard)
