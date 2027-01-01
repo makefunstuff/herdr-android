@@ -44,6 +44,23 @@ class BoardLists(
 
         /** [sameSource], on the connection [state] is on: what an action on one of its cards needs. */
         fun sameBoard(state: HostState): Boolean = work != null && sameSource(state) && connectionId == state.connectionId
+
+        /**
+         * Whether this read is still the one a card opened against [state] came from: the same
+         * connection [connectionId] and the same kind of board [boardApi]. A re-read (or a reconnect)
+         * that answered since is another read, even if it is this connection's.
+         */
+        fun sameOrigin(state: HostState, connectionId: Long?, boardApi: BoardApi?): Boolean =
+            connectionId != null && boardApi != null &&
+                state.connectionId == connectionId && state.boardApi::class == boardApi::class &&
+                this.connectionId == connectionId && this.boardApi?.let { it::class } == boardApi::class
+
+        /** Whether this read still holds the unsatisfied secret ask [askId] on [chat] for need [needId]. */
+        fun hasUnsatisfiedSecret(needId: String, chat: String, askId: String): Boolean =
+            work?.needs?.any { need ->
+                need.id == needId && need.chat == chat &&
+                    need.secret?.let { it.id == askId && it.saved == null } == true
+            } == true
     }
 
     private val _lists = MutableStateFlow<Map<String, Read>>(emptyMap())

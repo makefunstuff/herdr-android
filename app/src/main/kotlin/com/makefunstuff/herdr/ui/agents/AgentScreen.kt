@@ -362,12 +362,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // The pictures are named in front of what you typed.
         val text = if (reply == null) tray.message(typed) else reply
         if (text.isEmpty() || sending || (reply == null && tray.waiting)) return
-        // A follow-up recovered after a denial was written as the next prompt, not as an answer. While
-        // the agent asks something else it stays in the box: typed into that menu, its Enter would
-        // pick whatever is highlighted there.
-        val recovered = reply == null && container.drafts.hasRecoveredFollowUp(chatKey)
+        // A follow-up (recovered after a denial, or handed over from Inspect diff & steer) was written
+        // as the next prompt, not as an answer. While the agent asks something it stays in the box:
+        // typed into that menu, its Enter would pick whatever is highlighted there.
+        val recovered = reply == null && container.drafts.hasFollowUp(chatKey)
         if (recovered && status == AgentStatus.Blocked) {
-            context.toast("Answer the agent's question first. Your recovered message stays here.")
+            context.toast("Answer the agent's question first. Your message stays here.")
             return
         }
         // You wrote: what happened while you were away is behind you.
@@ -380,7 +380,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 draft = DraftStore.afterSend(draft, typed)
                 tray.sent(pictures)
                 // Held, it goes only as a prompt ([sendHeld]).
-                container.drafts.clearRecoveredFollowUp(chatKey)
+                container.drafts.clearFollowUp(chatKey)
             }
             return
         }
@@ -408,7 +408,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 if (reply == null) {
                     draft = DraftStore.afterSend(draft, typed)
                     tray.sent(pictures)
-                    if (recovered) container.drafts.clearRecoveredFollowUp(chatKey)
+                    if (recovered) container.drafts.clearFollowUp(chatKey)
                 }
                 telling = null
                 amending = false

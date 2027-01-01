@@ -208,6 +208,19 @@ class AlertsTest {
     }
 
     @Test
+    fun aScopeOnlyGrantGetsAGuardedChoiceNotAnApprove() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ For this project\n  Deny\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+        val grant = choices.first { it.option == 0 }
+        assertEquals("For this project", grant.label)
+        assertEquals("always", grant.guard)
+        assertEquals("Deny", choices.first { it.option == 1 }.label)
+        assertEquals("", choices.first { it.option == 1 }.guard)
+        assertTrue(choices.none { it.label == "Approve" }, choices.toString())
+    }
+
+    @Test
     fun descriptiveFrequencyChoicesStayActionable() {
         val screen = " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
         val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))

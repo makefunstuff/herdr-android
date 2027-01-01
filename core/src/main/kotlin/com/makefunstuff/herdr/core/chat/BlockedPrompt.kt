@@ -130,8 +130,23 @@ data class BlockedPrompt(
             ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true) || persistenceChoice) ->
                 if (ordinaryChoice(index)) OptionRole.Other else OptionRole.Always
             YES.containsMatchIn(label) -> OptionRole.Yes
+            // "For this project" under "Do you want to proceed?": a grant whose label doesn't start with Yes.
+            scopeOnlyGrant(index) -> OptionRole.Always
             else -> OptionRole.Other
         }
+    }
+
+    /**
+     * A choice that names a scope ("For this project", "For this session", "Remember") without yes or
+     * allow in it, under a permission request. It is an affirmative grant, never an ordinary row.
+     */
+    private fun scopeOnlyGrant(index: Int): Boolean {
+        val o = options[index]
+        if (!hasPermissionContext() || ordinaryChoice(index)) return false
+        val label = o.label.replace('’', '\'')
+        if (label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel|do not|don't)\b.*"""))) return false
+        val texts = listOfNotNull(o.label, o.description).map { it.replace('’', '\'') }
+        return texts.any { ALWAYS.containsMatchIn(it) || GRANT_SCOPE.containsMatchIn(it) }
     }
 
     /** Whether an option is an affirmative choice, not a denial or a reply row. */

@@ -373,6 +373,11 @@ PATCH
         home()
         host(DEVBOX).screens += API_AGENT to " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
     }),
+    // A scope-only choice under a permission: a grant with the guard, never a one-tap approval.
+    Scene("deck-grant-scope", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git push\n Do you want to proceed?\n→ For this project\n  Deny\n"
+    }),
     Scene("deck-blanket", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n"

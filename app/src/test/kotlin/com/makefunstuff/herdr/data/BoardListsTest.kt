@@ -1,6 +1,9 @@
 package com.makefunstuff.herdr.data
 
 import com.makefunstuff.herdr.core.board.WorkOverview
+import com.makefunstuff.herdr.core.shepherdr.V2Need
+import com.makefunstuff.herdr.core.shepherdr.V2SecretAsk
+import com.makefunstuff.herdr.core.shepherdr.V2SecretLevel
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
 import com.makefunstuff.herdr.core.ssh.Machine
@@ -29,6 +32,29 @@ class BoardListsTest {
         // And no source at all is none of them.
         val none = shepherdr.copy(shepherdrVersion = null, shpPresent = false)
         assertFalse(read.sameSource(none))
+    }
+
+    @Test fun anOpenSecretBelongsToTheReadThatAskedIt() {
+        val ask = V2SecretAsk(id = "ask-1", name = "OPENAI_API_KEY", levels = listOf(V2SecretLevel("p:x", "This space")))
+        val need = V2Need(id = "need-1", chat = "p:x", secret = ask)
+        val read = BoardLists.Read(WorkOverview(emptyList(), emptyList(), needs = listOf(need)), connectionId = 2, boardApi = shepherdr.boardApi)
+        assertTrue(read.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
+        assertTrue(read.sameOrigin(shepherdr, 2, shepherdr.boardApi))
+        // A re-read on a new connection is another origin: the old destination is not written on it.
+        val reconnected = shepherdr.copy(connectionId = 3)
+        assertFalse(read.sameOrigin(reconnected, 2, shepherdr.boardApi))
+        val fresh = read.copy(connectionId = 3)
+        // The new connection's own re-read is the origin it may act on; the old capture never is.
+        assertTrue(fresh.sameOrigin(reconnected, 3, shepherdr.boardApi))
+        assertFalse(fresh.sameOrigin(shepherdr.copy(connectionId = 2), 3, shepherdr.boardApi))
+        // The board re-read without that ask (or with it saved) is not the ask the box was opened for.
+        val gone = read.copy(work = WorkOverview(emptyList(), emptyList()))
+        assertFalse(gone.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
+        assertFalse(gone.sameOrigin(reconnected, 2, shepherdr.boardApi))
+        val saved = read.copy(work = WorkOverview(emptyList(), emptyList(), needs = listOf(need.copy(secret = ask.copy(saved = "vault")))))
+        assertFalse(saved.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
+        val otherAsk = read.copy(work = WorkOverview(emptyList(), emptyList(), needs = listOf(need.copy(id = "need-2"))))
+        assertFalse(otherAsk.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
     }
 
     @Test fun afterAReconnectTheOldReadShowsButDoesNotAct() {

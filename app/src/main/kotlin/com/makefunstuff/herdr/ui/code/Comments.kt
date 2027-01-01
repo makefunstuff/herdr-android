@@ -90,12 +90,16 @@ sealed interface NoteTarget {
  * Who can get comments on [top]: the task it was opened from, when [board] (its machine's session) runs Shepherdr,
  * then the agents at work in it (the one it was opened from first).
  */
-/** Opens the originating agent's chat with feedback in its draft; sending still needs a separate tap. */
+/**
+ * Opens the originating agent's chat with feedback in its draft; sending still needs a separate tap.
+ * It is marked as a follow-up: while the agent asks something the draft waits, and Send gives it only
+ * as the next prompt, never as an answer typed into a permission menu.
+ */
 fun handoffToAgent(nav: NavController, drafts: DraftStore, spot: CodeSpot, text: String) {
     if (!spot.canHandoffToChat()) return
     val machine = spot.chatMachine ?: spot.machine
     val pane = spot.chatPane ?: spot.pane ?: return
-    drafts.add(DraftStore.agent(machine, pane), text)
+    drafts.addFollowUp(DraftStore.agent(machine, pane), text)
     nav.navigate(Routes.agent(machine, pane))
 }
 

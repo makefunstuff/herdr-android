@@ -758,6 +758,8 @@ fun DecisionDockFor(
     onChoose: ((BlockedPrompt, Int) -> Unit)?,
     onReply: ((ReplyMode) -> Unit)?,
     modifier: Modifier = Modifier,
+    /** A Ready task whose pull-request link and board disagree: no Accept, only open the task. */
+    prConflict: Boolean = false,
 ) {
     when (w) {
         is Waiting.Question -> {
@@ -795,13 +797,21 @@ fun DecisionDockFor(
                 modifier = modifier,
             )
         }
-        is Waiting.Task -> DecisionDock(
-            denyLabel = if (w.task!!.status == WorkStatus.Ready) "Not yet" else "Deny",
-            onDeny = null, onVoice = onOpen, voiceLabel = "Open chat",
-            primaryLabel = if (w.task!!.status == WorkStatus.Ready) "Accept" else "Open",
-            onPrimary = if (w.task!!.status == WorkStatus.Ready) onMerge else onOpen,
-            modifier = modifier,
-        )
+        is Waiting.Task -> {
+            val ready = w.task!!.status == WorkStatus.Ready
+            val conflict = ready && prConflict
+            DecisionDock(
+                denyLabel = if (ready) "Not yet" else "Deny",
+                onDeny = null, onVoice = onOpen, voiceLabel = "Open chat",
+                primaryLabel = when {
+                    conflict -> "Open task"
+                    ready -> "Accept"
+                    else -> "Open"
+                },
+                onPrimary = if (conflict) onOpen else if (ready) onMerge else onOpen,
+                modifier = modifier,
+            )
+        }
         is Waiting.Secret -> DecisionDock("Deny", null, onOpen, voiceLabel = "Open chat", primaryLabel = "Give it", onPrimary = onGive, modifier = modifier)
         is Waiting.Coordinator -> DecisionDock("Deny", null, onOpen, voiceLabel = "Open chat", primaryLabel = "Open", onPrimary = onOpen, modifier = modifier)
     }

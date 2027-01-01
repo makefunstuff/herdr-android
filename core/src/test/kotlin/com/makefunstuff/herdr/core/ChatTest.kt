@@ -309,6 +309,27 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun aScopeOnlyGrantUnderAPermissionNeedsTheGuard() {
+        val p = assertNotNull(BlockedPrompt.parse(" Do you want to proceed?\n→ For this project\n  Deny\n"))
+        assertEquals(OptionRole.Always, p.role(0))
+        assertTrue(p.isAffirmativeOption(0), p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertEquals(0, p.grantIndex())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+        assertEquals(OptionRole.No, p.role(1))
+        // A refusal that names a scope is still a refusal.
+        val no = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ For this project\n  No, not for this project\n"))
+        assertEquals(OptionRole.No, no.role(1))
+        assertTrue(no.needsGuard(0), no.toString())
+        // Outside a permission, "For this project" is an ordinary choice.
+        val ordinary = assertNotNull(BlockedPrompt.parse(" Where should this note be saved?\n→ For this project\n  Only here\n"))
+        assertTrue(!ordinary.isPermissionRequest(), ordinary.toString())
+        assertEquals(OptionRole.Other, ordinary.role(0))
+        assertTrue(!ordinary.needsGuard(0), ordinary.toString())
+    }
+
+    @Test
     fun scopeWordsInAnOrdinaryQuestionAreChoices() {
         val retry = assertNotNull(BlockedPrompt.parse(" Which retry policy should we use?\n→ Always retry\n  Never retry\n"))
         assertTrue(retry.complete, retry.toString())

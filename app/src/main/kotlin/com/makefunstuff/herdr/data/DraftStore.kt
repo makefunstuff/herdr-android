@@ -32,19 +32,38 @@ class DraftStore(context: Context) {
     private fun recoveredKey(chatKey: String) = "$chatKey/recovered-follow-up"
 
     /**
-     * Whether [chatKey]'s draft holds a follow-up recovered after a denial ([recoverPendingReplies],
-     * [recoverOrphanedReplies]). It was written as the agent's next prompt, not as an answer: until it
-     * is sent or erased, Send gives it to the agent only as a prompt, never typed into a question.
+     * Whether [chatKey]'s draft holds a follow-up: words written for the agent's next prompt, not as
+     * an answer to a question. Recovered denial replies and "Inspect diff & steer" handoffs are
+     * marked so. Until it is sent or erased, Send gives it to the agent only as a prompt while it is
+     * at rest, and keeps it while it asks something (typed into a menu, its Enter would pick a row).
      */
-    fun hasRecoveredFollowUp(chatKey: String): Boolean = prefs.getBoolean(recoveredKey(chatKey), false)
+    fun hasFollowUp(chatKey: String): Boolean = prefs.getBoolean(recoveredKey(chatKey), false)
 
-    /** The recovered follow-up went (or is held as a prompt): the draft is an ordinary one again. */
-    fun clearRecoveredFollowUp(chatKey: String) {
-        if (hasRecoveredFollowUp(chatKey)) prefs.edit().remove(recoveredKey(chatKey)).apply()
+    /** Kept for callers of the recovered-reply name: the same follow-up mark. */
+    fun hasRecoveredFollowUp(chatKey: String): Boolean = hasFollowUp(chatKey)
+
+    /** The follow-up went (or is held as a prompt): the draft is an ordinary one again. */
+    fun clearFollowUp(chatKey: String) {
+        if (hasFollowUp(chatKey)) prefs.edit().remove(recoveredKey(chatKey)).apply()
     }
 
-    private fun markRecoveredFollowUp(chatKey: String) {
+    fun clearRecoveredFollowUp(chatKey: String) = clearFollowUp(chatKey)
+
+    /** Marks the draft as a follow-up (see [hasFollowUp]). */
+    fun markFollowUp(chatKey: String) {
         prefs.edit().putBoolean(recoveredKey(chatKey), true).apply()
+    }
+
+    private fun markRecoveredFollowUp(chatKey: String) = markFollowUp(chatKey)
+
+    /**
+     * Adds [text] from outside the chat as the agent's next prompt: the handoff of a review comment
+     * ("Open chat draft"). It is a follow-up, so Send can never type it into a question's menu.
+     */
+    @Synchronized
+    fun addFollowUp(key: String, text: String) {
+        add(key, text)
+        markFollowUp(key)
     }
 
     /** Adds [text] to the end of the draft under [key] from outside its chat (something shared to it). */

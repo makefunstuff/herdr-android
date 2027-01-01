@@ -223,6 +223,19 @@ class HomeTest {
     }
 
     @Test
+    fun aHandoffFollowUpWaitingOnAPermissionEmitsNoTextOrKeys() = runBlocking {
+        // "Inspect diff & steer" left a comment in the chat draft; a Bash permission with Yes
+        // highlighted is up. Sending the draft must not reach the terminal in any form.
+        val permission = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+        val blocked = Screen("blocked", permission)
+        assertFailsWith<AgentInput.StillAsking> {
+            AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(blocked)), "w1:p1", "Please add a test for the retry case.")
+        }
+        assertTrue(blocked.calls.none { it == "pane.send_text" || it == "agent.prompt" || it == "agent.send_keys" || it == "pane.send_keys" }, blocked.calls.toString())
+        assertTrue(blocked.keys.isEmpty())
+    }
+
+    @Test
     fun aPromptOnlyMessageIsNeverTypedIntoAQuestion() = runBlocking {
         // A follow-up recovered after a denial, while another menu is up: nothing reaches the pane.
         val asking = Screen("blocked", menu)
