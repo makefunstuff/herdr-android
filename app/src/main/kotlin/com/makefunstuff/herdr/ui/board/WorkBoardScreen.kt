@@ -215,9 +215,9 @@ internal fun WorkBoardScreen(
                             delay(500)
                             continue
                         }
-                        // Read the session state as each snapshot arrives: the flow reconnects on
-                        // its own, so the state from before the flow could stay stale forever.
-                        b.overviews().collect { snapshot -> got(snapshot, session.state.value, b.api) }
+                        // The effect's keys include the connection and source: a reconnect cancels
+                        // and restarts it, so this snapshot's origin cannot go stale across one.
+                        b.overviews().collect { snapshot -> got(snapshot, from, b.api) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {

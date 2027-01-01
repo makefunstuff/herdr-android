@@ -86,14 +86,17 @@ class BoardLists(
     private fun record(machineId: String, work: WorkOverview, connectionId: Long, boardApi: BoardApi, current: HostState): Boolean {
         var recorded = false
         _lists.update { lists ->
+            // Reset on every attempt: update retries on contention, and a retry that rejects the
+            // read must not leave an earlier attempt's true behind.
+            recorded = false
             val existing = lists[machineId]
             if (!canRecord(machineId, connectionId, boardApi, current, existing)) lists
             else {
                 recorded = true
-                readAt[machineId] = now()
                 lists + (machineId to Read(work, connectionId = connectionId, boardApi = boardApi))
             }
         }
+        if (recorded) readAt[machineId] = now()
         return recorded
     }
 
@@ -106,7 +109,8 @@ class BoardLists(
     /** Whether [machineId]'s last successful read belongs to this exact connection and board source. */
     fun isCurrent(machineId: String, state: HostState): Boolean {
         val read = _lists.value[machineId] ?: return false
-        return read.work != null && read.problem == null && read.connectionId == state.connectionId && read.boardApi == state.boardApi
+        // By source class, not version: a Shepherdr update on this connection is still its board.
+        return read.sameBoard(state) && read.problem == null
     }
 
     /** Reads every connected machine's board now, side by side; one read within [freshMs] is left as it is. */

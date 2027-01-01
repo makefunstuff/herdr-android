@@ -448,8 +448,6 @@ internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionP
         overviewRef != null && lookupRef != null && !overviewRef.repo.equals(lookupRef.repo, ignoreCase = true) -> true
         overviewRef != null && lookupRef == null && lookup.url.isNotBlank() -> true
         // Two bare addresses to compare: only when the lookup names one, and neither is a bare number.
-        overviewRef == null && lookupRef == null && !bareOverviewNumber && lookup.url.isNotBlank() &&
-            overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
         overviewRef == null && !bareOverviewNumber && lookup.url.isNotBlank() &&
             overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
         else -> false
