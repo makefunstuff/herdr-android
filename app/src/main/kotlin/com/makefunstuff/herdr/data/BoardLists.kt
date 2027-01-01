@@ -108,8 +108,6 @@ class BoardLists(
         return recorded
     }
 
-    private fun canRecord(machineId: String, connectionId: Long, boardApi: BoardApi, current: HostState, existing: Read?): Boolean =
-        canRecordRead(connectionId, boardApi, current, existing)
 
     /** Whether [machineId]'s cards come from the board [state] runs now, on its connection ([Read.sameBoard]). */
     fun sameBoard(machineId: String, state: HostState): Boolean = _lists.value[machineId]?.sameBoard(state) == true

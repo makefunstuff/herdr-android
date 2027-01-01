@@ -148,7 +148,7 @@ fun TasksScreen(
     listState: LazyListState = rememberLazyListState(),
 ) {
     val container = LocalContainer.current
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val panes = LocalPanes.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -745,8 +745,8 @@ fun TasksScreen(
     )
     var shown by rememberSaveable { mutableStateOf(TaskFilter.All) }
     fun on(f: TaskFilter) = stackMode || shown == TaskFilter.All || shown == f
-    // The Decision Stack queue follows the selected status filter and the search filter,
-    // preserving needsYou order (waiting / ready are already hit-filtered).
+    // The Decision Stack shows every decision in needsYou order, whatever the status filter or
+    // search says (that filter narrows only the List view's rows).
     val deckQueue = needsYou
     val enabledHosts = hosts.filter { it.machine.enabled }
     val onlineIds = enabledHosts.filter { it.online }.map { it.machine.id }.toSet()
