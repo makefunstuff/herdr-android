@@ -379,15 +379,16 @@ internal data class PrLookup(val answer: V2PrAnswer?, val conflict: Boolean)
  * same pull request: the board moving on to another (#143 where the link still says #142) is a
  * conflict, and neither one's checks or counts are shown with the other's task.
  */
+internal fun isInconsistentPr(pr: com.makefunstuff.herdr.core.shepherdr.V2PullRequest, ref: PrRef? = PrRef.parse(pr.url)): Boolean =
+    (pr.number > 0 && ref != null && pr.number != ref.number) ||
+        // A github.com address that isn't a pull-request link doesn't match any number it names.
+        (pr.url.isNotBlank() && ref == null && pr.url.contains("github.com", ignoreCase = true))
+
 internal fun combinePrLookups(github: com.makefunstuff.herdr.core.shepherdr.V2PullRequest?, board: V2PrAnswer?): PrLookup {
     val boardPr = board?.pr
     val aRef = github?.let { PrRef.parse(it.url) }
     val bRef = boardPr?.let { PrRef.parse(it.url) }
-    fun inconsistent(pr: com.makefunstuff.herdr.core.shepherdr.V2PullRequest, ref: PrRef?): Boolean =
-        (pr.number > 0 && ref != null && pr.number != ref.number) ||
-            // A github.com address that isn't a pull-request link doesn't match any number it names.
-            (pr.url.isNotBlank() && ref == null && pr.url.contains("github.com", ignoreCase = true))
-    if ((github != null && inconsistent(github, aRef)) || (boardPr != null && inconsistent(boardPr, bRef))) {
+    if ((github != null && isInconsistentPr(github, aRef)) || (boardPr != null && isInconsistentPr(boardPr, bRef))) {
         return PrLookup(null, conflict = true)
     }
     if (github != null && boardPr != null) {
@@ -422,15 +423,11 @@ internal fun prAcceptProblem(expectedPr: String, fresh: V2PrAnswer?): PrAcceptPr
     if (expectedPr.isBlank()) return null
     if (fresh == null || fresh.error != null) return PrAcceptProblem.Unverified
     val pr = fresh.pr ?: return if (fresh.why != null) PrAcceptProblem.Missing else PrAcceptProblem.Unverified
-    // A lookup whose own number and link disagree is no answer to rely on, whatever the card had.
-    val ref = PrRef.parse(pr.url)
-    if (pr.number > 0 && ref != null && pr.number != ref.number) return PrAcceptProblem.Conflict
-    // A card that had only a number (`#142`, `pr:142`): the board's PR number is what can be compared.
-    val numberOnly = expectedPr.trim().removePrefix("#").removePrefix("pr:").takeIf { expectedPr.startsWith("pr:") || expectedPr.trim().startsWith("#") }
-    if (numberOnly != null && numberOnly.matches(Regex("""^\d+$"""))) {
-        val freshNumber = pr.number.takeIf { it > 0 }?.toString() ?: PrRef.parse(pr.url)?.number?.toString()
-        return if (freshNumber == numberOnly) null else PrAcceptProblem.Conflict
-    }
+    // A lookup whose own number and link disagree (or whose github.com link isn't a PR) is no
+    // answer to rely on, whatever the card had.
+    if (isInconsistentPr(pr)) return PrAcceptProblem.Conflict
+    // A card showing a github.com address that isn't a pull-request link has no PR to accept against.
+    if (expectedPr.contains("github.com", ignoreCase = true) && PrRef.parse(expectedPr) == null) return PrAcceptProblem.Conflict
     return if (resolveDecisionPr(expectedPr, fresh).conflict) PrAcceptProblem.Conflict else null
 }
 
@@ -441,8 +438,8 @@ internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionP
     val overviewRef = PrRef.parse(overview)
     val lookupRef = PrRef.parse(lookup?.url.orEmpty())
     val lookupNumber = lookup?.number?.takeIf { it > 0 }?.toString() ?: lookupRef?.number?.toString()
-    val inconsistentLookup = lookup != null && lookup.number > 0 && lookupRef != null && lookup.number != lookupRef.number
-    val bareOverviewNumber = overview.trim().removePrefix("#").matches(Regex("""^\d+$"""))
+    val inconsistentLookup = lookup != null && isInconsistentPr(lookup, lookupRef)
+    val bareOverviewNumber = overview.trim().removePrefix("#").removePrefix("pr:").matches(Regex("""^\d+$"""))
     val conflict = when {
         inconsistentLookup -> true
         overview.isBlank() || lookup == null -> false
@@ -450,8 +447,11 @@ internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionP
         overviewNumber != lookupNumber -> true
         overviewRef != null && lookupRef != null && !overviewRef.repo.equals(lookupRef.repo, ignoreCase = true) -> true
         overviewRef != null && lookupRef == null && lookup.url.isNotBlank() -> true
-        overviewRef == null && lookupRef == null && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
-        overviewRef == null && !bareOverviewNumber && overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
+        // Two bare addresses to compare: only when the lookup names one, and neither is a bare number.
+        overviewRef == null && lookupRef == null && !bareOverviewNumber && lookup.url.isNotBlank() &&
+            overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
+        overviewRef == null && !bareOverviewNumber && lookup.url.isNotBlank() &&
+            overview.trimEnd('/') != lookup.url.trimEnd('/') -> true
         else -> false
     }
     val useLookup = lookup != null && !conflict

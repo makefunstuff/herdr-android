@@ -58,7 +58,10 @@ fun rememberBoardProblems(): List<Pair<String, String>> {
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val lists by container.boards.lists.collectAsStateWithLifecycle()
     return remember(hosts, lists) {
-        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h -> lists[h.machine.id]?.problem?.let { h.machine.label to it } }
+        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h ->
+            // A failure from the machine's previous board source doesn't linger after a switch.
+            lists[h.machine.id]?.takeIf { it.sameSource(h) }?.problem?.let { h.machine.label to it }
+        }
     }
 }
 

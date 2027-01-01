@@ -191,24 +191,33 @@ internal fun WorkBoardScreen(
     }
 
     // Followed while the screen is in front: the live link's snapshots, and a read now after an action.
-    LaunchedEffect(machineId, state.online, sourceKind) {
+    LaunchedEffect(machineId, state.online, state.connectionId, sourceKind) {
         if (!state.online) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             coroutineScope {
                 launch {
                     for (x in readNow) runCatching {
-                        // The connection and source are read before the request; the board's own api
-                        // is what it came from. A reconnect during the read leaves it mismatched and dropped.
-                        val before = session.state.value
                         val b = session.awaitWorkBoard()
-                        b.overview() to (before to b.api)
-                    }.onSuccess { (pair, origin) -> got(pair, origin.first, origin.second) }
+                        val from = session.state.value
+                        if (from.boardApi::class != b.api::class) return@runCatching null
+                        val o = b.overview()
+                        // A reconnect or source switch while it read makes this answer unusable.
+                        val after = session.state.value
+                        if (after.connectionId != from.connectionId || after.boardApi::class != b.api::class) null
+                        else Triple(o, from, b.api)
+                    }.onSuccess { r -> if (r != null) got(r.first, r.second, r.third) }
                 }
                 while (true) {
                     try {
-                        val before = session.state.value
                         val b = session.awaitWorkBoard()
-                        b.overviews().collect { got(it, before, b.api) }
+                        val from = session.state.value
+                        if (from.boardApi::class != b.api::class) {
+                            delay(500)
+                            continue
+                        }
+                        // Read the session state as each snapshot arrives: the flow reconnects on
+                        // its own, so the state from before the flow could stay stale forever.
+                        b.overviews().collect { snapshot -> got(snapshot, session.state.value, b.api) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {

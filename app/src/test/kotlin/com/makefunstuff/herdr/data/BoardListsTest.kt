@@ -7,6 +7,7 @@ import com.makefunstuff.herdr.core.shepherdr.V2SecretLevel
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
 import com.makefunstuff.herdr.core.ssh.Machine
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,6 +56,46 @@ class BoardListsTest {
         assertFalse(saved.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
         val otherAsk = read.copy(work = WorkOverview(emptyList(), emptyList(), needs = listOf(need.copy(id = "need-2"))))
         assertFalse(otherAsk.hasUnsatisfiedSecret("need-1", "p:x", "ask-1"))
+    }
+
+    @Test fun postDetectionPutIsRecordedButStalePutIsNot() {
+        // awaitWorkBoard() detected Shepherdr on this connection: the caller's pre-read state had
+        // boardApi None, but the read is current against the live state.
+        val detected = shepherdr.copy(connectionId = 2)
+        assertTrue(canRecordRead(2, detected.boardApi, detected, null))
+        // A read from the old connection is dropped after a reconnect, even with the same source.
+        assertFalse(canRecordRead(2, detected.boardApi, detected.copy(connectionId = 3), null))
+        // A read from the old source is dropped after a source switch on the same connection.
+        val switched = detected.copy(machine = machine.copy(taskSource = Machine.TASK_SHP))
+        assertFalse(canRecordRead(2, detected.boardApi, switched, null))
+        // Never overwrite a newer connection's read.
+        assertFalse(canRecordRead(2, detected.boardApi, detected, BoardLists.Read(WorkOverview(emptyList(), emptyList()), connectionId = 3)))
+    }
+
+    @Test fun failuresAreKeptForTheCurrentOriginAndNeverOlder() {
+        val api = shepherdr.boardApi
+        // A first read failing has no board to show, but its problem is recorded.
+        val first = failedRead(null, "timeout", 2, api)!!
+        assertEquals(null, first.work)
+        assertEquals("timeout", first.problem)
+        assertEquals(2L, first.connectionId)
+        assertFalse(first.sameBoard(shepherdr))
+        // A failure on the connection that produced the read keeps that board, with the problem.
+        val kept = failedRead(read, "timeout", 2, api)!!
+        assertTrue(kept.work === read.work)
+        assertEquals("timeout", kept.problem)
+        assertEquals(2L, kept.connectionId)
+        // A failure after reconnect keeps the older board for display, still read-only.
+        val older = failedRead(read, "timeout", 3, api)!!
+        assertEquals(2L, older.connectionId)
+        assertEquals("timeout", older.problem)
+        assertFalse(older.sameBoard(shepherdr.copy(connectionId = 3)))
+        // A failure of another board source shows no task board at all.
+        val other = failedRead(read, "timeout", 2, com.makefunstuff.herdr.core.board.BoardApi.Shp)!!
+        assertEquals(null, other.work)
+        assertEquals("timeout", other.problem)
+        // An old connection's failure never marks a newer read as failed.
+        assertEquals(null, failedRead(BoardLists.Read(read.work, null, connectionId = 3, boardApi = api), "timeout", 2, api))
     }
 
     @Test fun afterAReconnectTheOldReadShowsButDoesNotAct() {

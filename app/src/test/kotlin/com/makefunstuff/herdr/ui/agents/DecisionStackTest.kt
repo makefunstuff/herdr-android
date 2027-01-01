@@ -158,6 +158,18 @@ class DecisionStackTest {
         val inconsistent = V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/143"))
         assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("#142", inconsistent))
         assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("pr:142", inconsistent))
+        // A non-PR github.com link is not a PR in either the lookup or the card.
+        val issue = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/issues/142")
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem(url, V2PrAnswer(pr = issue)))
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("#142", V2PrAnswer(pr = issue)))
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("https://github.com/acme/widgets/issues/142", ok))
+        assertTrue("non-PR github link as lookup", resolveDecisionPr("#142", V2PrAnswer(pr = issue)).conflict)
+        // #142 or pr:142 against a lookup with (or without) a link is not a conflict; a bare
+        // lookup without a URL only compares its number.
+        assertEquals("pr:142", resolveDecisionPr("#142", V2PrAnswer(pr = V2PullRequest(number = 142))).link)
+        assertTrue(!resolveDecisionPr("#142", V2PrAnswer(pr = V2PullRequest(number = 142, url = ""))).conflict)
+        assertTrue(!resolveDecisionPr("pr:142", ok).conflict)
+        assertTrue(!resolveDecisionPr("142", V2PrAnswer(pr = V2PullRequest(number = 142))).conflict)
         // An empty expected PR (the card showed none) has nothing to verify.
         assertEquals(null, prAcceptProblem("", V2PrAnswer(why = "This task has no pull request.")))
     }
