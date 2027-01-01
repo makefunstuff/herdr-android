@@ -113,6 +113,11 @@ class BoardLists(
             val after = session.state.value
             val state = if (after.connectionId == before.connectionId) after else before
             val work = withTimeout(30_000) { board.overview() }
+            // A slow read from an old connection, or one overtaken by a newer read, is dropped:
+            // recording it would make the newer board look stale until the next refresh.
+            if (!canRecord(state.connectionId, session.state.value.connectionId, _lists.value[machineId]?.connectionId)) {
+                return@read
+            }
             put(machineId, work, state)
             onRead(machineId, work.tasks)
         } catch (e: CancellationException) {
@@ -122,6 +127,9 @@ class BoardLists(
             failed(machineId, t.message ?: "Couldn't read the board")
         }
     }
+
+    private fun canRecord(readConnection: Long, currentConnection: Long, existing: Long?): Boolean =
+        readConnection == currentConnection && (existing == null || existing <= readConnection)
 
     private fun failed(machineId: String, problem: String) {
         _lists.update { lists ->

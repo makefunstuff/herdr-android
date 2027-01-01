@@ -655,8 +655,15 @@ fun TasksScreen(
                             fresh.question.choices[k].label == card.question.choices[k].label &&
                                 fresh.question.choices[k].description == card.question.choices[k].description
                         }
-                    if (fresh.question.title != card.question.title || fresh.question.multi != card.question.multi ||
-                        fresh.task != card.task || fresh.space != card.space || fresh.replyTo != card.replyTo || !sameChoices) {
+                    val shown = card.question
+                    val now = fresh.question
+                    val sameCard = now.title == shown.title && now.kind == shown.kind && now.multi == shown.multi &&
+                        now.press == shown.press && now.always == shown.always && now.noteRequiredFor == shown.noteRequiredFor &&
+                        now.asks == shown.asks && now.screen == shown.screen && sameChoices &&
+                        fresh.task == card.task && fresh.space == card.space && fresh.replyTo == card.replyTo &&
+                        fresh.chat == card.chat
+                    // A card already answered, sent or closed is not answered again.
+                    if (!sameCard || now.sent != null || now.said != null || now.closed != null || now.via != null) {
                         error("${w.task.name}'s question changed, so nothing was sent.")
                     }
                 },
@@ -832,8 +839,9 @@ fun TasksScreen(
     var readyEvidence by remember(deckTaskKey) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
     var prAnswer by remember(deckTaskKey) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
     var prLookupState by remember(deckTaskKey) { mutableStateOf(PrLookupState.Loading) }
-    // The pull request the card shows (its link, or the lookup's when the overview has none yet).
-    val deckExpectedPr = deckTask?.let { resolveDecisionPr(it.task.pr, prAnswer).link.ifBlank { it.task.pr } }.orEmpty()
+    // The pull request the deck card shows (its link, or the lookup's when the overview has none
+    // yet). Only for the deck: List mode must verify each tapped card's own task, never this one's.
+    val deckExpectedPr = if (deckShown) deckTask?.let { resolveDecisionPr(it.task.pr, prAnswer).link.ifBlank { it.task.pr } }.orEmpty() else ""
     LaunchedEffect(deckShown, deckTaskKey) {
         readyEvidence = null
         prAnswer = null
@@ -1185,7 +1193,7 @@ fun TasksScreen(
                         }
                     },
                     onGive = { if (w is Waiting.Secret) openSecret(w) },
-                    onMerge = { if (w is Waiting.Task) merge(w, w.task, deckExpectedPr) },
+                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                     onReply = { prompt, mode -> if (w is Waiting.Question) if (prompt != null) reply = Reply.ToAgent(w, prompt, mode) else openDecision(w) },
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },

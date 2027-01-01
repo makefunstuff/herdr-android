@@ -412,6 +412,9 @@ internal fun prAcceptProblem(expectedPr: String, fresh: V2PrAnswer?): PrAcceptPr
     if (expectedPr.isBlank()) return null
     if (fresh == null || fresh.error != null) return PrAcceptProblem.Unverified
     val pr = fresh.pr ?: return if (fresh.why != null) PrAcceptProblem.Missing else PrAcceptProblem.Unverified
+    // A lookup whose own number and link disagree is no answer to rely on, whatever the card had.
+    val ref = PrRef.parse(pr.url)
+    if (pr.number > 0 && ref != null && pr.number != ref.number) return PrAcceptProblem.Conflict
     // A card that had only a number (`#142`, `pr:142`): the board's PR number is what can be compared.
     val numberOnly = expectedPr.trim().removePrefix("#").removePrefix("pr:").takeIf { expectedPr.startsWith("pr:") || expectedPr.trim().startsWith("#") }
     if (numberOnly != null && numberOnly.matches(Regex("""^\d+$"""))) {

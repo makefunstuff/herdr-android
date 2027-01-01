@@ -154,6 +154,10 @@ class DecisionStackTest {
         assertEquals(PrAcceptProblem.Missing, prAcceptProblem(url, V2PrAnswer(why = "This task has no pull request.")))
         assertEquals(PrAcceptProblem.Unverified, prAcceptProblem(url, V2PrAnswer()))
         assertEquals(PrAcceptProblem.Conflict, prAcceptProblem(url, V2PrAnswer(pr = V2PullRequest(number = 143, url = "https://github.com/acme/widgets/pull/143"))))
+        // A lookup whose number and link disagree is a conflict even against a number-only card.
+        val inconsistent = V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/143"))
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("#142", inconsistent))
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem("pr:142", inconsistent))
         // An empty expected PR (the card showed none) has nothing to verify.
         assertEquals(null, prAcceptProblem("", V2PrAnswer(why = "This task has no pull request.")))
     }
