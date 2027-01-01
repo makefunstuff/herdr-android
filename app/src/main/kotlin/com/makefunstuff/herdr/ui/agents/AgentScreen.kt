@@ -366,7 +366,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // as the next prompt, not as an answer. While the agent asks something it stays in the box:
         // typed into that menu, its Enter would pick whatever is highlighted there.
         val recovered = reply == null && container.drafts.hasFollowUp(chatKey)
-        if (recovered && status == AgentStatus.Blocked) {
+        // An explicit "No, tell it…" (telling) sends No first and then the words as the next prompt
+        // (AgentInput.refuseAndTell), which is safe with a follow-up draft; only a raw send or an
+        // implicit "Type something" answer would be typed into the menu.
+        if (recovered && status == AgentStatus.Blocked && telling == null) {
             context.toast("Answer the agent's question first. Your message stays here.")
             return
         }

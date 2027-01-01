@@ -400,6 +400,27 @@ internal fun needsPrLookup(overview: String, body: com.makefunstuff.herdr.core.s
     return overview.isBlank() || numberedOnly || body?.diff == null || body?.checks?.text.isNullOrBlank()
 }
 
+/** Why a Ready task's pull request cannot be confirmed against the board before accepting it. */
+internal enum class PrAcceptProblem { Unverified, Missing, Conflict }
+
+/**
+ * Whether the board's pull-request answer still supports accepting the task whose card displayed
+ * [expectedPr]. Null when the board agrees (or the card showed no PR to verify). A failed lookup,
+ * a board that says the task has no pull request, and a different PR all block the Accept.
+ */
+internal fun prAcceptProblem(expectedPr: String, fresh: V2PrAnswer?): PrAcceptProblem? {
+    if (expectedPr.isBlank()) return null
+    if (fresh == null || fresh.error != null) return PrAcceptProblem.Unverified
+    val pr = fresh.pr ?: return if (fresh.why != null) PrAcceptProblem.Missing else PrAcceptProblem.Unverified
+    // A card that had only a number (`#142`, `pr:142`): the board's PR number is what can be compared.
+    val numberOnly = expectedPr.trim().removePrefix("#").removePrefix("pr:").takeIf { expectedPr.startsWith("pr:") || expectedPr.trim().startsWith("#") }
+    if (numberOnly != null && numberOnly.matches(Regex("""^\d+$"""))) {
+        val freshNumber = pr.number.takeIf { it > 0 }?.toString() ?: PrRef.parse(pr.url)?.number?.toString()
+        return if (freshNumber == numberOnly) null else PrAcceptProblem.Conflict
+    }
+    return if (resolveDecisionPr(expectedPr, fresh).conflict) PrAcceptProblem.Conflict else null
+}
+
 /** One PR identity for the badge, statistics and inspection; conflicting lookup data is not a fallback. */
 internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionPrIdentity {
     val lookup = answer?.pr

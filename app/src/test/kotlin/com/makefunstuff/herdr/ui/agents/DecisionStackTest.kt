@@ -141,6 +141,24 @@ class DecisionStackTest {
     }
 
     @Test
+    fun acceptNeedsTheBoardToAgreeOnTheDisplayedPr() {
+        val url = "https://github.com/acme/widgets/pull/142"
+        val ok = V2PrAnswer(pr = V2PullRequest(number = 142, url = url, add = 3))
+        assertEquals(null, prAcceptProblem(url, ok))
+        assertEquals(null, prAcceptProblem("pr:142", ok))
+        assertEquals(null, prAcceptProblem("", ok))
+        assertEquals(null, prAcceptProblem("", null))
+        // Failed lookup, a board that says no PR, and a different PR all block.
+        assertEquals(PrAcceptProblem.Unverified, prAcceptProblem(url, null))
+        assertEquals(PrAcceptProblem.Unverified, prAcceptProblem(url, V2PrAnswer(error = "GitHub didn't answer")))
+        assertEquals(PrAcceptProblem.Missing, prAcceptProblem(url, V2PrAnswer(why = "This task has no pull request.")))
+        assertEquals(PrAcceptProblem.Unverified, prAcceptProblem(url, V2PrAnswer()))
+        assertEquals(PrAcceptProblem.Conflict, prAcceptProblem(url, V2PrAnswer(pr = V2PullRequest(number = 143, url = "https://github.com/acme/widgets/pull/143"))))
+        // An empty expected PR (the card showed none) has nothing to verify.
+        assertEquals(null, prAcceptProblem("", V2PrAnswer(why = "This task has no pull request.")))
+    }
+
+    @Test
     fun twoLookupsNamingDifferentPullRequestsConflict() {
         val github = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/142", add = 86)
         val moved = V2PrAnswer(pr = V2PullRequest(number = 143, url = "https://github.com/acme/widgets/pull/143", add = 3))

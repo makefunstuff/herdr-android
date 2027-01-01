@@ -23,7 +23,16 @@ private val APPROVAL_LEADING = Regex("""^(yes|allow|approve|trust|continue|ok)\b
 private val IMPERATIVE_APPROVAL = Regex("""^(confirm|grant|run|execute|apply|enable)\b.*""", RegexOption.IGNORE_CASE)
 /** Options that are not approvals even on a permission prompt: exits, refusals and info rows. */
 private val NON_APPROVAL_LEADING = Regex(
-    """^(back|exit|quit|cancel|close|deny|reject|decline|no|don't|do not|chat|view|show|diff|history|details|preview|skip|not now|keep|edit|modify|explain|help|settings|open|copy|why)\b""",
+    """^(back|exit|quit|cancel|close|deny|reject|decline|no|don'?t|do not|never|refuse|block|disallow|forbid|always\s+(?:deny|reject|decline|block|refuse|disallow|forbid)|chat|view|show|diff|history|details|preview|skip|not now|keep|edit|modify|explain|help|settings|open|copy|why)\b""",
+    RegexOption.IGNORE_CASE,
+)
+/** Ways a menu says no, including the ones that mention a scope ("Never allow", "Always deny", "Block for this session"). */
+private val REFUSAL_LEADING = Regex(
+    """^(no|deny|reject|decline|cancel|don'?t|do not|never|refuse|block|disallow|forbid)\b""",
+    RegexOption.IGNORE_CASE,
+)
+private val ALWAYS_REFUSAL = Regex(
+    """^always\s+(?:deny|reject|decline|block|refuse|disallow|forbid)\b""",
     RegexOption.IGNORE_CASE,
 )
 private val TOOL_HEADER_LINE = Regex("""^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$""", RegexOption.IGNORE_CASE)
@@ -129,17 +138,20 @@ data class BlockedPrompt(
         // Straight apostrophes for matching, so Claude's curly "Don’t" is a refusal too.
         val label = options[index].label.replace('’', '\'')
         val trimmed = label.trim()
-        val startsRefusal = trimmed.matches(Regex("""(?i)^(no|deny|reject|decline|cancel|don't|do not)\b.*$"""))
+        // The extra refusal words ("never", "refuse", "block", "always deny") are refusals only
+        // under a permission: "Never retry" under an ordinary question is just a choice.
+        val startsRefusal = REFUSAL_LEADING.containsMatchIn(trimmed) || ALWAYS_REFUSAL.containsMatchIn(trimmed)
         // "Don't ask me again" is a grant; "Don't allow for this session" / "Do not allow
-        // permanently" / "Don't remember" are refusals that merely mention a scope.
-        val asksAgain = trimmed.matches(Regex("""(?i)^(?:don't|do not) ask (?:me )?again\b.*$"""))
-        val persistenceChoice = ALWAYS.containsMatchIn(label) && (!startsRefusal || asksAgain)
+        // permanently" / "Never allow for this project" / "Always deny" / "Block for this session"
+        // are refusals that merely mention a scope.
+        val asksAgain = trimmed.matches(Regex("""(?i)^(?:don'?t|do not) ask (?:me )?again\b.*$"""))
         return when {
             CUSTOM.matches(label) -> OptionRole.Custom
             CHAT.matches(label) -> OptionRole.Chat
             NO.containsMatchIn(label) && TELL.containsMatchIn(label) -> OptionRole.TellInstead
-            NO.containsMatchIn(label) && !persistenceChoice -> OptionRole.No
-            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true) || persistenceChoice) ->
+            asksAgain -> OptionRole.Always
+            NO.containsMatchIn(label) || (startsRefusal && hasPermissionContext()) -> OptionRole.No
+            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || trimmed.startsWith("Always", ignoreCase = true)) ->
                 if (ordinaryChoice(index)) OptionRole.Other else OptionRole.Always
             YES.containsMatchIn(label) -> OptionRole.Yes
             // "For this project" under "Do you want to proceed?": a grant whose label doesn't start with Yes.
@@ -155,8 +167,8 @@ data class BlockedPrompt(
     private fun scopeOnlyGrant(index: Int): Boolean {
         val o = options[index]
         if (!hasPermissionContext() || ordinaryChoice(index)) return false
-        val label = o.label.replace('’', '\'')
-        if (label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel|do not|don't)\b.*"""))) return false
+        val label = o.label.replace('’', '\'').trim()
+        if (REFUSAL_LEADING.containsMatchIn(label) || ALWAYS_REFUSAL.containsMatchIn(label)) return false
         val texts = listOfNotNull(o.label, o.description).map { it.replace('’', '\'') }
         return texts.any { ALWAYS.containsMatchIn(it) || GRANT_SCOPE.containsMatchIn(it) }
     }

@@ -339,6 +339,30 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun permanentOrScopedRefusalsStayRefusals() {
+        listOf(
+            "Always deny", "Always reject", "Always decline", "Always block", "Always refuse", "Always disallow", "Always forbid",
+            "Never allow", "Never allow for this session", "Never allow for this project", "Never trust this folder",
+            "Refuse for this session", "Block for this session", "Disallow for this project", "Forbid here",
+            "Dont allow for this session", "DON’T allow permanently", "Don't always allow", "Do not trust this directory",
+        ).forEach { deny ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n  Keep going\n"))
+            assertEquals(OptionRole.No, p.role(1), "refusal role for $deny")
+            assertTrue(!p.isAffirmativeOption(1), "not affirmative: $deny")
+            assertTrue(!p.isScopedOption(1), "not scoped: $deny")
+            assertTrue(!p.needsGuard(1), "not guarded: $deny")
+            assertEquals(null, p.grantIndex(), "no grant for $deny")
+            assertEquals(1, p.denyIndex, "deny index for $deny")
+        }
+        // The one "don't" wording that grants stays a grant (with or without its apostrophe).
+        listOf("Don't ask me again", "Dont ask me again", "Do not ask again", "Don’t ask again").forEach { allow ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $allow\n  No\n"))
+            assertEquals(OptionRole.Always, p.role(1), "grant role for $allow")
+            assertTrue(p.needsGuard(1), "guard for $allow")
+        }
+    }
+
+    @Test
     fun imperativeApprovalLabelsUnderAScopeNeedTheGuard() {
         listOf("Run", "Execute", "Confirm", "Grant").forEach { label ->
             val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n Allow all future git commands?\n→ $label\n  No\n"))

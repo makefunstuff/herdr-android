@@ -520,10 +520,15 @@ fun TasksScreen(
         return read.sameOrigin(host, connectionId, boardApi) && container.boards.sameBoard(machineId, host)
     }
 
-    fun work(w: Waiting.Task, what: String, run: suspend (com.makefunstuff.herdr.core.board.WorkBoard, WorkTask) -> String) {
+    fun work(
+        w: Waiting.Task,
+        what: String,
+        origin: Pair<Long, com.makefunstuff.herdr.core.board.BoardApi>,
+        verify: (suspend (com.makefunstuff.herdr.core.board.WorkBoard, WorkTask) -> Unit)? = null,
+        run: suspend (com.makefunstuff.herdr.core.board.WorkBoard, WorkTask) -> String,
+    ) {
         if (w.key in busy) return
         val machineId = w.machineId
-        val origin = captureOrigin(machineId) ?: return boardChanged(machineId)
         busy[w.key] = "$what · ${w.task.name}"
         scope.launch {
             runCatching {
@@ -533,6 +538,10 @@ fun TasksScreen(
                 if (!originCurrent(machineId, origin.first, origin.second)) error("This machine's board changed since the card was read, so nothing was sent.")
                 val live = board.overview().tasks.firstOrNull { it.id == w.task.id }
                 if (live == null || live.status != w.task.status) error("${w.task.name} changed since its card was shown, so nothing was sent.")
+                verify?.invoke(board, live)
+                // After every suspension (overview, details): the origin must still be current
+                // immediately before the board call that changes anything.
+                if (!originCurrent(machineId, origin.first, origin.second)) error("This machine's board changed since the card was read, so nothing was sent.")
                 run(board, live)
             }
                 .onSuccess {
@@ -568,29 +577,31 @@ fun TasksScreen(
         giving = SecretBox(w, read.connectionId, read.boardApi)
     }
 
-    /** A Ready task whose Accept card is up, its origin and its board. */
+    /** A Ready task whose Accept card is up, its origin, its board and the PR it displayed. */
     data class AcceptBox(
         val w: Waiting.Task,
         val t: WorkTask,
         val connectionId: Long,
         val boardApi: com.makefunstuff.herdr.core.board.BoardApi,
+        val expectedPr: String,
     )
     var acceptFor by remember { mutableStateOf<AcceptBox?>(null) }
     var mergeLookup by remember { mutableStateOf<String?>(null) }
 
     // The Accept card first, which says what you approve (shp's own, as it has no evidence to read).
-    fun merge(w: Waiting.Task, t: WorkTask) {
+    fun merge(w: Waiting.Task, t: WorkTask, expectedPr: String = t.pr) {
+        if (t.status != WorkStatus.Ready) return
         val machineId = w.machineId
         val origin = captureOrigin(machineId) ?: return boardChanged(machineId)
-        if (t.status != WorkStatus.Ready) { acceptFor = AcceptBox(w, t, origin.first, origin.second); return }
         if (mergeLookup == w.key) return
         mergeLookup = w.key
+        val expected = expectedPr.ifBlank { t.pr }
         scope.launch {
             try {
                 val session = container.hosts.session(machineId)
                 val board = runCatching { session?.awaitWorkBoard() }.getOrNull()
                 val overview = runCatching { board?.overview() }.getOrNull()
-                val lookups = origin.second !is com.makefunstuff.herdr.core.board.BoardApi.Shp && t.pr.isNotBlank()
+                val lookups = origin.second !is com.makefunstuff.herdr.core.board.BoardApi.Shp && expected.isNotBlank()
                 val fresh = if (lookups) runCatching { board?.pullRequest(t) }.getOrNull() else null
                 if (!originCurrent(machineId, origin.first, origin.second)) { boardChanged(machineId); return@launch }
                 val live = overview?.tasks?.firstOrNull { it.id == t.id }
@@ -600,16 +611,24 @@ fun TasksScreen(
                     readNow.trySend(Unit)
                     return@launch
                 }
-                if (lookups && (fresh == null || fresh.error != null)) {
-                    refusal = Refusal("Couldn't check ${t.name}'s pull request against the board, so nothing was opened. Accept stays closed until it can be verified.")
-                    return@launch
+                // On a board that reads pull requests, the card's PR must still be the board's: a
+                // failed lookup, no PR at all, or a different PR all keep Accept closed.
+                when (if (lookups) prAcceptProblem(expected, fresh) else null) {
+                    PrAcceptProblem.Unverified -> {
+                        refusal = Refusal("Couldn't check ${t.name}'s pull request against the board, so nothing was opened. Accept stays closed until it can be verified.")
+                        return@launch
+                    }
+                    PrAcceptProblem.Missing -> {
+                        refusal = Refusal("${t.name}'s pull request isn't on the board any more, so nothing was opened. Open the task to check it.")
+                        return@launch
+                    }
+                    PrAcceptProblem.Conflict -> {
+                        refusal = Refusal("${t.name}'s link and the board now name different pull requests, so nothing was accepted. Open the task to resolve it.")
+                        return@launch
+                    }
+                    null -> Unit
                 }
-                // A link and a board that name different pull requests: nothing is accepted by task id.
-                if (lookups && resolveDecisionPr(t.pr, fresh).conflict) {
-                    refusal = Refusal("${t.name}'s link and the board now name different pull requests, so nothing was accepted. Open the task to resolve it.")
-                    return@launch
-                }
-                acceptFor = AcceptBox(w, t, origin.first, origin.second)
+                acceptFor = AcceptBox(w, t, origin.first, origin.second, expected)
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (e: Exception) {
@@ -621,7 +640,28 @@ fun TasksScreen(
     }
 
     fun choose(w: Waiting.Task, card: WorkCard, i: Int) {
-        val run = { work(w, "Answering: ${card.question.choices.getOrNull(i)?.label.orEmpty()}") { board, _ -> board.answer(CardAnswer(card, i)).ifEmpty { "Answered" } } }
+        // Pin the card's origin before the guard opens: a reconnect or switch while the
+        // confirmation is up must not turn the old card into an answer on the new board.
+        val origin = captureOrigin(w.machineId) ?: return boardChanged(w.machineId)
+        val label = card.question.choices.getOrNull(i)?.label.orEmpty()
+        val run = {
+            work(
+                w, "Answering: $label", origin,
+                verify = { board, live ->
+                    val fresh = board.details(live).cards.firstOrNull { it.chat == card.chat && it.question.id == card.question.id }
+                        ?: error("${w.task.name}'s question changed, so nothing was sent.")
+                    val sameChoices = fresh.question.choices.size == card.question.choices.size &&
+                        fresh.question.choices.indices.all { k ->
+                            fresh.question.choices[k].label == card.question.choices[k].label &&
+                                fresh.question.choices[k].description == card.question.choices[k].description
+                        }
+                    if (fresh.question.title != card.question.title || fresh.question.multi != card.question.multi ||
+                        fresh.task != card.task || fresh.space != card.space || fresh.replyTo != card.replyTo || !sameChoices) {
+                        error("${w.task.name}'s question changed, so nothing was sent.")
+                    }
+                },
+            ) { board, _ -> board.answer(CardAnswer(card, i)).ifEmpty { "Answered" } }
+        }
         // A permanent grant asks for the fingerprint first, as a terminal Always option does.
         if (i == card.question.always) guard.run(Guarded.AlwaysAllow, "${card.question.choices.getOrNull(i)?.label ?: "Always allow"}?", card.question.title.ifEmpty { card.question.asks ?: w.task.title }) { run() } else run()
     }
@@ -785,10 +825,15 @@ fun TasksScreen(
     // The Ready task's evidence and pull-request lookup live here, not in the deck item, so the dock
     // knows a conflict between its link and the board (and offers Open task, never Accept).
     val deckTask = (currentDecision as? Waiting.Task)?.takeIf { it.task.status == WorkStatus.Ready }
-    val deckTaskKey = deckTask?.let { Triple(it.key, it.task.status, it.task.pr) }
+    val deckHost = deckTask?.let { task -> hosts.firstOrNull { it.machine.id == task.machineId } }
+    val deckTaskKey = deckTask?.let {
+        listOf(it.key, it.task.status, it.task.pr, deckHost?.connectionId, deckHost?.boardApi?.let { api -> api::class.simpleName })
+    }
     var readyEvidence by remember(deckTaskKey) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2Evidence?>(null) }
     var prAnswer by remember(deckTaskKey) { mutableStateOf<com.makefunstuff.herdr.core.shepherdr.V2PrAnswer?>(null) }
     var prLookupState by remember(deckTaskKey) { mutableStateOf(PrLookupState.Loading) }
+    // The pull request the card shows (its link, or the lookup's when the overview has none yet).
+    val deckExpectedPr = deckTask?.let { resolveDecisionPr(it.task.pr, prAnswer).link.ifBlank { it.task.pr } }.orEmpty()
     LaunchedEffect(deckShown, deckTaskKey) {
         readyEvidence = null
         prAnswer = null
@@ -923,7 +968,7 @@ fun TasksScreen(
                         w = w, alwaysAllow = stagedAlways && stagedKey == stagedPromptKey, asked = deckAsked,
                         prConflict = deckPrConflict,
                         onOpen = { openDecision(w) },
-                        onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                        onMerge = { if (w is Waiting.Task) merge(w, w.task, deckExpectedPr) },
                         onGive = { if (w is Waiting.Secret) openSecret(w) },
                         onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                         onReply = { mode -> if (w is Waiting.Question && w.key !in busy) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
@@ -1010,10 +1055,18 @@ fun TasksScreen(
                         item(key = "deck") {
                             val w = currentDecision!!
                             val needId = boards.firstOrNull { it.machineId == w.machineId }?.work?.needs?.firstOrNull { it.task == (w as? Waiting.Task)?.task?.id }?.id
-                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
-                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId) {
-                                needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need)
-                                    runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull() else null
+                            val needHost = hosts.firstOrNull { it.machine.id == w.machineId }
+                            val needOrigin = needHost?.let { Triple(it.connectionId, it.boardApi, it.boardApi::class) }
+                            var needDetails by remember(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId, needOrigin) { mutableStateOf<com.makefunstuff.herdr.core.board.WorkTaskDetails?>(null) }
+                            LaunchedEffect(w.key, (w as? Waiting.Task)?.task?.status, (w as? Waiting.Task)?.task?.line, needId, needOrigin) {
+                                needDetails = if (w is Waiting.Task && w.task.status == WorkStatus.Need && needHost != null && needOrigin != null) {
+                                    val conn = needHost.connectionId
+                                    val api = needHost.boardApi
+                                    val found = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard()?.details(w.task) }.getOrNull()
+                                    // Only details read on the same connection and board source that
+                                    // supplied the card: a reconnect or a switch discards them.
+                                    if (found != null && originCurrent(w.machineId, conn, api)) found else null
+                                } else null
                             }
                             val deckMaxHeightDp = with(androidx.compose.ui.platform.LocalDensity.current) {
                                 ((listState.layoutInfo.viewportSize.height - (if (stackMode) 200.dp else 340.dp).toPx()).coerceAtLeast(160.dp.toPx())).toFloat() / density
@@ -1028,7 +1081,7 @@ fun TasksScreen(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
                                     onOpen = { openDecision(w) },
                                     onInspect = { link -> inspectDecision(w, link, deckAsked?.prompt) },
-                                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                                    onMerge = { if (w is Waiting.Task) merge(w, w.task, deckExpectedPr) },
                                     onGive = { if (w is Waiting.Secret) openSecret(w) },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                                     onReply = { mode -> if (w is Waiting.Question) if (deckAsked?.prompt != null) reply = Reply.ToAgent(w, deckAsked?.prompt, mode) else openDecision(w) },
@@ -1132,7 +1185,7 @@ fun TasksScreen(
                         }
                     },
                     onGive = { if (w is Waiting.Secret) openSecret(w) },
-                    onMerge = { if (w is Waiting.Task) merge(w, w.task) },
+                    onMerge = { if (w is Waiting.Task) merge(w, w.task, deckExpectedPr) },
                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
                     onReply = { prompt, mode -> if (w is Waiting.Question) if (prompt != null) reply = Reply.ToAgent(w, prompt, mode) else openDecision(w) },
                     onMenu = (w as? Waiting.Question)?.let { { menuAgent = it.agent to it.task } },
@@ -1364,12 +1417,13 @@ fun TasksScreen(
         }
         if (!current) return@let
         val boardKey = box.connectionId to box.boardApi
-        val board by androidx.compose.runtime.produceState<com.makefunstuff.herdr.core.board.WorkBoard?>(null, w.machineId, boardKey, t.id, t.pr) {
+        val board by androidx.compose.runtime.produceState<com.makefunstuff.herdr.core.board.WorkBoard?>(null, w.machineId, boardKey, t.id, t.pr, box.expectedPr) {
             value = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard() }.getOrNull()
         }
         val shp = box.boardApi is com.makefunstuff.herdr.core.board.BoardApi.Shp
         // The fingerprint last, then the board checked once more on the same origin (the task still
-        // Ready with the same pull request, the board's own PR answer agreeing) before accepting.
+        // Ready with the same pull request, the board's own PR answer agreeing with what the card
+        // displayed) before accepting.
         val confirm: ((() -> Unit) -> Unit) = { run ->
             if (!originCurrent(w.machineId, box.connectionId, box.boardApi)) {
                 acceptFor = null
@@ -1379,7 +1433,7 @@ fun TasksScreen(
                     val session = container.hosts.session(w.machineId)
                     val b = board ?: runCatching { session?.awaitWorkBoard() }.getOrNull()
                     val overview = runCatching { b?.overview() }.getOrNull()
-                    val lookups = !shp && t.pr.isNotBlank()
+                    val lookups = !shp && box.expectedPr.isNotBlank()
                     val fresh = if (lookups) runCatching { b?.pullRequest(t) }.getOrNull() else null
                     val live = overview?.tasks?.firstOrNull { it.id == t.id }
                     when {
@@ -1393,13 +1447,13 @@ fun TasksScreen(
                             scope.launch { runCatching { container.boards.readOne(w.machineId, freshMs = 0) } }
                             readNow.trySend(Unit)
                         }
-                        lookups && (fresh == null || fresh.error != null) -> {
+                        lookups && prAcceptProblem(box.expectedPr, fresh) != null -> {
                             acceptFor = null
-                            refusal = Refusal("Couldn't check ${t.name}'s pull request against the board, so nothing was accepted. Try again.")
-                        }
-                        lookups && resolveDecisionPr(t.pr, fresh).conflict -> {
-                            acceptFor = null
-                            refusal = Refusal("${t.name}'s link and the board now name different pull requests, so nothing was accepted. Open the task to resolve it.")
+                            refusal = Refusal(when (prAcceptProblem(box.expectedPr, fresh)) {
+                                PrAcceptProblem.Missing -> "${t.name}'s pull request isn't on the board any more, so nothing was accepted. Open the task to check it."
+                                PrAcceptProblem.Conflict -> "${t.name}'s link and the board now name different pull requests, so nothing was accepted. Open the task to resolve it."
+                                else -> "Couldn't check ${t.name}'s pull request against the board, so nothing was accepted. Try again."
+                            })
                         }
                         else -> { view.confirmTap(); run() }
                     }

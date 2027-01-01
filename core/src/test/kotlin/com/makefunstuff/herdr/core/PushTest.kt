@@ -229,6 +229,20 @@ class AlertsTest {
     }
 
     @Test
+    fun permanentRefusalsNeverBecomeNotificationGrants() {
+        listOf("Always deny", "Never allow for this project", "Block for this session", "Dont allow for this session").forEach { deny ->
+            val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n  Keep going\n"
+            val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+            val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+            // The refusal row is never offered as a scoped (guarded) grant or an approval of its own.
+            assertTrue(choices.none { it.option == 1 && it.guard.isNotEmpty() }, "$deny: $choices")
+            assertTrue(choices.none { it.label.contains("Always") || it.label.contains("Never") }, "$deny: $choices")
+            // It is the Deny button: pressing Deny picks that refusal row.
+            assertEquals(1, alert.actions.first { it.label == "Deny" }.option, deny)
+        }
+    }
+
+    @Test
     fun refusalsMentioningAScopeAreDenyNotAChoiceGrant() {
         val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Don't allow for this session\n  No\n"
         val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
