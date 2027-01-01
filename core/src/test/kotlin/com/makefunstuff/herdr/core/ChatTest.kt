@@ -309,6 +309,63 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun refusalsMentioningAScopeAreNeverGrants() {
+        listOf(
+            "Don't allow for this session",
+            "Do not allow permanently",
+            "Don't remember",
+            "Do not always allow",
+            "Don’t allow", // curly apostrophe
+        ).forEach { deny ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n"))
+            assertEquals(OptionRole.No, p.role(1), "refusal role for $deny")
+            assertTrue(p.denyIndex == 1 || p.denyIndex == 2, "deny index for $deny")
+            assertEquals(null, p.grantIndex(), "no grant for $deny")
+            assertTrue(!p.isScopedOption(1), "not guarded as a grant: $deny")
+            assertTrue(!p.isAffirmativeOption(1), "not affirmative: $deny")
+            assertTrue(!p.needsGuard(1), "not guarded: $deny")
+        }
+        // The one "don't" wording that is a grant stays one.
+        listOf("Don't ask me again", "Don't ask again", "Do not ask again").forEach { allow ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $allow\n  No\n"))
+            assertEquals(OptionRole.Always, p.role(1), "grant role for $allow")
+            assertEquals(1, p.grantIndex(), "grant guard for $allow")
+            assertEquals(2, p.denyIndex, "deny stays No for $allow")
+        }
+        val curly = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Don’t allow\n  No\n"))
+        assertEquals(OptionRole.No, curly.role(1), "curly-apostrophe refusal")
+        assertEquals(1, curly.denyIndex, "the refusal row itself is the No")
+        assertEquals(null, curly.grantIndex())
+    }
+
+    @Test
+    fun imperativeApprovalLabelsUnderAScopeNeedTheGuard() {
+        listOf("Run", "Execute", "Confirm", "Grant").forEach { label ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n Allow all future git commands?\n→ $label\n  No\n"))
+            assertTrue(p.isAffirmativeOption(0), "affirmative: $label")
+            assertTrue(p.isScopedOption(0), "scoped: $label")
+            assertTrue(p.needsGuard(0), "guarded: $label")
+            assertTrue(p.requiresExplicitReview(0), "review: $label")
+            assertEquals(null, p.directApproveIndex, "no direct approve: $label")
+        }
+        // A scoped permission with a plain confirmation: still guarded, never an unguarded one-tap.
+        listOf("Run", "Confirm", "Apply", "Enable", "Allow").forEach { label ->
+            val p = assertNotNull(BlockedPrompt.parse(" Allow git push for this project?\n→ $label\n  Cancel\n"))
+            assertTrue(p.isAffirmativeOption(0), "affirmative: $label")
+            assertTrue(p.isScopedOption(0), "scoped: $label")
+            assertTrue(p.needsGuard(0), "guarded: $label")
+            assertEquals(null, p.directApproveIndex, "no direct approve: $label")
+        }
+        // Exits and refusals under a permission are not approvals.
+        val trust = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
+        assertTrue(!trust.isAffirmativeOption(1), trust.toString())
+        assertTrue(!trust.needsGuard(1), trust.toString())
+        val exit = assertNotNull(BlockedPrompt.parse(" Allow all future git commands?\n→ Run\n  Back to settings\n"))
+        assertTrue(!exit.isAffirmativeOption(1), exit.toString())
+        assertTrue(!exit.isScopedOption(1), exit.toString())
+    }
+
+    @Test
     fun aScopeOnlyGrantUnderAPermissionNeedsTheGuard() {
         val p = assertNotNull(BlockedPrompt.parse(" Do you want to proceed?\n→ For this project\n  Deny\n"))
         assertEquals(OptionRole.Always, p.role(0))

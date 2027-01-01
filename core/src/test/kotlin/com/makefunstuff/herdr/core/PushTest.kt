@@ -208,6 +208,36 @@ class AlertsTest {
     }
 
     @Test
+    fun imperativeApprovalsUnderAScopeGetAGuardedChoice() {
+        // A blanket grant with an imperative label ("Run") goes to explicit review: no one-tap action.
+        val blanket = " Bash command\n git status\n Allow all future git commands?\n→ Run\n  No\n"
+        val blanketAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", blanket)))
+        val blanketChoices = blanketAlert.actions.filter { it.type == AlertAction.Type.Choose }
+        assertTrue(blanketChoices.none { it.guard.isEmpty() }, blanketAlert.actions.toString())
+        // A scoped permission with a plain confirmation: guarded, never unguarded one-tap.
+        listOf("Run", "Confirm", "Apply", "Enable", "Allow").forEach { label ->
+            val scoped = " Allow git push for this project?\n→ $label\n  Cancel\n"
+            val scopedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
+            val choice = scopedAlert.actions.first { it.type == AlertAction.Type.Choose && it.option == 0 }
+            assertEquals(label, choice.label)
+            assertEquals("always", choice.guard)
+            val cancel = scopedAlert.actions.first { it.type == AlertAction.Type.Choose && it.option == 1 }
+            assertTrue(cancel.label == "Cancel" || cancel.label == "Deny", cancel.label)
+            assertEquals("", cancel.guard)
+            assertTrue(scopedAlert.actions.none { it.label == "Approve" }, scopedAlert.actions.toString())
+        }
+    }
+
+    @Test
+    fun refusalsMentioningAScopeAreDenyNotAChoiceGrant() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Don't allow for this session\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val deny = alert.actions.first { it.type == AlertAction.Type.Choose && it.option != 2 || it.label == "Deny" }
+        assertTrue(alert.actions.none { it.option == 1 && it.guard.isNotEmpty() }, alert.actions.toString())
+        assertTrue(alert.actions.first { it.label == "Deny" }.guard.isEmpty(), alert.actions.toString())
+    }
+
+    @Test
     fun aScopeOnlyGrantGetsAGuardedChoiceNotAnApprove() {
         val screen = " Bash command\n git push\n Do you want to proceed?\n→ For this project\n  Deny\n"
         val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))

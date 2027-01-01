@@ -1245,7 +1245,7 @@ fun HerdrSwitch(checked: Boolean, enabled: Boolean = true, modifier: Modifier = 
         modifier.size(width = 40.dp, height = 22.dp)
             .clip(HerdrShapes.Pill)
             .background(if (checked && enabled) c.primary else c.input)
-            .hairline(HerdrShapes.Field, if (checked && enabled) c.primary else if (enabled) c.lineStrong else c.line)
+            .hairline(HerdrShapes.Pill, if (checked && enabled) c.primary else if (enabled) c.lineStrong else c.line)
             .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
     ) {

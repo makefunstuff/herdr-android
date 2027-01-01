@@ -19,6 +19,13 @@ private val STRONG_GRANT = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val AFFIRMATIVE_PREFIX = Regex("""^(yes|allow|approve|trust|ok)\b.*""", RegexOption.IGNORE_CASE)
+private val APPROVAL_LEADING = Regex("""^(yes|allow|approve|trust|continue|ok)\b.*""", RegexOption.IGNORE_CASE)
+private val IMPERATIVE_APPROVAL = Regex("""^(confirm|grant|run|execute|apply|enable)\b.*""", RegexOption.IGNORE_CASE)
+/** Options that are not approvals even on a permission prompt: exits, refusals and info rows. */
+private val NON_APPROVAL_LEADING = Regex(
+    """^(back|exit|quit|cancel|close|deny|reject|decline|no|don't|do not|chat|view|show|diff|history|details|preview|skip|not now|keep|edit|modify|explain|help|settings|open|copy|why)\b""",
+    RegexOption.IGNORE_CASE,
+)
 private val TOOL_HEADER_LINE = Regex("""^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$""", RegexOption.IGNORE_CASE)
 private val GENERIC_QUESTION = Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE)
 /**
@@ -119,9 +126,14 @@ data class BlockedPrompt(
 
     /** What each option does, for the card's buttons and the notification's. */
     fun role(index: Int): OptionRole {
-        val label = options[index].label
-        val persistenceChoice = ALWAYS.containsMatchIn(label) &&
-            !label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel)\b.*$"""))
+        // Straight apostrophes for matching, so Claude's curly "Don’t" is a refusal too.
+        val label = options[index].label.replace('’', '\'')
+        val trimmed = label.trim()
+        val startsRefusal = trimmed.matches(Regex("""(?i)^(no|deny|reject|decline|cancel|don't|do not)\b.*$"""))
+        // "Don't ask me again" is a grant; "Don't allow for this session" / "Do not allow
+        // permanently" / "Don't remember" are refusals that merely mention a scope.
+        val asksAgain = trimmed.matches(Regex("""(?i)^(?:don't|do not) ask (?:me )?again\b.*$"""))
+        val persistenceChoice = ALWAYS.containsMatchIn(label) && (!startsRefusal || asksAgain)
         return when {
             CUSTOM.matches(label) -> OptionRole.Custom
             CHAT.matches(label) -> OptionRole.Chat
@@ -149,10 +161,20 @@ data class BlockedPrompt(
         return texts.any { ALWAYS.containsMatchIn(it) || GRANT_SCOPE.containsMatchIn(it) }
     }
 
-    /** Whether an option is an affirmative choice, not a denial or a reply row. */
-    fun isAffirmativeOption(index: Int): Boolean = when (role(index)) {
-        OptionRole.Yes, OptionRole.Always -> true
-        else -> options[index].label.trim().matches(Regex("""(?i)(yes|allow|approve|trust|continue|ok)\b.*"""))
+    /**
+     * Whether an option is an affirmative choice, not a denial or a reply row. Beyond Yes/Allow,
+     * imperative approval verbs ("Run", "Confirm", "Grant") count, and any other wording under a
+     * permission request fails closed as affirmative unless it reads as an exit, refusal or info row.
+     */
+    fun isAffirmativeOption(index: Int): Boolean {
+        when (role(index)) {
+            OptionRole.Yes, OptionRole.Always -> return true
+            OptionRole.No, OptionRole.TellInstead, OptionRole.Custom, OptionRole.Chat -> return false
+            OptionRole.Other -> Unit
+        }
+        val label = options[index].label.replace('’', '\'').trim()
+        if (label.matches(APPROVAL_LEADING) || label.matches(IMPERATIVE_APPROVAL)) return true
+        return hasPermissionContext() && !NON_APPROVAL_LEADING.containsMatchIn(label)
     }
 
     private fun explicitOneTimeOption(index: Int): Boolean =

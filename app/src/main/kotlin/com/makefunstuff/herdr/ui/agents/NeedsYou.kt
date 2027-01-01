@@ -635,7 +635,16 @@ fun WaitingRow(
             busy != null -> Unit
             w is Waiting.Task && w.task.status == WorkStatus.Ready -> AnswerButton("Accept", HerdrIcons.Check, primary = true, enabled = true, onClick = onMerge)
             w is Waiting.Secret -> AnswerButton("Give it", HerdrIcons.KeyRound, primary = true, enabled = true, onClick = onGive)
-            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt, if (asked?.prompt?.options?.indices?.any { asked.prompt.role(it) == OptionRole.TellInstead } == true) ReplyMode.Deny else ReplyMode.Custom) })
+            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> {
+                // As the dock: a tell-instead row is a No, a custom row a "type something" answer; with both
+                // the button opens the chat, so a generic Reply never sends No in place of an answer.
+                val p = asked?.prompt
+                val hasDeny = p?.options?.indices?.any { p.role(it) == OptionRole.TellInstead } == true
+                val hasCustom = p?.customIndex != null
+                AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = {
+                    if (hasDeny != hasCustom) onReply?.invoke(p, if (hasDeny) ReplyMode.Deny else ReplyMode.Custom) else onOpen()
+                })
+            }
             w is Waiting.Task && w.task.status == WorkStatus.Need && w.agent != null -> Text("Answer", style = MaterialTheme.typography.labelMedium, color = c.accent)
             else -> Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp))
         }
