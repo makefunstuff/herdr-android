@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -108,6 +109,8 @@ import com.makefunstuff.herdr.ui.manage.AgentActionsSheet
 import com.makefunstuff.herdr.ui.share.Ask
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -179,6 +182,13 @@ fun TasksScreen(
     var allIdle by rememberSaveable { mutableStateOf(false) }
     // Cards answered here, by key, with how they stood; and the ones whose answer is on its way.
     val handled = remember { mutableStateMapOf<String, String>() }
+    val answerWatchers = remember { mutableStateMapOf<String, Job>() }
+    DisposableEffect(Unit) {
+        onDispose {
+            answerWatchers.values.forEach { it.cancel() }
+            answerWatchers.clear()
+        }
+    }
     var queueRefreshPending by remember { mutableStateOf(false) }
     val busy = remember { mutableStateMapOf<String, String>() }
     val agents = remember(hosts) { HomeAgent.of(hosts.filter { it.machine.enabled }) }
@@ -212,6 +222,7 @@ fun TasksScreen(
         val now = home.needsYou.associate { it.key to currentSig(it) }
         handled.keys.filter { now[it] != handled[it] }.forEach { handled.remove(it) }
         handled.keys.filter { it !in now.keys }.forEach { handled.remove(it) }
+        answerWatchers.keys.filter { it !in handled }.forEach { answerWatchers.remove(it)?.cancel() }
         val live = home.needsYou.filterIsInstance<Waiting.Question>().map { "${it.agent.key}/${it.agent.agent.stateChangeSeq}" }.toSet()
         (askedCache.keys + container.promptIdentities.keys).filter { it !in live }.forEach {
             askedCache.remove(it)
@@ -223,39 +234,47 @@ fun TasksScreen(
     }
     /** Watch one delivered answer briefly; never send another key while the same menu remains. */
     fun watchAnswer(q: Waiting.Question, expectedIdentity: String, expectedHandled: String) {
-        scope.launch {
-            lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-                repeat(5) {
-                    if (handled[q.key] != expectedHandled) return@repeatOnLifecycle
-                    val found = runCatching {
-                    val session = container.hosts.session(q.machineId) ?: return@runCatching null
-                    val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
-                    val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
-                    val status = session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
-                    Triple(prompt, status, text)
-                    }.getOrNull() ?: return@repeat
-                    val (prompt, status, screen) = found
-                    val cacheKey = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
-                    val cachedIdentity = askedCache[cacheKey]?.prompt?.identity() ?: container.promptIdentities[cacheKey]
-                    if ((prompt == null && askedCache[cacheKey] != null) || (prompt != null && prompt.identity() != cachedIdentity)) {
-                        cacheAsked(cacheKey, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
+        answerWatchers[q.key]?.cancel()
+        lateinit var watcher: Job
+        watcher = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                lifecycleOwner.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                    repeat(5) {
+                        if (handled[q.key] != expectedHandled) return@repeatOnLifecycle
+                        val found = runCatching {
+                            val session = container.hosts.session(q.machineId) ?: return@runCatching null
+                            val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                            val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+                            val status = session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
+                            Triple(prompt, status, text)
+                        }.getOrNull() ?: return@repeat
+                        val (prompt, status, screen) = found
+                        val cacheKey = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
+                        val cachedIdentity = askedCache[cacheKey]?.prompt?.identity() ?: container.promptIdentities[cacheKey]
+                        if ((prompt == null && askedCache[cacheKey] != null) || (prompt != null && prompt.identity() != cachedIdentity)) {
+                            cacheAsked(cacheKey, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
+                        }
+                        if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked || prompt == null || prompt.identity() != expectedIdentity) {
+                            queueRefreshPending = false
+                            return@repeatOnLifecycle
+                        }
+                        delay(1_500)
                     }
-                    if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked || prompt == null || prompt.identity() != expectedIdentity) {
+                    if (handled[q.key] == expectedHandled) {
+                        handled.remove(q.key)
                         queueRefreshPending = false
-                        return@repeatOnLifecycle
+                        refusal = Refusal(
+                            "Answer sent, but the same request is still waiting. Open chat to review it; it was not sent again.",
+                            q,
+                        )
                     }
-                    delay(1_500)
                 }
-                if (handled[q.key] == expectedHandled) {
-                    handled.remove(q.key)
-                    queueRefreshPending = false
-                    refusal = Refusal(
-                        "Answer sent, but the same request is still waiting. Open chat to review it; it was not sent again.",
-                        q,
-                    )
-                }
+            } finally {
+                if (answerWatchers[q.key] === watcher) answerWatchers.remove(q.key)
             }
         }
+        answerWatchers[q.key] = watcher
+        watcher.start()
     }
 
     /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
@@ -561,19 +580,22 @@ fun TasksScreen(
     val activeCount = linkedRunningTasks.size + unlinkedRunningAgents.size + boardOnlyRunning.size
     val onlineHosts = enabledHosts.filter { it.online }
     val unverifiedHosts = enabledHosts.filter {
-        !it.online || !it.agentsKnown || !it.boardChecked || (it.machine.taskSource != null && !it.hasBoard)
+        !it.online || !it.agentsKnown || !it.boardChecked || (it.machine.taskSource != null && !it.hasBoard) ||
+            (it.hasBoard && !container.boards.isCurrent(it.machine.id, it))
     }
     val unreachableSpaces = boards.flatMap { board ->
         board.work.spaces.filter { it.unreachable }.map { "${board.machineLabel}: ${it.name}" }
     }
     val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first } + unreachableSpaces).distinct()
     val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() && unreachableSpaces.isEmpty() &&
-        boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id })
+        boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id }) &&
+        enabledHosts.filter { it.hasBoard }.all { container.boards.isCurrent(it.machine.id, it) }
     fun retryVerification() {
         val targets = enabledHosts.filter { host ->
             !host.online || !host.agentsKnown || !host.boardChecked ||
                 (host.machine.taskSource != null && !host.hasBoard) || boardProblems.any { it.first == host.machine.label } ||
-                boards.any { it.machineId == host.machine.id && it.work.spaces.any { space -> space.unreachable } }
+                boards.any { it.machineId == host.machine.id && it.work.spaces.any { space -> space.unreachable } } ||
+                (host.hasBoard && !container.boards.isCurrent(host.machine.id, host))
         }
         targets.forEach { host ->
             container.hosts.session(host.machine.id)?.let { session ->
@@ -582,6 +604,7 @@ fun TasksScreen(
                 if ((host.machine.taskSource != null && !host.hasBoard) || boards.any { it.machineId == host.machine.id && it.work.spaces.any { space -> space.unreachable } }) {
                     scope.launch { session.checkBoard() }
                 }
+                if (host.hasBoard) scope.launch { container.boards.readOne(host.machine.id, freshMs = 0) }
             }
         }
         readNow.trySend(Unit)
@@ -812,7 +835,7 @@ fun TasksScreen(
                                                 val body = evidence?.evidence
                                                 // A summary-only evidence answer does not suppress the
                                                 // optional diff/check lookup. Fetch whatever is missing.
-                                                val needsPr = w.task.pr.isBlank() || body?.diff == null || body?.checks?.text.isNullOrBlank()
+                                                val needsPr = needsPrLookup(w.task.pr, body)
                                                 val newPrAnswer = if (needsPr) {
                                                     val ref = PrRef.parse(w.task.pr)
                                                     val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }

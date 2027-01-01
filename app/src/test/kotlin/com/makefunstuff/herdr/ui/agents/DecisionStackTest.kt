@@ -3,6 +3,7 @@ package com.makefunstuff.herdr.ui.agents
 import com.makefunstuff.herdr.core.chat.BlockedPrompt
 import com.makefunstuff.herdr.core.chat.OptionRole
 import com.makefunstuff.herdr.core.shepherdr.V2Checks
+import com.makefunstuff.herdr.core.shepherdr.V2Diff
 import com.makefunstuff.herdr.core.shepherdr.V2Evidence
 import com.makefunstuff.herdr.core.shepherdr.V2EvidenceBody
 import com.makefunstuff.herdr.core.shepherdr.V2PrAnswer
@@ -76,6 +77,22 @@ class DecisionStackTest {
     }
 
     @Test
+    fun permissionModelQuestionIsSimpleAndActionable() {
+        val p = BlockedPrompt.parse(" Which permission model should we use?\n→ Roles\n  Groups\n")!!
+        assertTrue(isSimplePrompt(p))
+        assertTrue(!isPermission(p))
+        assertTrue(!shouldGuardAlways(p, 0))
+        assertTrue(!shouldGuardAlways(p, 1))
+    }
+
+    @Test
+    fun blanketFutureGrantIsNotDirectlyActionable() {
+        val p = BlockedPrompt.parse(" Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n")!!
+        assertTrue(p.requiresExplicitReview(0))
+        assertNull(p.directApproveIndex)
+    }
+
+    @Test
     fun ordinaryFrequencyChoiceIsSimpleAndActionable() {
         val p = BlockedPrompt.parse(" How often should we log?\n→ Always\n  Never\n")!!
         assertTrue(isSimplePrompt(p))
@@ -108,6 +125,14 @@ class DecisionStackTest {
         assertTrue(p.yesNo)
         assertTrue(isOneTimeApproval(p, 1))
         assertTrue(!isOneTimeApproval(p, 0))
+    }
+
+    @Test
+    fun numberedOnlyOverviewStillRequiresPrLookup() {
+        val complete = V2EvidenceBody(diff = V2Diff(), checks = V2Checks(state = "passed", text = "All passed"))
+        assertTrue(needsPrLookup("#142", complete))
+        assertTrue(needsPrLookup("142", complete))
+        assertTrue(!needsPrLookup("https://github.com/acme/widgets/pull/142", complete))
     }
 
     @Test

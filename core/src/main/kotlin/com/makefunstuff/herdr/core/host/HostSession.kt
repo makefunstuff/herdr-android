@@ -82,6 +82,8 @@ data class HostState(
     val herdrVersion: String? = null,
     /** Whether the look for Shepherdr answered since the machine connected, so a null [shepherdrVersion] means it isn't there. */
     val boardChecked: Boolean = false,
+    /** Identifies this connection; cached board reads from an earlier connection are not current. */
+    val connectionId: Long = 0,
     /** Whether `shp` is on the machine (simple-herdr-projects), which the board auto-detects; null until looked for. */
     val shpPresent: Boolean? = null,
     /** Shepherdr's version where its service answers on the machine (3.x); null where it doesn't (or not checked yet). */
@@ -243,6 +245,7 @@ class HostSession(
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
 
     @Volatile private var connection: MachineConnection? = null
+    @Volatile private var connectionSerial = 0L
     /** How Shepherdr's service is reached on this connection (its port forward), once found; closed with the connection. */
     @Volatile private var shepherdr: ShepherdrTransport? = null
     private val shepherdrLock = Mutex()
@@ -496,6 +499,7 @@ class HostSession(
         val m = machine
         val conn = SshConnector.connect(m, identity(), lookup)
         connection = conn
+        _state.update { it.copy(connectionId = ++connectionSerial, boardChecked = false) }
         if (m.hostKey == null && conn.hostKeyFingerprint.isNotEmpty()) {
             _state.update { it.copy(machine = it.machine.copy(hostKey = conn.hostKeyFingerprint)) }
             onHostKeyLearned(m.id, conn.hostKeyFingerprint)
@@ -924,7 +928,7 @@ class HostSession(
         herdrCores.values.forEach { runCatching { it.connection.close() } }
         herdrCores.clear()
         coreStates.clear()
-        _state.update { it.copy(herdrCore = null, herdrCoreLooked = false) }
+        _state.update { it.copy(herdrCore = null, herdrCoreLooked = false, boardChecked = false) }
         val c = connection
         connection = null
         shepherdr?.let { runCatching { it.close() } }

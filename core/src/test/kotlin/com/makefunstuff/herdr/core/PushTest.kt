@@ -177,6 +177,8 @@ class AlertsTest {
         assertEquals("always", genericFolderAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
         val alwaysApproveAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", " Always approve git push?\n→ Yes\n  No\n")))
         assertEquals("always", alwaysApproveAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val blanketAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n")))
+        assertTrue(blanketAlert.actions.none { it.type == AlertAction.Type.Choose })
         val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
         val describedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described)))
         assertTrue(describedAlert.actions.none { it.type == AlertAction.Type.Choose })

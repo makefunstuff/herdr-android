@@ -172,14 +172,14 @@ fun DecisionDeck(
         Box(Modifier.fillMaxWidth()) {
             if (total > current + 2) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter).offset(y = 8.dp).fillMaxWidth().height(26.dp)
+                    Modifier.align(Alignment.BottomCenter).offset(y = 20.dp).fillMaxWidth().height(26.dp)
                         .padding(horizontal = 18.dp).clip(RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
                         .background(c.hover).border(1.dp, c.line, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)),
                 )
             }
             if (total > current + 1) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter).offset(y = 14.dp).fillMaxWidth().height(26.dp)
+                    Modifier.align(Alignment.BottomCenter).offset(y = 10.dp).fillMaxWidth().height(26.dp)
                         .padding(horizontal = 10.dp).clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
                         .background(c.card).border(1.dp, c.line, RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)),
                 )
@@ -193,7 +193,7 @@ fun DecisionDeck(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(top = Space.s),
+            Modifier.fillMaxWidth().padding(top = 24.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -345,6 +345,12 @@ fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
 enum class PrLookupState { Loading, Ready, Failed, Absent }
 
 internal data class DecisionPrIdentity(val number: String?, val link: String, val conflict: Boolean)
+
+/** Whether a Ready card must resolve its PR identity before offering an inspection. */
+internal fun needsPrLookup(overview: String, body: com.makefunstuff.herdr.core.shepherdr.V2EvidenceBody?): Boolean {
+    val numberedOnly = PrRef.parse(overview) == null && prNumberOf(overview) != null && !overview.startsWith("http")
+    return overview.isBlank() || numberedOnly || body?.diff == null || body?.checks?.text.isNullOrBlank()
+}
 
 /** One PR identity for the badge, statistics and inspection; conflicting lookup data is not a fallback. */
 internal fun resolveDecisionPr(overview: String, answer: V2PrAnswer?): DecisionPrIdentity {
@@ -502,7 +508,7 @@ fun DecisionCard(
                         else -> Text("Diff preview unavailable", style = MaterialTheme.typography.bodySmall, color = c.muted)
                     }
                 }
-                if (permission && alwaysIndex != null && prompt != null && isSimplePrompt(prompt)) {
+                if (permission && alwaysIndex != null && prompt != null && isSimplePrompt(prompt) && !prompt.requiresExplicitReview(alwaysIndex)) {
                     // Staged only: the switch records the choice; the dock's primary button
                     // submits it through the guarded answer path, so a cancelled guard
                     // never leaves a permanent allow half-applied.
@@ -527,8 +533,10 @@ fun DecisionCard(
                 }
                 if (permission && prompt != null && isSimplePrompt(prompt)) {
                     prompt.options.indices.filter { prompt.requiresExplicitReview(it) }.forEach { i ->
+                        val label = prompt.shortLabel(i)
+                        val description = prompt.options[i].description?.takeIf { it.isNotBlank() }
                         Text(
-                            "${prompt.shortLabel(i)}: ${prompt.options[i].description}",
+                            if (description == null) label else "$label: $description",
                             style = MaterialTheme.typography.bodySmall, color = c.red,
                         )
                     }
@@ -591,7 +599,9 @@ fun DecisionCard(
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: statsAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
                         StatTile(decisionChecksText(statsEvidence, statsAnswer), "Checks", c.muted, Modifier.weight(1f))
                     }
-                    when (prLookupState) {
+                    if (identity.conflict) {
+                        DeckFooter("Open task to resolve PR identity" to onOpen)
+                    } else when (prLookupState) {
                         PrLookupState.Loading -> Text("Checking pull request…", style = MaterialTheme.typography.bodySmall, color = c.muted)
                         PrLookupState.Failed -> DeckFooter(
                             (if (identity.link.startsWith("http")) "Inspect diff" else "Local changes (PR unavailable)") to { onInspect(identity.link) },
@@ -702,7 +712,7 @@ fun DecisionDockFor(
             val simple = p != null && isSimplePrompt(p)
             val permission = isPermission(p)
             val actionable = if (simple) p?.directApproveIndex?.takeIf { isOneTimeApproval(p, it) } else null
-            val alwaysIndex = if (simple) p?.grantIndex() else null
+            val alwaysIndex = if (simple) p?.let { prompt -> prompt.grantIndex()?.takeIf { !prompt.requiresExplicitReview(it) } } else null
             DecisionDock(
                 denyLabel = if (simple && p?.denyIndex != null && (p.yesNo || permission)) p.shortLabel(p.denyIndex!!) else "Deny",
                 // A "No, tell it..." choice collects words first; only a plain No submits at once.

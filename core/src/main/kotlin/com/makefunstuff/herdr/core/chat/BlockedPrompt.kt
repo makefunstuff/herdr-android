@@ -9,14 +9,17 @@ package com.makefunstuff.herdr.core.chat
  * something." row for your own words and "Chat about this".
  */
 private val GRANT_SCOPE = Regex(
-    """always (allow|approve|accept|trust|proceed|continue)|(?:don['’]?t|do not) ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
+    """always (allow|approve|accept|trust|proceed|continue)|(?:don['’]?t|do not) ask (me )?again|\bpermanent(ly)?\b|future sessions|all future|future (?:[a-z]+ )*commands|all (?:[a-z]+ )*commands|every (?:[a-z]+ )*commands|blanket|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
     RegexOption.IGNORE_CASE,
 )
 
 private val BARE_FREQUENCY = Regex("^(always|never)$", RegexOption.IGNORE_CASE)
 private val PROMPT_CONTEXT_LINE = Regex("^(environment|working directory|cwd)\\s*:.*", RegexOption.IGNORE_CASE)
 private val PROMPT_WORKING_DIRECTORY = Regex("^(?:working directory|cwd)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
-private val OMITTED_COMMAND_REFERENCE = Regex("""(?i)\b(following|above|below)\b.*\bcommand\b|\bcommand\b.*\b(following|above|below)\b""")
+private val COMMAND_WORD = Regex("""\bcommand\b""", RegexOption.IGNORE_CASE)
+private val BLANKET_GRANT = Regex("""(?i)all future|future (?:[a-z]+ )*commands|all (?:[a-z]+ )*commands|every (?:[a-z]+ )*commands|blanket""")
+private val PERMISSION_ACTION = Regex("""(?i)\b(allow|approve|trust)\b|\bpermission\s*\?|\bpermission (request|granted|denied|required|needed)\b""")
+private val PERMISSION_HEADING = Regex("""(?i)run the following command|trust|permission\s*\?|permission (request|granted|denied|required|needed)""")
 
 data class BlockedPrompt(
     val question: String,
@@ -137,7 +140,9 @@ data class BlockedPrompt(
     /** An affirmative permission choice whose label or description needs explicit scope review. */
     fun requiresExplicitReview(index: Int): Boolean {
         val unknownDescription = options[index].description?.takeIf { it.isNotBlank() }?.let { !GRANT_SCOPE.containsMatchIn(it) } == true
-        return isPermissionRequest() && isAffirmativeOption(index) && (isAmbiguousApproval(index) || unknownDescription)
+        val blanket = listOf(question, options[index].label, options[index].description.orEmpty()).any { BLANKET_GRANT.containsMatchIn(it) }
+        return isPermissionRequest() && isAffirmativeOption(index) &&
+            (isAmbiguousApproval(index) || unknownDescription || (blanket && !explicitOneTimeOption(index)))
     }
 
     /** The explicit directory in the request, when the agent printed one. */
@@ -361,8 +366,8 @@ data class BlockedPrompt(
             // A recognized permission heading asks for a command or target; a bare heading with
             // metadata and a Yes/No menu does not show them.
             val toolHeader = Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")
-            val explicitPermissionHeading = question.matches(Regex("""(?i).*(run the following command|trust|permission).*""")) ||
-                above.any { it.matches(Regex("""(?i).*(run the following command|folder access|trust this folder|permission).*""")) }
+            val explicitPermissionHeading = PERMISSION_HEADING.containsMatchIn(question) ||
+                above.any { PERMISSION_HEADING.containsMatchIn(it) || it.contains("Folder access", ignoreCase = true) }
             val permissionHeading = explicitPermissionHeading || above.any { it.trim().matches(toolHeader) }
             // Only the current request may supply evidence. Hard dividers, transcript bullets,
             // and Codex's request marker all bound it; old terminal output cannot enable a press.
@@ -382,7 +387,7 @@ data class BlockedPrompt(
                 if (rest.size > body.size) body.filter { it.isNotBlank() } else emptyList()
             }
             val structuredCommandRequest = above.any { it.contains("run the following command", ignoreCase = true) }
-            val permissionQuestion = question.matches(Regex("""(?i).*(allow|approve|trust|permission).*"""))
+            val permissionQuestion = PERMISSION_ACTION.containsMatchIn(question)
             val fileToolPrompt = above.any {
                 it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
             } || question.matches(Regex("""(?i).*(edit|create|write|read|update) file.*"""))
@@ -454,7 +459,7 @@ data class BlockedPrompt(
                             (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
             }).filterNot { it in targetRawLines }
             val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
-                permissionQuestion && !OMITTED_COMMAND_REFERENCE.containsMatchIn(question) && commandMention.containsMatchIn(question)) question else null
+                permissionQuestion && !COMMAND_WORD.containsMatchIn(question) && commandMention.containsMatchIn(question)) question else null
             val commandLike = commandEvidenceLines.isNotEmpty() || questionCommandEvidence != null
             val permissionLike = grants || permissionHeading || rows.any {
                 it.label.trim().matches(Regex("""(?i)(allow|approve|trust)\b.*"""))

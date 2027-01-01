@@ -358,6 +358,14 @@ PATCH
         home()
         host(DEVBOX).screens += API_AGENT to " How often should we log?\n→ Always\n  Never\n"
     }),
+    Scene("deck-blanket", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n"
+    }),
+    Scene("deck-permission-model", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which permission model should we use?\n→ Roles\n  Groups\n"
+    }),
     Scene("deck-patch-script", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to """

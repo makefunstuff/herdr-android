@@ -1,7 +1,9 @@
 package com.makefunstuff.herdr.data
 
+import com.makefunstuff.herdr.core.board.BoardApi
 import com.makefunstuff.herdr.core.board.WorkOverview
 import com.makefunstuff.herdr.core.board.WorkTask
+import com.makefunstuff.herdr.core.host.HostState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -29,7 +31,12 @@ class BoardLists(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** One board as Shepherdr sent it ([work], null before one was read); [problem] when the last read failed (the board is then the read before). */
-    data class Read(val work: WorkOverview?, val problem: String? = null) {
+    data class Read(
+        val work: WorkOverview?,
+        val problem: String? = null,
+        val connectionId: Long? = null,
+        val boardApi: BoardApi? = null,
+    ) {
         val tasks: List<WorkTask> get() = work?.tasks.orEmpty()
     }
 
@@ -40,10 +47,17 @@ class BoardLists(
     val lists: StateFlow<Map<String, Read>> = _lists.asStateFlow()
 
     /** [machineId]'s task board, read somewhere in the app. */
-    fun put(machineId: String, work: WorkOverview) {
+    fun put(machineId: String, work: WorkOverview, state: HostState? = null) {
         readAt[machineId] = now()
-        _lists.update { it + (machineId to Read(work)) }
+        val metadata = state ?: hosts.session(machineId)?.state?.value
+        _lists.update { it + (machineId to Read(work, connectionId = metadata?.connectionId, boardApi = metadata?.boardApi)) }
         onBoard(machineId, work)
+    }
+
+    /** Whether [machineId]'s last successful read belongs to this exact connection and board source. */
+    fun isCurrent(machineId: String, state: HostState): Boolean {
+        val read = _lists.value[machineId] ?: return false
+        return read.work != null && read.problem == null && read.connectionId == state.connectionId && read.boardApi == state.boardApi
     }
 
     /** Reads every connected machine's board now, side by side; one read within [freshMs] is left as it is. */
@@ -62,8 +76,15 @@ class BoardLists(
     private suspend fun read(machineId: String) {
         try {
             val session = hosts.session(machineId) ?: return
-            val work = withTimeout(30_000) { session.awaitWorkBoard().overview() }
-            put(machineId, work)
+            // Capture the connection before the request; a slower old read must not become current
+            // after a reconnect or a board-source switch. If detection changed the source on this
+            // same connection, use the detected source for the read that follows it.
+            val before = session.state.value
+            val board = withTimeout(30_000) { session.awaitWorkBoard() }
+            val after = session.state.value
+            val state = if (after.connectionId == before.connectionId) after else before
+            val work = withTimeout(30_000) { board.overview() }
+            put(machineId, work, state)
             onRead(machineId, work.tasks)
         } catch (e: CancellationException) {
             if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
@@ -74,7 +95,10 @@ class BoardLists(
     }
 
     private fun failed(machineId: String, problem: String) {
-        _lists.update { it + (machineId to Read(it[machineId]?.work, problem)) }
+        _lists.update { lists ->
+            val old = lists[machineId]
+            lists + (machineId to Read(old?.work, problem, old?.connectionId, old?.boardApi))
+        }
     }
 }
 
