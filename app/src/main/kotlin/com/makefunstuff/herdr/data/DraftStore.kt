@@ -25,7 +25,26 @@ class DraftStore(context: Context) {
 
     fun put(key: String, text: String) {
         if (text == get(key)) return
-        prefs.edit().apply { if (text.isEmpty()) remove(key) else putString(key, text) }.apply()
+        // An emptied draft (sent or erased) holds no recovered follow-up any more.
+        prefs.edit().apply { if (text.isEmpty()) { remove(key); remove(recoveredKey(key)) } else putString(key, text) }.apply()
+    }
+
+    private fun recoveredKey(chatKey: String) = "$chatKey/recovered-follow-up"
+
+    /**
+     * Whether [chatKey]'s draft holds a follow-up recovered after a denial ([recoverPendingReplies],
+     * [recoverOrphanedReplies]). It was written as the agent's next prompt, not as an answer: until it
+     * is sent or erased, Send gives it to the agent only as a prompt, never typed into a question.
+     */
+    fun hasRecoveredFollowUp(chatKey: String): Boolean = prefs.getBoolean(recoveredKey(chatKey), false)
+
+    /** The recovered follow-up went (or is held as a prompt): the draft is an ordinary one again. */
+    fun clearRecoveredFollowUp(chatKey: String) {
+        if (hasRecoveredFollowUp(chatKey)) prefs.edit().remove(recoveredKey(chatKey)).apply()
+    }
+
+    private fun markRecoveredFollowUp(chatKey: String) {
+        prefs.edit().putBoolean(recoveredKey(chatKey), true).apply()
     }
 
     /** Adds [text] to the end of the draft under [key] from outside its chat (something shared to it). */
@@ -107,6 +126,7 @@ class DraftStore(context: Context) {
             put(chatKey, merged)
             clearPendingReply(chatKey, attempt)
         }
+        if (pending.isNotEmpty()) markRecoveredFollowUp(chatKey)
         return merged
     }
 
@@ -120,6 +140,7 @@ class DraftStore(context: Context) {
             put(chatKey, merged)
             clearPendingReply(chatKey, attempt)
         }
+        if (pending.isNotEmpty()) markRecoveredFollowUp(chatKey)
         return merged
     }
 

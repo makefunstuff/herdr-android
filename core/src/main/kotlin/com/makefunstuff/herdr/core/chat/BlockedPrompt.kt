@@ -13,7 +13,33 @@ private val GRANT_SCOPE = Regex(
     RegexOption.IGNORE_CASE,
 )
 
-private val BARE_FREQUENCY = Regex("^(always|never)$", RegexOption.IGNORE_CASE)
+/** Approval wording that is a grant wherever it appears; other scope words need permission context. */
+private val STRONG_GRANT = Regex(
+    """always (allow|approve|accept|trust)|(?:don['’]?t|do not) ask (me )?again|trust (and continue|this (folder|directory))|folder trust|directory trust|project trust""",
+    RegexOption.IGNORE_CASE,
+)
+private val AFFIRMATIVE_PREFIX = Regex("""^(yes|allow|approve|trust|ok)\b.*""", RegexOption.IGNORE_CASE)
+private val TOOL_HEADER_LINE = Regex("""^(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)$""", RegexOption.IGNORE_CASE)
+private val GENERIC_QUESTION = Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE)
+/**
+ * The request wordings known to ask for one use only. A bare Yes under any other permission
+ * question is not assumed to be one-time: its scope is reviewed in the terminal.
+ */
+private val SINGLE_USE_QUESTION = Regex(
+    """^(?:do you want to proceed|proceed|would you like to run the following command|do you want to (?:make this edit to|create|edit|write|overwrite|update|read|delete) [^\s?]+|allow (?:it|this|this command|this edit|this action|this once))\??$""",
+    RegexOption.IGNORE_CASE,
+)
+private val STRUCTURED_COMMAND = Regex("run the following command", RegexOption.IGNORE_CASE)
+/** "Allow the extension to run git push?": the command is the whole tail. */
+private val SELF_CONTAINED_RUN = Regex("""^allow (?:the extension|[\w.-]+) to run (.+?)\?$""", RegexOption.IGNORE_CASE)
+/** Words that make a tail more than a command: "git push from now on", "npm test every time". */
+private val SCOPE_WORDS = setOf(
+    "from", "now", "on", "in", "the", "for", "all", "any", "every", "each", "until", "till", "always", "forever", "whenever",
+    "henceforth", "hereafter", "onward", "onwards", "forward", "future", "again", "anytime", "time", "times", "session",
+    "project", "repository", "workspace", "default", "going", "without", "asking", "and", "or", "to", "at", "by", "with",
+    "this", "that", "these", "those", "here", "there", "everywhere", "anywhere", "anything", "everything", "whatever",
+    "unlimited", "unrestricted", "remember", "later", "ever", "evermore", "perpetual", "permanent",
+)
 private val PROMPT_CONTEXT_LINE = Regex("^(environment|working directory|cwd)\\s*:.*", RegexOption.IGNORE_CASE)
 private val PROMPT_WORKING_DIRECTORY = Regex("^(?:working directory|cwd)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
 private val COMMAND_WORD = Regex("""\bcommand\b""", RegexOption.IGNORE_CASE)
@@ -101,7 +127,8 @@ data class BlockedPrompt(
             CHAT.matches(label) -> OptionRole.Chat
             NO.containsMatchIn(label) && TELL.containsMatchIn(label) -> OptionRole.TellInstead
             NO.containsMatchIn(label) && !persistenceChoice -> OptionRole.No
-            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true) || persistenceChoice) -> OptionRole.Always
+            ALWAYS.containsMatchIn(label) && (YES.containsMatchIn(label) || label.startsWith("Always", ignoreCase = true) || persistenceChoice) ->
+                if (ordinaryChoice(index)) OptionRole.Other else OptionRole.Always
             YES.containsMatchIn(label) -> OptionRole.Yes
             else -> OptionRole.Other
         }
@@ -122,14 +149,46 @@ data class BlockedPrompt(
         return label.matches(Regex("""(?i)^(yes|allow|approve|trust|continue|ok)(?:\s*,?\s*(?:proceed|continue|once|this command|this time))?[.!]?$"""))
     }
 
-    /** Whether a bare Always/Never row is an ordinary frequency choice, not a permission grant. */
-    private fun bareFrequencyChoice(index: Int): Boolean =
-        options[index].label.trim().matches(BARE_FREQUENCY) && !hasCommand && !hasTarget &&
-            details.none { PROMPT_CONTEXT_LINE.matches(it.trim()) || it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) } &&
-            !question.contains(Regex("""(?i)allow|approve|trust|permission|command"""))
+    /** A command, a target, a tool heading or approval wording: what makes "always" a grant, not a frequency. */
+    private fun hasPermissionContext(): Boolean =
+        hasCommand || hasTarget ||
+            details.any {
+                val s = it.trim()
+                s.startsWith("$ ") || PROMPT_CONTEXT_LINE.matches(s) || TOOL_HEADER_LINE.matches(s) ||
+                    PERMISSION_HEADING.containsMatchIn(s) || s.contains("Folder access", ignoreCase = true)
+            } ||
+            PERMISSION_ACTION.containsMatchIn(question) || COMMAND_WORD.containsMatchIn(question) || GENERIC_QUESTION.matches(question.trim())
+
+    /**
+     * "Always retry" or "For this session" under an ordinary question ("Which retry policy should we use?")
+     * is a choice like any other, not a grant: scope words count only with permission context, on an
+     * affirmative option, or as approval wording of their own ("Always allow", "Don't ask again").
+     */
+    private fun ordinaryChoice(index: Int): Boolean {
+        val o = options[index]
+        return !hasPermissionContext() && !AFFIRMATIVE_PREFIX.matches(o.label.trim()) &&
+            !STRONG_GRANT.containsMatchIn(o.label.replace('’', '\'')) &&
+            o.description?.replace('’', '\'')?.let(STRONG_GRANT::containsMatchIn) != true
+    }
+
+    /** A tail that is only a command: no scope words, no adverbs, at most a few bare words. */
+    private fun plainCommand(tail: String): Boolean {
+        val words = tail.trim().split(Regex("\\s+")).drop(1).filter { it.matches(Regex("[A-Za-z]+")) }.map { it.lowercase() }
+        return tail.isNotBlank() && words.size <= 3 && words.none { it in SCOPE_WORDS || it.endsWith("ly") }
+    }
+
+    /** Whether the request is one of the wordings known to ask for a single use ([SINGLE_USE_QUESTION]). */
+    private fun singleUseRequest(): Boolean {
+        val q = question.trim()
+        if (SINGLE_USE_QUESTION.matches(q)) return true
+        // Codex's "Would you like to run the following command?": its options name any wider scope.
+        if (details.any { STRUCTURED_COMMAND.containsMatchIn(it) }) return true
+        val tail = SELF_CONTAINED_RUN.matchEntire(q)?.groupValues?.get(1) ?: return false
+        return plainCommand(tail)
+    }
 
     fun isScopedOption(index: Int): Boolean =
-        isAffirmativeOption(index) && !bareFrequencyChoice(index) && (role(index) == OptionRole.Always ||
+        isAffirmativeOption(index) && !ordinaryChoice(index) && (role(index) == OptionRole.Always ||
             options[index].label.replace('’', '\'').contains(GRANT_SCOPE) ||
             options[index].description?.replace('’', '\'')?.contains(GRANT_SCOPE) == true ||
             (requestScoped && !explicitOneTimeOption(index)))
@@ -168,7 +227,7 @@ data class BlockedPrompt(
 
     /** The one guard rule shared by cards, notifications and live revalidation. */
     fun needsGuard(index: Int): Boolean =
-        !bareFrequencyChoice(index) && (isScopedOption(index) || role(index) == OptionRole.Always || isAmbiguousApproval(index) ||
+        !ordinaryChoice(index) && (isScopedOption(index) || role(index) == OptionRole.Always || isAmbiguousApproval(index) ||
             (isPermissionRequest() && !options[index].description.isNullOrBlank()))
 
     /**
@@ -194,9 +253,11 @@ data class BlockedPrompt(
 
     /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
     fun isAmbiguousApproval(index: Int): Boolean {
-        if (!isPermissionRequest() || !isAffirmativeOption(index) || isScopedOption(index) || bareFrequencyChoice(index)) return false
+        if (!isPermissionRequest() || !isAffirmativeOption(index) || isScopedOption(index) || ordinaryChoice(index)) return false
         val label = KEY_SUFFIX.replace(options[index].label, "").trim()
-        return !knownOneTimeOption(index) || label.matches(Regex("""(?i)^(allow|approve|trust)[.!]?$"""))
+        return !knownOneTimeOption(index) || label.matches(Regex("""(?i)^(allow|approve|trust)[.!]?$""")) ||
+            // A bare Yes is one-time only under a request known to ask for one use.
+            (!explicitOneTimeOption(index) && !singleUseRequest())
     }
 
     /** The direct one-time approval, excluding scoped and unknown-scope choices. */
@@ -235,7 +296,7 @@ data class BlockedPrompt(
             other.options.map { it.description } == options.map { it.description } &&
             other.steps.map { it.label } == steps.map { it.label } && other.multiSelect == multiSelect &&
             other.complete == complete && other.hasCommand == hasCommand && other.hasTarget == hasTarget &&
-            other.fullRequest == fullRequest && other.command == command && other.target == target &&
+            other.fullRequest == fullRequest && withoutCountdown(other.command) == withoutCountdown(command) && other.target == target &&
             other.targetFragments == targetFragments &&
             withoutCountdown(other.evidence) == withoutCountdown(evidence) &&
             withoutCountdown(other.requestText) == withoutCountdown(requestText) && other.requestScoped == requestScoped
@@ -247,7 +308,7 @@ data class BlockedPrompt(
         options.joinToString("\n") { "${it.label}|${it.description}|${it.row}|${it.checked}" },
         steps.joinToString("\n") { it.label },
         multiSelect.toString(), complete.toString(), hasCommand.toString(), hasTarget.toString(),
-        withoutCountdown(evidence), withoutCountdown(requestText), command, target,
+        withoutCountdown(evidence), withoutCountdown(requestText), withoutCountdown(command), target,
         fullRequest.toString(), requestScoped.toString(), hint.orEmpty(), targetFragments.joinToString("\n"),
     ).joinToString("\u0001")
 
@@ -345,10 +406,6 @@ data class BlockedPrompt(
             val above = context(lines, start, width) { contextCut = true }.filterNot { CLAUDE_TABS.containsMatchIn(it) }
             // Completeness is about content, not position: earlier transcript lines are fine,
             // but a cropped menu with no command or target behind it is not actionable.
-            val grants = rows.indices.any { i ->
-                !rows[i].label.trim().matches(BARE_FREQUENCY) &&
-                    (ALWAYS.containsMatchIn(rows[i].label) || rows[i].description?.let(ALWAYS::containsMatchIn) == true)
-            }
 
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
                 ?: above.indexOfLast { it.contains("? ") }.takeIf { it >= 0 }
@@ -357,7 +414,7 @@ data class BlockedPrompt(
             val details = above.filterIndexed { i, _ -> i != questionAt }
             // A self-contained question names its own request; a generic "proceed?" with no
             // command or target behind it does not.
-            val generic = question.matches(Regex("""^(do you want to proceed\?|the agent needs your answer|proceed\?)$""", RegexOption.IGNORE_CASE))
+            val generic = GENERIC_QUESTION.matches(question)
             // A tool header or other metadata is not the request itself.
             val content = above.filterNot {
                 it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) ||
@@ -392,6 +449,18 @@ data class BlockedPrompt(
                 it.trim().matches(Regex("""(?i)(edit|create|write|read|update) file"""))
             } || question.matches(Regex("""(?i).*(edit|create|write|read|update) file.*"""))
             val trustPrompt = question.contains("trust", ignoreCase = true) || above.any { it.contains("Folder access", ignoreCase = true) }
+            // "Always retry" under "Which retry policy should we use?" is an ordinary choice: scope
+            // words make a grant only with permission context, on an affirmative row, or as approval
+            // wording of their own ("Always allow", "Don't ask again").
+            val grantContext = permissionHeading || permissionQuestion || trustPrompt || fileToolPrompt || generic ||
+                COMMAND_WORD.containsMatchIn(question) || commandBlockLines.isNotEmpty() ||
+                requestLines.any { it.trim().startsWith("$ ") }
+            val grants = rows.any { row ->
+                val texts = listOfNotNull(row.label, row.description).map { it.replace('’', '\'') }
+                texts.any { STRONG_GRANT.containsMatchIn(it) } ||
+                    ((grantContext || AFFIRMATIVE_PREFIX.matches(row.label.trim())) &&
+                        texts.any { ALWAYS.containsMatchIn(it) || GRANT_SCOPE.containsMatchIn(it) })
+            }
             // A location in an ordinary question is context, not permission evidence.
             val pathPermissionContext = fileToolPrompt || trustPrompt || grants || permissionQuestion ||
                 (permissionHeading && (generic || explicitPermissionHeading))
@@ -448,15 +517,59 @@ data class BlockedPrompt(
             val targetComplete = !contextCut && targetGroupComplete.all { it }
             // Delimiters delimit the whole request block: do not drop a second command,
             // a continuation, or a line that happens to end in a question mark.
+            var uncertainBoundary = false
             val commandEvidenceLines = (if (commandBlockLines.isNotEmpty()) commandBlockLines.filter { line ->
                 val s = line.trim()
                 pathPermissionContext || !(s.startsWith("/") || s.startsWith("~/") || s.startsWith("./") || s.startsWith("../"))
-            } else requestLines.filter { line ->
-                val s = line.trim()
-                !s.startsWith("Reason:") && s != question.trim() &&
-                    (s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
-                        (!s.matches(toolHeader) && commandWord.containsMatchIn(s) &&
-                            (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext)))
+            } else buildList {
+                // No delimiters: the command starts at a line known to be one (`$ …`, a known
+                // executable, or the line under Claude's "Bash command") and keeps every line after
+                // it that is not plainly prose, in order. A second line means the boundary is
+                // uncertain (a wrapped or continued command), and the whole request is reviewed.
+                val squeezedQuestion = question.filterNot { it.isWhitespace() }
+                val questionRows = HashSet<Int>()
+                for (from in requestLines.indices) {
+                    val joined = StringBuilder()
+                    for (to in from until requestLines.size) {
+                        joined.append(requestLines[to].filterNot { it.isWhitespace() })
+                        if (joined.length > squeezedQuestion.length) break
+                        if (joined.isNotEmpty() && joined.toString() == squeezedQuestion) { questionRows += from..to; break }
+                    }
+                }
+                val bashHeaderAt = requestLines.indexOfFirst { it.trim().equals("Bash command", ignoreCase = true) }
+                var underHeader = bashHeaderAt >= 0
+                var started = false
+                var proseWraps = false
+                requestLines.forEachIndexed { i, line ->
+                    val s = line.trim()
+                    if (s.isEmpty() || i in questionRows || line in targetRawLines || s.startsWith("Reason:") || s.matches(toolHeader) ||
+                        PROMPT_CONTEXT_LINE.matches(s) || SOFT_RULE.matches(s) || HARD_RULE.matches(s)
+                    ) {
+                        proseWraps = false
+                        return@forEachIndexed
+                    }
+                    val known = s.startsWith("$ ") || (s.startsWith("/") && pathPermissionContext) ||
+                        (commandWord.containsMatchIn(s) && (!s.startsWith("./") && !s.startsWith("../") || pathPermissionContext))
+                    val firstUnderHeader = underHeader && i > bashHeaderAt
+                    if (firstUnderHeader) underHeader = false
+                    // A sentence (Claude's description of the command, its warning): a capital or a
+                    // symbol first, and nothing a shell would read.
+                    val prose = (s.first().isUpperCase() || s.first().code > 127) && s.none { it in "|&;<>`$\\" }
+                    when {
+                        known || (firstUnderHeader && !started && !prose) -> {
+                            add(line); started = true; proseWraps = false
+                        }
+                        !started -> Unit
+                        prose -> proseWraps = line.length >= width - 12
+                        // The wrapped rest of that sentence.
+                        proseWraps -> proseWraps = line.length >= width - 12
+                        else -> { add(line); uncertainBoundary = true }
+                    }
+                }
+                // `git status &&` with nothing after it: the rest of the command is not on screen.
+                if (isNotEmpty() && last().trimEnd().let { it.endsWith("&&") || it.endsWith("||") || it.endsWith("|") || it.endsWith("\\") }) {
+                    uncertainBoundary = true
+                }
             }).filterNot { it in targetRawLines }
             val questionCommandEvidence = if (!structuredCommandRequest && !question.trim().startsWith("Reason:") &&
                 permissionQuestion && !COMMAND_WORD.containsMatchIn(question) && commandMention.containsMatchIn(question)) question else null
@@ -518,7 +631,7 @@ data class BlockedPrompt(
                 patchBlockLines.last() == "PATCH" &&
                 patchBlockLines[patchBlockLines.lastIndex - 1] == "*** End Patch" &&
                 patchBlockLines.count { it.startsWith("apply_patch") } == 1
-            val uncertainContinuation = requestLines.any { line ->
+            val uncertainContinuation = uncertainBoundary || requestLines.any { line ->
                 val s = line.trim()
                 s.isNotBlank() && s.endsWith("?") && s != question.trim() &&
                     (line in commandBlockLines || line in commandEvidenceLines || s in trailingCommands)

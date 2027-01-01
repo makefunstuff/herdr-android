@@ -1,0 +1,43 @@
+package com.makefunstuff.herdr.data
+
+import com.makefunstuff.herdr.core.board.WorkOverview
+import com.makefunstuff.herdr.core.host.HostState
+import com.makefunstuff.herdr.core.host.HostStatus
+import com.makefunstuff.herdr.core.ssh.Machine
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Which board a read belongs to: its cards act only on the board and connection that produced them. */
+class BoardListsTest {
+    private val machine = Machine(id = "m1", label = "devbox", host = "devbox", user = "demo", taskSource = Machine.TASK_SHEPHERDR)
+    private val shepherdr = HostState(machine, status = HostStatus.Online, boardChecked = true, shpPresent = true, shepherdrVersion = "3.1.2", connectionId = 2)
+    private val read = BoardLists.Read(WorkOverview(emptyList(), emptyList()), connectionId = shepherdr.connectionId, boardApi = shepherdr.boardApi)
+
+    @Test fun aReadBelongsToTheBoardThatProducedIt() {
+        assertTrue(read.sameSource(shepherdr))
+        assertTrue(read.sameBoard(shepherdr))
+        // Shepherdr updated under the connection: still its board.
+        assertTrue(read.sameBoard(shepherdr.copy(shepherdrVersion = "3.1.3")))
+    }
+
+    @Test fun switchedToTheOtherSourceItsCardsAreNotThisBoards() {
+        // The machine now shows shp's tasks: Shepherdr's AND-9 is not shp's AND-9.
+        val shp = shepherdr.copy(machine = machine.copy(taskSource = Machine.TASK_SHP))
+        assertFalse(read.sameSource(shp))
+        assertFalse(read.sameBoard(shp))
+        // And no source at all is none of them.
+        val none = shepherdr.copy(shepherdrVersion = null, shpPresent = false)
+        assertFalse(read.sameSource(none))
+    }
+
+    @Test fun afterAReconnectTheOldReadShowsButDoesNotAct() {
+        val reconnected = shepherdr.copy(connectionId = 3)
+        assertTrue(read.sameSource(reconnected))
+        assertFalse(read.sameBoard(reconnected))
+        // A failed read keeps the last board on screen: it is still this connection's.
+        assertTrue(read.copy(problem = "The board took too long to answer").sameBoard(shepherdr))
+        // A read with no board in it has no cards to act on.
+        assertFalse(BoardLists.Read(null, "Couldn't read the board", shepherdr.connectionId, shepherdr.boardApi).sameBoard(shepherdr))
+    }
+}

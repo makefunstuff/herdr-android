@@ -457,11 +457,33 @@ fun TasksScreen(
      * A Shepherdr 3 task's [what] through Shepherdr: its merge (the fingerprint first, when that is on) or an
      * answer to its card. The card hides once it is done.
      */
+    /**
+     * Whether [machineId]'s cards still come from the board it runs now, on this connection. A card
+     * read from its other task source (it was switched) or before a reconnect names a task by an id
+     * that may be another task's there: nothing is sent for it.
+     */
+    fun sameBoard(machineId: String): Boolean =
+        container.hosts.session(machineId)?.state?.value?.let { container.boards.sameBoard(machineId, it) } == true
+
+    /** Says a card was read from another board than the machine runs now, and reads that one. */
+    fun boardChanged(machineId: String) {
+        refusal = Refusal("This machine's board changed since the card was read, so nothing was sent. It is being read again.")
+        scope.launch { runCatching { container.boards.readOne(machineId, freshMs = 0) } }
+        readNow.trySend(Unit)
+    }
+
     fun work(w: Waiting.Task, what: String, run: suspend (com.makefunstuff.herdr.core.board.WorkBoard) -> String) {
         if (w.key in busy) return
+        if (!sameBoard(w.machineId)) return boardChanged(w.machineId)
         busy[w.key] = "$what · ${w.task.name}"
         scope.launch {
-            runCatching { run((container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")).awaitWorkBoard()) }
+            runCatching {
+                val session = container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")
+                val board = session.awaitWorkBoard()
+                // Again once the board is in hand: a switch or a reconnect while it was fetched.
+                if (!container.boards.sameBoard(w.machineId, session.state.value)) error("This machine's board changed since the card was read, so nothing was sent.")
+                run(board)
+            }
                 .onSuccess {
                     handled[w.key] = sig(w)
                     queueRefreshPending = true
@@ -480,6 +502,7 @@ fun TasksScreen(
     var acceptFor by remember { mutableStateOf<Pair<Waiting.Task, WorkTask>?>(null) }
     // The Accept card first, which says what you approve (shp's own, as it has no evidence to read).
     fun merge(w: Waiting.Task, t: WorkTask) {
+        if (!sameBoard(w.machineId)) return boardChanged(w.machineId)
         acceptFor = w to t
     }
 
@@ -836,17 +859,21 @@ fun TasksScreen(
                                                 // A summary-only evidence answer does not suppress the
                                                 // optional diff/check lookup. Fetch whatever is missing.
                                                 val needsPr = needsPrLookup(w.task.pr, body)
-                                                val newPrAnswer = if (needsPr) {
+                                                val lookup = if (needsPr) {
                                                     val ref = PrRef.parse(w.task.pr)
                                                     val githubPr = ref?.let { runCatching { session?.github()?.load(it)?.pr }.getOrNull() }
                                                     val boardPr = runCatching { board?.pullRequest(w.task) }.getOrNull()
-                                                    (githubPr ?: boardPr?.pr)?.let { com.makefunstuff.herdr.core.shepherdr.V2PrAnswer(pr = it) } ?: boardPr
-                                                } else null
+                                                    // Both answers, compared: GitHub's record of the linked one never
+                                                    // silently wins over a board that names another now.
+                                                    combinePrLookups(githubPr, boardPr)
+                                                } else PrLookup(null, conflict = false)
+                                                val newPrAnswer = lookup.answer
                                                 // Publish one consistent snapshot; never pair new
                                                 // evidence with checks left over from an older response.
                                                 readyEvidence = evidence
                                                 prAnswer = newPrAnswer
                                                 prLookupState = when {
+                                                    lookup.conflict -> PrLookupState.Conflict
                                                     !needsPr || newPrAnswer?.pr != null -> PrLookupState.Ready
                                                     newPrAnswer?.error != null -> PrLookupState.Failed
                                                     newPrAnswer?.why != null -> PrLookupState.Absent
@@ -1142,20 +1169,43 @@ fun TasksScreen(
                 readNow.trySend(Unit)
             },
             keep = { level, value ->
-                (container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")).awaitWorkBoard()
-                    .keepSecret(w.need.chat, w.ask, level, value)
+                val session = container.hosts.session(w.machineId) ?: error("This machine isn't in the app any more")
+                val board = session.awaitWorkBoard()
+                if (!container.boards.sameBoard(w.machineId, session.state.value)) error("This machine's board changed since the card was read, so nothing was sent.")
+                board.keepSecret(w.need.chat, w.ask, level, value)
             },
         )
     }
     acceptFor?.let { (w, t) ->
-        val board by androidx.compose.runtime.produceState<com.makefunstuff.herdr.core.board.WorkBoard?>(null, w.machineId) {
+        // The card's own board, by source and connection: switched or reconnected under the sheet, the
+        // sheet goes, rather than accept the task of that id on another board.
+        val host = hosts.firstOrNull { it.machine.id == w.machineId }
+        val boardKey = host?.let { it.boardApi::class to it.connectionId }
+        val current = host != null && boards.any { it.machineId == w.machineId } && container.boards.sameBoard(w.machineId, host)
+        LaunchedEffect(current) {
+            if (!current) {
+                acceptFor = null
+                boardChanged(w.machineId)
+            }
+        }
+        if (!current) return@let
+        val board by androidx.compose.runtime.produceState<com.makefunstuff.herdr.core.board.WorkBoard?>(null, w.machineId, boardKey) {
             value = runCatching { container.hosts.session(w.machineId)?.awaitWorkBoard() }.getOrNull()
         }
-        val shp = container.hosts.session(w.machineId)?.state?.value?.boardApi is com.makefunstuff.herdr.core.board.BoardApi.Shp
+        val shp = host?.boardApi is com.makefunstuff.herdr.core.board.BoardApi.Shp
+        // The fingerprint last, and the board checked once more before it: what is confirmed is this card's task.
+        val confirm: ((() -> Unit) -> Unit) = { run ->
+            if (!sameBoard(w.machineId)) {
+                acceptFor = null
+                boardChanged(w.machineId)
+            } else guard.run(Guarded.Merge, "Accept ${t.name}?", t.title) {
+                if (sameBoard(w.machineId)) { view.confirmTap(); run() } else { acceptFor = null; boardChanged(w.machineId) }
+            }
+        }
         if (shp) com.makefunstuff.herdr.ui.board.ShpAcceptSheet(
             board, t, onDismiss = { acceptFor = null },
             onAccepted = { context.toast(it); readNow.trySend(Unit) },
-            confirm = { run -> guard.run(Guarded.Merge, "Accept ${t.name}?", t.title) { view.confirmTap(); run() } },
+            confirm = confirm,
         ) else com.makefunstuff.herdr.ui.board.AcceptSheet(
             board, t, onDismiss = { acceptFor = null },
             onProof = { id -> nav.navigate(com.makefunstuff.herdr.Routes.artifact(w.machineId, id, null)) },
@@ -1164,7 +1214,7 @@ fun TasksScreen(
                 readNow.trySend(Unit)
                 container.changes.accepted(w.machineId, t)
             },
-            confirm = { run -> guard.run(Guarded.Merge, "Accept ${t.name}?", t.title) { view.confirmTap(); run() } },
+            confirm = confirm,
         )
     }
 }

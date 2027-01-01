@@ -31,6 +31,12 @@ class FakeShepherdr(
     /** When set, reading any chat fails with these words (Shepherdr down, or the chat's file unreadable). */
     var chatRefused: String? = null
 
+    /** The tasks whose evidence says nothing of their checks. */
+    var checksUnknown: Set<String> = emptySet()
+
+    /** What `what=pr` answers for a task (by id) instead of its own link: its board moved on to another pull request. */
+    var prFor: Map<String, JsonObject> = emptyMap()
+
     /** The bodies of `POST /api/action`, as sent. */
     val actions = ArrayList<JsonObject>()
 
@@ -113,7 +119,7 @@ class FakeShepherdr(
             "dir" -> if (t["branch"] == null) 200 to """{"error":"This task's folder can't be read. It may have been removed after the task finished."}"""
             else 200 to """{"root":"${FakeCode.TASK}","entries":[]}"""
             "pr" -> {
-                val pr = t["pr"]?.jsonObject ?: return 200 to """{"why":"This task has no pull request."}"""
+                val pr = prFor[q["task"].orEmpty()] ?: t["pr"]?.jsonObject ?: return 200 to """{"why":"This task has no pull request."}"""
                 200 to """
                     {"pr":{"number":${pr["number"]},"title":${t["name"]},"state":"open","url":${pr["url"]},"head":"work/9-last-answered","base":"main",
                       "add":86,"del":21,"files":4,"checks":[
@@ -166,7 +172,9 @@ class FakeShepherdr(
             // What its Accept card shows.
             "evidence" -> {
                 val id = a.getValue("task").jsonPrimitive.content
-                return DemoV2.evidence(task(id) ?: return 400 to "That task isn't here any more.")
+                val (status, body) = DemoV2.evidence(task(id) ?: return 400 to "That task isn't here any more.")
+                // Git alone couldn't say how its checks stand: the card asks GitHub and the board.
+                return status to if (id in checksUnknown) body.replace(""""checks":{"state":"passed","text":"All 4 passed"}""", """"checks":{"state":"unknown","text":""}""") else body
             }
             // A space's Autopilot switch: herdr-task's on or off, the next wake an hour on.
             "mode" -> {

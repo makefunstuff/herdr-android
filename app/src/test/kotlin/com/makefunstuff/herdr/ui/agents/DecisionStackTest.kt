@@ -128,6 +128,37 @@ class DecisionStackTest {
     }
 
     @Test
+    fun aLongQueueSharesItsSegments() {
+        // One a decision while they fit.
+        assertEquals(5 to 2, queueSegments(current = 1, total = 5))
+        assertEquals(12 to 12, queueSegments(current = 11, total = 12))
+        // 91 decisions: twelve segments, the first filled at once and the last only at the end.
+        assertEquals(MAX_QUEUE_SEGMENTS to 1, queueSegments(current = 0, total = 91))
+        assertEquals(MAX_QUEUE_SEGMENTS to 6, queueSegments(current = 44, total = 91))
+        assertEquals(MAX_QUEUE_SEGMENTS to 11, queueSegments(current = 82, total = 91))
+        assertEquals(MAX_QUEUE_SEGMENTS to 12, queueSegments(current = 90, total = 91))
+        assertEquals(0 to 0, queueSegments(current = 0, total = 0))
+    }
+
+    @Test
+    fun twoLookupsNamingDifferentPullRequestsConflict() {
+        val github = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/142", add = 86)
+        val moved = V2PrAnswer(pr = V2PullRequest(number = 143, url = "https://github.com/acme/widgets/pull/143", add = 3))
+        val conflict = combinePrLookups(github, moved)
+        assertTrue(conflict.conflict)
+        assertNull(conflict.answer)
+        // The same number in another repository is another pull request too.
+        assertTrue(combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/gadgets/pull/142"))).conflict)
+        // Agreeing, GitHub's own record is the one shown; alone, each is.
+        val same = combinePrLookups(github, V2PrAnswer(pr = V2PullRequest(number = 142, url = "https://github.com/acme/widgets/pull/142", add = 1)))
+        assertTrue(!same.conflict)
+        assertEquals(86, same.answer?.pr?.add)
+        assertEquals(3, combinePrLookups(null, moved).answer?.pr?.add)
+        assertEquals(142, combinePrLookups(github, V2PrAnswer(why = "No pull request")).answer?.pr?.number)
+        assertEquals("No pull request", combinePrLookups(null, V2PrAnswer(why = "No pull request")).answer?.why)
+    }
+
+    @Test
     fun numberedOnlyOverviewStillRequiresPrLookup() {
         val complete = V2EvidenceBody(diff = V2Diff(), checks = V2Checks(state = "passed", text = "All passed"))
         assertTrue(needsPrLookup("#142", complete))

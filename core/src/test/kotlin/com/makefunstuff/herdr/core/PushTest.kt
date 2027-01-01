@@ -197,6 +197,26 @@ class AlertsTest {
     }
 
     @Test
+    fun anUnknownScopeHasNoNotificationApproval() {
+        val screen = " Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertTrue(alert.actions.none { it.type == AlertAction.Type.Choose }, alert.actions.toString())
+        val chained = " $ git status &&\n   terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"
+        val full = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", chained)))
+        assertTrue(full.actions.none { it.type == AlertAction.Type.Choose }, full.actions.toString())
+        assertTrue(full.detail.contains("terraform plan"), full.detail)
+    }
+
+    @Test
+    fun descriptiveFrequencyChoicesStayActionable() {
+        val screen = " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+        assertEquals(listOf(0, 1), choices.map { it.option })
+        assertTrue(choices.all { it.guard.isEmpty() }, choices.toString())
+    }
+
+    @Test
     fun ordinaryFrequencyChoicesStayActionable() {
         val screen = " How often should we log?\n→ Always\n  Never\n"
         val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))

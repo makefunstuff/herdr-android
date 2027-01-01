@@ -358,6 +358,21 @@ PATCH
         home()
         host(DEVBOX).screens += API_AGENT to " How often should we log?\n→ Always\n  Never\n"
     }),
+    // A scope no wording list knows: the bare Yes is not taken for one use, the request is read in the chat.
+    Scene("deck-unknown-scope", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"
+    }),
+    // A command continued on a second line with no rule around it: both lines, and the full request in the chat.
+    Scene("deck-continued", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " $ git status &&\n   terraform plan\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+    }),
+    // Scope words under an ordinary question are its choices.
+    Scene("deck-retry-policy", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
+    }),
     Scene("deck-blanket", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n"
@@ -389,6 +404,23 @@ PATCH
 """
     }),
     Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
+    // Its link says #142 and GitHub has it, but its board names #143 now: neither one's checks are shown as its own.
+    Scene("deck-pr-conflict", setup = {
+        home(); v2(); github()
+        host(DEVBOX).shepherdr!!.checksUnknown = setOf("AND-20")
+        host(DEVBOX).shepherdr!!.prFor = mapOf(
+            "AND-20" to JsonObject(mapOf("number" to JsonPrimitive(143), "url" to JsonPrimitive("https://github.com/demo/api-server/pull/143"))),
+        )
+    }, actions = { settle(); tapLabel("Next decision") }),
+    // More decisions than the bar has room for: its segments are shared, the counter stays exact.
+    Scene("deck-long-queue", widthDp = 390, heightDp = 844, setup = {
+        home(); v2()
+        val sh = host(DEVBOX).shepherdr!!
+        val tasks = sh.snapshot["tasks"] as JsonArray
+        val ready = tasks.first { it.jsonObject["id"]?.jsonPrimitive?.content == "AND-20" }.jsonObject
+        val more = (1..40).map { n -> JsonObject(ready - "pr" + mapOf("id" to JsonPrimitive("AND-${100 + n}"), "name" to JsonPrimitive("Tidy module $n"))) }
+        sh.snapshot = JsonObject(sh.snapshot + ("tasks" to JsonArray(tasks + more)))
+    }, actions = { repeat(6) { settle(); tapLabel("Next decision") } }),
     Scene("deck-layout", widthDp = 390, heightDp = 844, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision") }),
     Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).refuse = null; host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
     Scene("deck-checking-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),

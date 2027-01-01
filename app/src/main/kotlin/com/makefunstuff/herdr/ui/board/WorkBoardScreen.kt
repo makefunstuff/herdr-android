@@ -166,9 +166,11 @@ internal fun WorkBoardScreen(
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
     val state by session.state.collectAsStateWithLifecycle()
-    var board by remember { mutableStateOf(container.boards.lists.value[machineId]?.work) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var loaded by remember { mutableStateOf(board != null) }
+    // Which board it is: shp's or Shepherdr's. Switched, the other one's tasks are not shown as this one's.
+    val sourceKind = state.boardApi::class
+    var board by remember(sourceKind) { mutableStateOf(container.boards.lists.value[machineId]?.takeIf { it.sameSource(state) }?.work) }
+    var problem by remember(sourceKind) { mutableStateOf<String?>(null) }
+    var loaded by remember(sourceKind) { mutableStateOf(board != null) }
     var openId by rememberSaveable { mutableStateOf(openTask) }
     var pending by remember { mutableStateOf<WorkPending?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -177,25 +179,34 @@ internal fun WorkBoardScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     val readNow = remember { Channel<Unit>(Channel.CONFLATED) }
 
-    fun got(o: WorkOverview) {
+    /** [o], read while the session stood as [from]: one from another source or connection is not this board. */
+    fun got(o: WorkOverview, from: com.makefunstuff.herdr.core.host.HostState) {
+        val now = session.state.value
+        if (from.boardApi::class != now.boardApi::class || from.connectionId != now.connectionId) return
         board = o
         problem = null
         loaded = true
-        container.boards.put(machineId, o)
+        container.boards.put(machineId, o, from)
         container.tally.tasks(machineId, o.tasks)
     }
 
     // Followed while the screen is in front: the live link's snapshots, and a read now after an action.
-    LaunchedEffect(machineId, state.online) {
+    LaunchedEffect(machineId, state.online, sourceKind) {
         if (!state.online) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             coroutineScope {
                 launch {
-                    for (x in readNow) runCatching { session.awaitWorkBoard().overview() }.onSuccess(::got)
+                    for (x in readNow) runCatching {
+                        val b = session.awaitWorkBoard()
+                        val from = session.state.value
+                        b.overview() to from
+                    }.onSuccess { (o, from) -> got(o, from) }
                 }
                 while (true) {
                     try {
-                        session.awaitWorkBoard().overviews().collect(::got)
+                        val b = session.awaitWorkBoard()
+                        val from = session.state.value
+                        b.overviews().collect { got(it, from) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -222,7 +233,7 @@ internal fun WorkBoardScreen(
     }
 
     /** The Ready task whose Accept card is up. */
-    var acceptFor by remember { mutableStateOf<WorkTask?>(null) }
+    var acceptFor by remember(sourceKind) { mutableStateOf<WorkTask?>(null) }
     // Shepherdr's Accept: its card first, which says what you approve; the fingerprint then.
     fun merge(t: WorkTask) {
         acceptFor = t

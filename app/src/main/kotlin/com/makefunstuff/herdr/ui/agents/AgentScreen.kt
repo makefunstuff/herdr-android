@@ -362,6 +362,14 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // The pictures are named in front of what you typed.
         val text = if (reply == null) tray.message(typed) else reply
         if (text.isEmpty() || sending || (reply == null && tray.waiting)) return
+        // A follow-up recovered after a denial was written as the next prompt, not as an answer. While
+        // the agent asks something else it stays in the box: typed into that menu, its Enter would
+        // pick whatever is highlighted there.
+        val recovered = reply == null && container.drafts.hasRecoveredFollowUp(chatKey)
+        if (recovered && status == AgentStatus.Blocked) {
+            context.toast("Answer the agent's question first. Your recovered message stays here.")
+            return
+        }
         // You wrote: what happened while you were away is behind you.
         awayHidden = true
         val at = container.clock()
@@ -371,6 +379,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             if (reply == null) {
                 draft = DraftStore.afterSend(draft, typed)
                 tray.sent(pictures)
+                // Held, it goes only as a prompt ([sendHeld]).
+                container.drafts.clearRecoveredFollowUp(chatKey)
             }
             return
         }
@@ -390,12 +400,15 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 when {
                     tell != null -> AgentInput.refuseAndTell(api, paneId, tell.prompt, tell.index, text, named = agent != null)
                     own != null -> AgentInput.typeAnswer(api, paneId, own, text, named = agent != null)
+                    // Only as a prompt: if the agent started asking meanwhile, the message is kept, not typed.
+                    recovered -> AgentInput.sendPromptOnly(api, paneId, text)
                     else -> AgentInput.send(api, paneId, text, named = agent != null, blocked = blocked)
                 }
             }.onSuccess {
                 if (reply == null) {
                     draft = DraftStore.afterSend(draft, typed)
                     tray.sent(pictures)
+                    if (recovered) container.drafts.clearRecoveredFollowUp(chatKey)
                 }
                 telling = null
                 amending = false
@@ -450,7 +463,13 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         chat.addPending(m.text)
         stick.sent()
         scope.launch {
-            runCatching { AgentInput.send(session.awaitAgent(paneId), paneId, m.text, named = agent != null, blocked = false) }
+            runCatching {
+                // A held message waits while the agent asks ([Held.canSend]); it is never typed into a
+                // question that came up between the tap and the send.
+                val api = session.awaitAgent(paneId)
+                if (agent != null) AgentInput.sendPromptOnly(api, paneId, m.text)
+                else AgentInput.send(api, paneId, m.text, named = false, blocked = false)
+            }
                 .onFailure {
                     container.composer.restore(chatKey, claimed)
                     chat.dropPending(m.text)

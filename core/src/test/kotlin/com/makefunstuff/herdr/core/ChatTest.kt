@@ -257,6 +257,75 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun aBareYesIsOneTimeOnlyUnderAKnownSingleUseRequest() {
+        // Wording no pattern knows as persistent: the bare Yes is still not assumed to be one-time.
+        val fromNowOn = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"))
+        assertTrue(fromNowOn.complete, fromNowOn.toString())
+        assertTrue(fromNowOn.isAmbiguousApproval(0), fromNowOn.toString())
+        assertTrue(fromNowOn.requiresExplicitReview(0), fromNowOn.toString())
+        assertEquals(null, fromNowOn.directApproveIndex)
+        assertEquals(null, fromNowOn.approveIndex)
+        val unknown = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Shall the agent keep pushing?\n→ Yes\n  No\n"))
+        assertEquals(null, unknown.directApproveIndex)
+        val tail = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push from now on?\n→ Yes\n  No\n"))
+        assertEquals(null, tail.directApproveIndex)
+        val adverb = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push indefinitely?\n→ Yes\n  No\n"))
+        assertEquals(null, adverb.directApproveIndex)
+        // The known single-use wordings keep their one tap, and an explicit "once" says so itself.
+        listOf(
+            " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  No\n",
+            " Bash command\n git push\n Allow it?\n→ Yes\n  No\n",
+            " Edit file\n src/a.kt\n Do you want to make this edit to a.kt?\n→ Yes\n  No\n",
+            " Allow the extension to run git push origin main?\n→ Yes\n  No\n",
+        ).forEach { screen -> assertEquals(0, assertNotNull(BlockedPrompt.parse(screen)).directApproveIndex, screen) }
+        val once = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Allow git push from now on?\n→ Allow once\n  Deny\n"))
+        assertEquals(0, once.directApproveIndex)
+        assertEquals(0, assertNotNull(BlockedPrompt.parse(screen("codex-permission.txt"))).directApproveIndex)
+    }
+
+    @Test
+    fun undelimitedCommandsKeepTheirContinuations() {
+        val chained = assertNotNull(BlockedPrompt.parse(" $ git status &&\n   terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(chained.fullRequest, chained.toString())
+        assertEquals(listOf("$ git status &&", "terraform plan"), chained.command.lines().map { it.trim() })
+        assertEquals(null, chained.directApproveIndex)
+        assertTrue(chained.evidenceSummary().contains("terraform plan"), chained.evidenceSummary())
+        // No operator, and an executable no list knows: the second line is still part of the request.
+        val second = assertNotNull(BlockedPrompt.parse(" $ git status\n terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(second.fullRequest, second.toString())
+        assertTrue("terraform plan" in second.command, second.command)
+        // Under Claude's heading the first line is the command, whatever runs it.
+        val headed = assertNotNull(BlockedPrompt.parse(" Bash command\n terraform plan &&\n git status\n Plan and check\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(headed.fullRequest, headed.toString())
+        assertEquals(listOf("terraform plan &&", "git status"), headed.command.lines().map { it.trim() })
+        // A command cut at its operator is not the whole command.
+        val cut = assertNotNull(BlockedPrompt.parse(" Bash command\n git status &&\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(cut.fullRequest, cut.toString())
+        // One command and Claude's sentence about it stays a single, answerable command.
+        val one = assertNotNull(BlockedPrompt.parse(" Bash command\n terraform plan\n Show what would change\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(!one.fullRequest, one.toString())
+        assertEquals("terraform plan", one.command.trim())
+        assertEquals(0, one.directApproveIndex)
+    }
+
+    @Test
+    fun scopeWordsInAnOrdinaryQuestionAreChoices() {
+        val retry = assertNotNull(BlockedPrompt.parse(" Which retry policy should we use?\n→ Always retry\n  Never retry\n"))
+        assertTrue(retry.complete, retry.toString())
+        assertTrue(!retry.isPermissionRequest(), retry.toString())
+        assertEquals(listOf(OptionRole.Other, OptionRole.Other), retry.options.indices.map { retry.role(it) })
+        assertTrue(retry.options.indices.none { retry.needsGuard(it) }, retry.toString())
+        val keep = assertNotNull(BlockedPrompt.parse(" How long should the cache live?\n→ For this session\n  Permanently\n  Remember until restart\n"))
+        assertTrue(keep.complete, keep.toString())
+        assertTrue(!keep.isPermissionRequest(), keep.toString())
+        assertTrue(keep.options.indices.none { keep.needsGuard(it) }, keep.toString())
+        // The same words on a permission are a grant.
+        val grant = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Always retry\n  No\n"))
+        assertEquals(OptionRole.Always, grant.role(1))
+        assertTrue(grant.needsGuard(1), grant.toString())
+    }
+
+    @Test
     fun ordinaryDescriptiveYesIsNotAnAmbiguousPermission() {
         val p = assertNotNull(BlockedPrompt.parse(" Use the shorter label?\n→ Yes, use it\n  No\n"))
         assertTrue(!p.isAmbiguousApproval(0), p.toString())

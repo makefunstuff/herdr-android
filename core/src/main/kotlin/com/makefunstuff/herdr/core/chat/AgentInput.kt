@@ -25,6 +25,23 @@ object AgentInput {
         if (!api.prompt(paneId, text)) api.type(paneId, text)
     }
 
+    /**
+     * Sends [text] only as the next prompt, never typed into the screen: for words that must not
+     * answer a menu (a follow-up recovered after a denial, a held message). While the agent asks
+     * something, typed words and their Enter would pick whatever its menu has highlighted, so a
+     * blocked agent gets nothing and [StillAsking] is thrown: the caller keeps the message.
+     */
+    suspend fun sendPromptOnly(api: AgentPort, paneId: String, text: String) {
+        when (api.status(paneId)) {
+            null -> throw IOException("The agent is gone. Your message is kept.")
+            AgentStatus.Blocked -> throw StillAsking()
+            else -> if (!api.prompt(paneId, text)) throw StillAsking()
+        }
+    }
+
+    /** The agent asks something first: a message that is not an answer to it waits. */
+    class StillAsking : IOException("The agent asks something first. Answer it, then send your message: it is kept.")
+
     /** The question on the agent's screen now, read again; null when it shows none. */
     suspend fun promptNow(api: AgentPort, paneId: String): BlockedPrompt? =
         BlockedPrompt.parse(api.read(paneId, lines = 80, visible = true))

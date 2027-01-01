@@ -91,17 +91,23 @@ private fun DeckBadge(text: String, color: Color) {
 @Composable
 fun FleetPill(online: Int, active: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Herdr.colors
-    Row(
-        modifier.clip(HerdrShapes.Pill).background(c.card)
-            .clickable(onClickLabel = "Open spaces and fleet", onClick = onClick)
-            .padding(start = Space.m, end = Space.s, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    // A 48dp touch target around the compact pill.
+    Box(
+        modifier.heightIn(min = 48.dp).clip(HerdrShapes.Pill)
+            .clickable(onClickLabel = "Open spaces and fleet", role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(c.done))
-        Text("Fleet", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.strong)
-        Text("· $online online · $active active", style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1)
-        Icon(HerdrIcons.ChevronDown, null, tint = c.muted, modifier = Modifier.size(16.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(HerdrShapes.Pill).background(c.card)
+                .padding(start = Space.m, end = Space.s, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(c.done))
+            Text("Fleet", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = c.strong)
+            Text("· $online online · $active active", style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1)
+            Icon(HerdrIcons.ChevronDown, null, tint = c.muted, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -128,11 +134,28 @@ fun StackToggle(stack: Boolean, onPick: (Boolean) -> Unit, modifier: Modifier = 
     }
 }
 
+/** The most segments the progress bar draws: past it, a segment stands for several decisions. */
+internal const val MAX_QUEUE_SEGMENTS = 12
+
+/**
+ * How the bar shows decision [current] (from 0) of [total]: how many segments it draws and how many
+ * of them are filled. Up to [max] there is one a decision; a longer queue shares [max] segments, so
+ * they keep their width on a phone (91 decisions would be gaps alone), and the counter beside them
+ * stays exact.
+ */
+internal fun queueSegments(current: Int, total: Int, max: Int = MAX_QUEUE_SEGMENTS): Pair<Int, Int> {
+    if (total <= 0) return 0 to 0
+    val at = (current + 1).coerceIn(1, total)
+    if (total <= max) return total to at
+    return max to ((at * max + total - 1) / total).coerceIn(1, max)
+}
+
 /** The segmented queue progress bar under the top bar: one segment per waiting item, `1 OF N`. */
 @Composable
 fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, heading: String? = null, emptyLabel: String = "0 LEFT") {
     val c = Herdr.colors
     val counter = if (total == 0) emptyLabel else "${(current + 1).coerceIn(1, total)} OF $total"
+    val (segments, filled) = queueSegments(current, total)
     Column(modifier.fillMaxWidth().padding(start = Space.screen, end = Space.screen, top = Space.s)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             if (heading != null) {
@@ -141,10 +164,10 @@ fun QueueProgress(current: Int, total: Int, modifier: Modifier = Modifier, headi
             Text(counter, style = MaterialTheme.typography.labelMedium.copy(fontFamily = Mono), color = c.muted)
         }
         Row(Modifier.fillMaxWidth().padding(top = Space.xs), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(total) { i ->
+            repeat(segments) { i ->
                 Box(
                     Modifier.weight(1f).height(4.dp).clip(HerdrShapes.Pill)
-                        .background(if (i <= current) c.accent else c.line),
+                        .background(if (i < filled) c.accent else c.line),
                 )
             }
         }
@@ -212,7 +235,7 @@ fun DecisionDeck(
 private fun DeckNav(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     val c = Herdr.colors
     Box(
-        Modifier.size(48.dp)
+        Modifier.size(48.dp).clip(CircleShape)
             .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
@@ -310,16 +333,19 @@ private fun OptionCard(label: String, detail: String?, primary: Boolean, onClick
     }
 }
 
-/** Footer links under a decision card. */
+/** Footer links under a decision card, each a 48dp touch target. */
 @Composable
 private fun DeckFooter(vararg links: Pair<String, () -> Unit>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         links.forEach { (label, onClick) ->
-            Text(
-                label, style = MaterialTheme.typography.labelLarge, color = Herdr.colors.accent,
-                modifier = Modifier.clip(HerdrShapes.Pill).clickable(onClickLabel = label, onClick = onClick)
-                    .padding(horizontal = Space.s, vertical = Space.xs),
-            )
+            Box(
+                Modifier.heightIn(min = 48.dp).clip(HerdrShapes.Pill)
+                    .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+                    .padding(horizontal = Space.s),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = MaterialTheme.typography.labelLarge, color = Herdr.colors.accent)
+            }
         }
     }
 }
@@ -342,7 +368,29 @@ fun isOneTimeApproval(prompt: BlockedPrompt, index: Int): Boolean =
 fun isAmbiguousApproval(prompt: BlockedPrompt, index: Int): Boolean =
     isPermission(prompt) && prompt.role(index) == OptionRole.Yes && !isOneTimeApproval(prompt, index)
 
-enum class PrLookupState { Loading, Ready, Failed, Absent }
+enum class PrLookupState { Loading, Ready, Failed, Absent, Conflict }
+
+/** GitHub's and the board's answers about a task's pull request as one; [conflict] when they name different ones. */
+internal data class PrLookup(val answer: V2PrAnswer?, val conflict: Boolean)
+
+/**
+ * One answer from the two lookups of a task's pull request: GitHub's own record of the linked one
+ * ([github]) and what the task's board says now ([board]). Both are kept only while they name the
+ * same pull request: the board moving on to another (#143 where the link still says #142) is a
+ * conflict, and neither one's checks or counts are shown with the other's task.
+ */
+internal fun combinePrLookups(github: com.makefunstuff.herdr.core.shepherdr.V2PullRequest?, board: V2PrAnswer?): PrLookup {
+    val boardPr = board?.pr
+    if (github != null && boardPr != null) {
+        val a = PrRef.parse(github.url)
+        val b = PrRef.parse(boardPr.url)
+        val an = github.number.takeIf { it > 0 } ?: a?.number
+        val bn = boardPr.number.takeIf { it > 0 } ?: b?.number
+        val differ = (an != null && bn != null && an != bn) || (a != null && b != null && !a.repo.equals(b.repo, ignoreCase = true))
+        if (differ) return PrLookup(null, conflict = true)
+    }
+    return PrLookup((github ?: boardPr)?.let { V2PrAnswer(pr = it) } ?: board, conflict = false)
+}
 
 internal data class DecisionPrIdentity(val number: String?, val link: String, val conflict: Boolean)
 
@@ -536,7 +584,8 @@ fun DecisionCard(
                         val label = prompt.shortLabel(i)
                         val description = prompt.options[i].description?.takeIf { it.isNotBlank() }
                         Text(
-                            if (description == null) label else "$label: $description",
+                            // What the choice says of its reach; a bare one says nothing, which is the point.
+                            if (description == null) "“$label” doesn't say it is for this one time" else "$label: $description",
                             style = MaterialTheme.typography.bodySmall, color = c.red,
                         )
                     }
@@ -569,14 +618,16 @@ fun DecisionCard(
         is Waiting.Task -> {
             val t = w.task!!
             val identity = resolveDecisionPr(t.pr, prAnswer)
-            val pr = identity.number
-            val statsAnswer = if (identity.conflict) null else prAnswer
-            val statsEvidence = if (identity.conflict) evidence?.let { e ->
+            // The link and a lookup, or two lookups, name different pull requests: none of them is shown as this task's.
+            val conflict = identity.conflict || prLookupState == PrLookupState.Conflict
+            val pr = if (conflict) null else identity.number
+            val statsAnswer = if (conflict) null else prAnswer
+            val statsEvidence = if (conflict) evidence?.let { e ->
                 e.copy(evidence = e.evidence?.copy(diff = null, checks = null))
             } else evidence
             val ev = statsEvidence?.evidence
             val diff = ev?.diff
-            val summary = if (identity.conflict) t.line else evidence?.let { com.makefunstuff.herdr.core.chat.Markdown.plain(Accept.words(it.evidence).first) }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
+            val summary = if (conflict) t.line else evidence?.let { com.makefunstuff.herdr.core.chat.Markdown.plain(Accept.words(it.evidence).first) }.orEmpty().takeIf { it.isNotBlank() } ?: t.line
             DeckCardSurface {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
                     DeckBadge(
@@ -599,9 +650,11 @@ fun DecisionCard(
                         StatTile(diff?.let { "\u2212${it.removed}" } ?: statsAnswer?.pr?.let { "\u2212${it.del}" } ?: "\u2014", "Removed", c.red, Modifier.weight(1f))
                         StatTile(decisionChecksText(statsEvidence, statsAnswer), "Checks", c.muted, Modifier.weight(1f))
                     }
-                    if (identity.conflict) {
+                    if (conflict) {
+                        Text("Its pull request changed: the link and the board name different ones", style = MaterialTheme.typography.bodySmall, color = c.red)
                         DeckFooter("Open task to resolve PR identity" to onOpen)
                     } else when (prLookupState) {
+                        PrLookupState.Conflict -> DeckFooter("Open task to resolve PR identity" to onOpen)
                         PrLookupState.Loading -> Text("Checking pull request…", style = MaterialTheme.typography.bodySmall, color = c.muted)
                         PrLookupState.Failed -> DeckFooter(
                             (if (identity.link.startsWith("http")) "Inspect diff" else "Local changes (PR unavailable)") to { onInspect(identity.link) },

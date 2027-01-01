@@ -24,7 +24,11 @@ fun rememberBoards(): List<HomeBoard> {
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val lists by container.boards.lists.collectAsStateWithLifecycle()
     return remember(hosts, lists) {
-        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h -> lists[h.machine.id]?.work?.let { HomeBoard(h.machine.id, h.machine.label, it) } }
+        // A read from the machine's other task source (it was switched) is not its board: its cards
+        // would act on the new source's tasks of the same id.
+        hosts.filter { it.online && it.hasBoard && it.machine.enabled }.mapNotNull { h ->
+            lists[h.machine.id]?.takeIf { it.sameSource(h) }?.work?.let { HomeBoard(h.machine.id, h.machine.label, it) }
+        }
     }
 }
 

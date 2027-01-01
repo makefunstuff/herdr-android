@@ -38,6 +38,12 @@ class BoardLists(
         val boardApi: BoardApi? = null,
     ) {
         val tasks: List<WorkTask> get() = work?.tasks.orEmpty()
+
+        /** Whether this read came from the kind of board [state]'s machine runs now (shp's or Shepherdr's). */
+        fun sameSource(state: HostState): Boolean = boardApi != null && boardApi::class == state.boardApi::class
+
+        /** [sameSource], on the connection [state] is on: what an action on one of its cards needs. */
+        fun sameBoard(state: HostState): Boolean = work != null && sameSource(state) && connectionId == state.connectionId
     }
 
     private val _lists = MutableStateFlow<Map<String, Read>>(emptyMap())
@@ -46,13 +52,19 @@ class BoardLists(
     /** By machine id; a machine never read isn't in it. */
     val lists: StateFlow<Map<String, Read>> = _lists.asStateFlow()
 
-    /** [machineId]'s task board, read somewhere in the app. */
-    fun put(machineId: String, work: WorkOverview, state: HostState? = null) {
+    /**
+     * [machineId]'s task board, read somewhere in the app while its session stood as [state]: the
+     * state from before the read, so one that answers late can't pass for a newer connection's or
+     * another source's.
+     */
+    fun put(machineId: String, work: WorkOverview, state: HostState) {
         readAt[machineId] = now()
-        val metadata = state ?: hosts.session(machineId)?.state?.value
-        _lists.update { it + (machineId to Read(work, connectionId = metadata?.connectionId, boardApi = metadata?.boardApi)) }
+        _lists.update { it + (machineId to Read(work, connectionId = state.connectionId, boardApi = state.boardApi)) }
         onBoard(machineId, work)
     }
+
+    /** Whether [machineId]'s cards come from the board [state] runs now, on its connection ([Read.sameBoard]). */
+    fun sameBoard(machineId: String, state: HostState): Boolean = _lists.value[machineId]?.sameBoard(state) == true
 
     /** Whether [machineId]'s last successful read belongs to this exact connection and board source. */
     fun isCurrent(machineId: String, state: HostState): Boolean {

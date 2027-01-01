@@ -136,7 +136,10 @@ class HomeTest {
     private class Screen(var status: String, var screen: String) : ApiCaller {
         var sequence: Long = 1
         val keys = mutableListOf<String>()
+        /** Every method called, in order. */
+        val calls = mutableListOf<String>()
         override suspend fun call(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
+            calls += method
             val result = when (method) {
                 "session.snapshot" -> """{"type":"session_snapshot","snapshot":{"version":"0.9.5","protocol":22,"workspaces":[],"tabs":[],"panes":[],"layouts":[],"agents":[
                     {"terminal_id":"t","agent":"claude","agent_status":"$status","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":1,"state_change_seq":$sequence}]}}"""
@@ -217,6 +220,22 @@ class HomeTest {
             AgentInput.choose(ClassicAgentPort(HerdrApi(unknownFake)), "w1:p1", unknown, 0, named = true)
         }
         assertTrue(unknownFake.keys.isEmpty())
+    }
+
+    @Test
+    fun aPromptOnlyMessageIsNeverTypedIntoAQuestion() = runBlocking {
+        // A follow-up recovered after a denial, while another menu is up: nothing reaches the pane.
+        val asking = Screen("blocked", menu)
+        assertFailsWith<AgentInput.StillAsking> {
+            AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(asking)), "w1:p1", "Use the staging database instead")
+        }
+        assertTrue(asking.keys.isEmpty())
+        assertTrue(asking.calls.none { it == "pane.send_text" || it == "agent.prompt" }, asking.calls.toString())
+        // At rest it goes as the next prompt, and only so.
+        val idle = Screen("idle", "")
+        AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(idle)), "w1:p1", "Use the staging database instead")
+        assertEquals(1, idle.calls.count { it == "agent.prompt" })
+        assertTrue(idle.calls.none { it == "pane.send_text" } && idle.keys.isEmpty(), idle.calls.toString())
     }
 
     @Test
