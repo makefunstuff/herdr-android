@@ -172,6 +172,9 @@ class AlertsTest {
         assertEquals("always", folderAction.guard)
         assertTrue(folderAlert.text.contains("Always trust this directory"), folderAlert.text)
         assertTrue(folderAlert.text.contains("/srv/repo"), folderAlert.text)
+        val genericFolder = "/srv/repo\n Do you trust the files in this folder?\n→ Yes\n  No\n"
+        val genericFolderAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", genericFolder)))
+        assertEquals("always", genericFolderAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
         val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
         val describedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described)))
         assertTrue(describedAlert.actions.none { it.type == AlertAction.Type.Choose })
@@ -179,6 +182,21 @@ class AlertsTest {
         val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
         val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
         assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
+    }
+
+    @Test
+    fun doNotAskAgainDoesNotBecomeTheDenyAction() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Do not ask again\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(2, alert.actions.first { it.label == "Deny" }.option)
+        assertTrue(alert.actions.none { it.option == 1 })
+    }
+
+    @Test
+    fun ordinaryFrequencyChoicesStayActionable() {
+        val screen = " How often should we log?\n→ Always\n  Never\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(listOf(0, 1), alert.actions.filter { it.type == AlertAction.Type.Choose }.map { it.option })
     }
 
     @Test

@@ -332,6 +332,32 @@ PATCH
    2. No
 """
     }),
+    Scene("deck-patch-wrapped", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: a.sql
+@@
+-old
++CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(
+created_at);
+*** End Patch
+PATCH
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+"""
+    }),
+    Scene("deck-frequency", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " How often should we log?\n→ Always\n  Never\n"
+    }),
     Scene("deck-patch-script", setup = {
         home()
         host(DEVBOX).screens += API_AGENT to """
@@ -370,6 +396,21 @@ PATCH
         host(DEVBOX).shepherdr = null
         host(DEVBOX).shp = null
         host(DEVBOX).refuse = null
+    }),
+    Scene("deck-unreachable", heightDp = 1200, setup = {
+        home(); v2()
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        val sh = host(DEVBOX).shepherdr!!
+        val places = (sh.snapshot["places"] as JsonArray).map { element ->
+            val place = element.jsonObject
+            if (place["id"]?.jsonPrimitive?.content == DemoV2.HOME)
+                JsonObject(place + ("unreachableSince" to JsonPrimitive("2026-12-31T00:00:00Z"))) else place
+        }
+        sh.snapshot = JsonObject(sh.snapshot + mapOf(
+            "places" to JsonArray(places), "tasks" to JsonArray(emptyList()),
+            "needs" to JsonArray(emptyList()), "asks" to JsonObject(emptyMap()),
+        ))
     }),
     Scene("deck-disabled-cached", setup = {
         machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }

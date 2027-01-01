@@ -210,6 +210,13 @@ class HomeTest {
             AgentInput.choose(ClassicAgentPort(HerdrApi(chatFake)), "w1:p1", described, 0, named = true)
         }
         assertTrue(chatFake.keys.isEmpty())
+        val unknownScreen = " Bash command\n git push\n Allow it?\n→ Allow for somewhere else\n  No\n"
+        val unknown = BlockedPrompt.parse(unknownScreen)!!
+        val unknownFake = Screen("blocked", unknownScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(ClassicAgentPort(HerdrApi(unknownFake)), "w1:p1", unknown, 0, named = true)
+        }
+        assertTrue(unknownFake.keys.isEmpty())
     }
 
     @Test

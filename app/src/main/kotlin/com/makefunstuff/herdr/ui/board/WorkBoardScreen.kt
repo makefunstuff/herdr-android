@@ -423,6 +423,7 @@ internal fun WorkBoardScreen(
 internal fun prNumberOf(pr: String): String? =
     com.makefunstuff.herdr.core.github.PrRef.parse(pr)?.number?.toString()
         ?: Regex("""/pull/(\d+)(?:[/?#]|$)""").find(pr)?.groupValues?.get(1)
+        ?: pr.trim().removePrefix("#").removePrefix("pr:").takeIf { it.matches(Regex("""^[1-9]\d*$""")) }
 
 /** What the Add panel and Start work say about adding a task on Shepherdr 3. */
 internal const val ADD_THROUGH_COORDINATOR =

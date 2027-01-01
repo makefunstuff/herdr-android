@@ -330,7 +330,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     shouldGuardAlways(asked, p.index) -> guard.run(
                         Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?",
                         listOfNotNull(
-                            asked.options[p.index].description?.takeIf { it.isNotBlank() }, command(asked), asked.question,
+                            asked.options[p.index].description?.takeIf { it.isNotBlank() }, asked.evidenceSummary(),
                         ).joinToString("; "), choose,
                     )
                     isAmbiguousApproval(asked, p.index) -> {
@@ -720,17 +720,6 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     }
     TabMenuDialogs(tabMenu)
     if (attachMenu) AttachMenu(attach, tray, online = host.online, onDismiss = { attachMenu = false })
-}
-
-/** The command a question is about, for the fingerprint's prompt: codex's `$ …` line, or the line under Claude's tool header. */
-private fun command(p: BlockedPrompt): String {
-    val context = p.details.filter {
-        Regex("""(?i)^(environment|working directory|cwd)\s*:.*""").matches(it.trim())
-    }.joinToString("; ")
-    val command = p.target.takeIf { it.isNotBlank() }
-        ?: p.details.firstOrNull { it.startsWith("$ ") }
-        ?: p.details.getOrNull(1)?.takeIf { p.details[0].split(' ').size <= 3 }
-    return listOfNotNull(context.ifEmpty { null }, command).joinToString("; ").ifEmpty { p.question }
 }
 
 /** When a turn started: `10:05` today, `Oct 16, 09:12` before, on the phone's clock. */

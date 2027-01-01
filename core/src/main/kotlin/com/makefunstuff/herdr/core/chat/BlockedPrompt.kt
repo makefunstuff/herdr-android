@@ -9,9 +9,13 @@ package com.makefunstuff.herdr.core.chat
  * something." row for your own words and "Chat about this".
  */
 private val GRANT_SCOPE = Regex(
-    """always allow|always trust|don['’]?t ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
+    """always allow|always trust|(?:don['’]?t|do not) ask (me )?again|\bpermanent(ly)?\b|future sessions|for (this|the) (session|project|repository|workspace)|during this session|this project|project trust|\bremember\b|trust (and continue|this (folder|directory))|folder trust|directory trust""",
     RegexOption.IGNORE_CASE,
 )
+
+private val BARE_FREQUENCY = Regex("^(always|never)$", RegexOption.IGNORE_CASE)
+private val PROMPT_CONTEXT_LINE = Regex("^(environment|working directory|cwd)\\s*:.*", RegexOption.IGNORE_CASE)
+private val PROMPT_WORKING_DIRECTORY = Regex("^(?:working directory|cwd)\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
 
 data class BlockedPrompt(
     val question: String,
@@ -87,7 +91,7 @@ data class BlockedPrompt(
     fun role(index: Int): OptionRole {
         val label = options[index].label
         val persistenceChoice = ALWAYS.containsMatchIn(label) &&
-            !label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel|do not)\b.*$"""))
+            !label.trim().matches(Regex("""(?i)^(no|deny|reject|decline|cancel)\b.*$"""))
         return when {
             CUSTOM.matches(label) -> OptionRole.Custom
             CHAT.matches(label) -> OptionRole.Chat
@@ -114,9 +118,14 @@ data class BlockedPrompt(
         return label.matches(Regex("""(?i)^(yes|allow|approve|trust|continue|ok)(?:\s*,?\s*(?:proceed|continue|once|this command|this time))?[.!]?$"""))
     }
 
-    /** Whether this affirmative choice grants a permanent, project, or session-scoped permission. */
+    /** Whether a bare Always/Never row is an ordinary frequency choice, not a permission grant. */
+    private fun bareFrequencyChoice(index: Int): Boolean =
+        options[index].label.trim().matches(BARE_FREQUENCY) && !hasCommand && !hasTarget &&
+            details.none { PROMPT_CONTEXT_LINE.matches(it.trim()) || it.trim().matches(Regex("""(?i)(bash command|(edit|create|write|read|update) file|fetch|web ?search|network request|tool use|notebook edit|mcp tool)""")) } &&
+            !question.contains(Regex("""(?i)allow|approve|trust|permission|command"""))
+
     fun isScopedOption(index: Int): Boolean =
-        isAffirmativeOption(index) && (role(index) == OptionRole.Always ||
+        isAffirmativeOption(index) && !bareFrequencyChoice(index) && (role(index) == OptionRole.Always ||
             options[index].label.replace('’', '\'').contains(GRANT_SCOPE) ||
             options[index].description?.replace('’', '\'')?.contains(GRANT_SCOPE) == true ||
             (requestScoped && !explicitOneTimeOption(index)))
@@ -124,10 +133,26 @@ data class BlockedPrompt(
     /** The first option that grants a scope, if there is one. */
     fun grantIndex(): Int? = options.indices.firstOrNull { isScopedOption(it) }
 
-    /** An affirmative permission choice with a scope the parser does not recognize. */
-    fun requiresExplicitReview(index: Int): Boolean =
-        isPermissionRequest() && isAffirmativeOption(index) &&
-            !options[index].description.isNullOrBlank() && !isScopedOption(index)
+    /** An affirmative permission choice whose label or description needs explicit scope review. */
+    fun requiresExplicitReview(index: Int): Boolean {
+        val unknownDescription = options[index].description?.takeIf { it.isNotBlank() }?.let { !GRANT_SCOPE.containsMatchIn(it) } == true
+        return isPermissionRequest() && isAffirmativeOption(index) && (isAmbiguousApproval(index) || unknownDescription)
+    }
+
+    /** The explicit directory in the request, when the agent printed one. */
+    fun workingDirectory(): String? = details.firstNotNullOfOrNull { line ->
+        PROMPT_WORKING_DIRECTORY.matchEntire(line.trim())?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    /** The command, target, environment and question shown together for confirmation and inspection. */
+    fun evidenceSummary(): String {
+        val context = details.filter { PROMPT_CONTEXT_LINE.matches(it.trim()) }.joinToString("; ")
+        val parsedCommand = command.takeIf { it.isNotBlank() }
+        val parsedTarget = target.takeIf { it.isNotBlank() }
+        val commandText = parsedCommand ?: parsedTarget ?: details.firstOrNull { it.startsWith("$ ") }?.takeIf { it.isNotBlank() }
+        val targetText = parsedTarget?.takeIf { it != commandText }
+        return listOfNotNull(context.ifEmpty { null }, commandText, targetText, question).joinToString("; ")
+    }
 
     /** Whether this is a permission request rather than an ordinary question mentioning a path. */
     fun isPermissionRequest(): Boolean =
@@ -137,8 +162,8 @@ data class BlockedPrompt(
 
     /** The one guard rule shared by cards, notifications and live revalidation. */
     fun needsGuard(index: Int): Boolean =
-        isScopedOption(index) || role(index) == OptionRole.Always || isAmbiguousApproval(index) ||
-            (isPermissionRequest() && !options[index].description.isNullOrBlank())
+        !bareFrequencyChoice(index) && (isScopedOption(index) || role(index) == OptionRole.Always || isAmbiguousApproval(index) ||
+            (isPermissionRequest() && !options[index].description.isNullOrBlank()))
 
     /**
      * A short label for a button: the key the menu binds goes ("Yes, proceed (y)"), a permanent
@@ -163,7 +188,7 @@ data class BlockedPrompt(
 
     /** Bare Allow/Approve is ambiguous; a scoped choice is never a direct one-time approval. */
     fun isAmbiguousApproval(index: Int): Boolean {
-        if (!isAffirmativeOption(index) || isScopedOption(index)) return false
+        if (!isAffirmativeOption(index) || isScopedOption(index) || bareFrequencyChoice(index)) return false
         val label = KEY_SUFFIX.replace(options[index].label, "").trim()
         return !knownOneTimeOption(index) || label.matches(Regex("""(?i)^(allow|approve|trust)[.!]?$"""))
     }
@@ -225,7 +250,7 @@ data class BlockedPrompt(
     companion object {
         private val YES = Regex("^(yes|allow|approve|proceed|accept|trust|continue|ok)\\b", RegexOption.IGNORE_CASE)
         private val NO = Regex("^(no|deny|reject|decline|cancel|don'?t|do not)\\b", RegexOption.IGNORE_CASE)
-        private val ALWAYS = Regex("always trust|don['’]?t ask (me )?again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
+        private val ALWAYS = Regex("always trust|(?:don['’]?t|do not) ask (me )?again|\\balways\\b|\\bpermanent(ly)?\\b|(for|during) (this|the) session|\\bremember\\b", RegexOption.IGNORE_CASE)
         private val TELL = Regex("\\btell\\b.*\\b(differently|instead)\\b|what to do", RegexOption.IGNORE_CASE)
         private val CUSTOM = Regex("^type something\\.?$", RegexOption.IGNORE_CASE)
         private val CHAT = Regex("^chat about this$", RegexOption.IGNORE_CASE)
@@ -315,7 +340,8 @@ data class BlockedPrompt(
             // Completeness is about content, not position: earlier transcript lines are fine,
             // but a cropped menu with no command or target behind it is not actionable.
             val grants = rows.indices.any { i ->
-                ALWAYS.containsMatchIn(rows[i].label) || rows[i].description?.let(ALWAYS::containsMatchIn) == true
+                !rows[i].label.trim().matches(BARE_FREQUENCY) &&
+                    (ALWAYS.containsMatchIn(rows[i].label) || rows[i].description?.let(ALWAYS::containsMatchIn) == true)
             }
 
             val questionAt = above.indexOfLast { it.endsWith("?") }.takeIf { it >= 0 }
@@ -498,15 +524,13 @@ data class BlockedPrompt(
                     ((s.startsWith("./") || s.startsWith("../")) && pathPermissionContext)
             }
             val fullRequest = if (patchFiles > 0) {
-                uncertainContinuation || !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty()
+                uncertainContinuation || !patchTerminated || patchFiles > 1 || !patchOnly || outsideCommands.isNotEmpty() || trailingCommands.isNotEmpty() ||
+                    !EditCalls.patchLossless(patchText)
             } else uncertainContinuation || (commandBlockLines.isNotEmpty() && commandEvidenceLines.isNotEmpty() && !singleCommandBlock) ||
                 commandEvidenceLines.size > 1 || requestLines.any { it.contains("<<") }
             val displayCommandLines = if (fullRequest && patchFiles > 0) {
-                val blockLines = commandBlockLines.map { it.trim() }.toSet()
-                requestLines.filter { line ->
-                    val s = line.trim()
-                    s in blockLines || s.contains("apply_patch") || (!toolHeader.matches(s) && (commandWord.containsMatchIn(s) || outsideCommand.containsMatchIn(s) || s.startsWith("/")))
-                }
+                // Keep every raw row, including a wrapped continuation the diff parser cannot show.
+                requestLines
             } else commandEvidenceLines
             val evidence = (displayCommandLines + targetLines + listOfNotNull(questionCommandEvidence)).joinToString("\n")
             val hint = lines.drop(end + 1).take(3).firstOrNull { it.isNotBlank() }?.trim()
@@ -516,7 +540,7 @@ data class BlockedPrompt(
                 hasCommand = commandLike, hasTarget = targetLike, evidence = evidence,
                 command = displayCommandLines.joinToString("\n"), target = targetLines.joinToString("\n"), fullRequest = fullRequest,
                 requestText = requestLines.joinToString("\n"),
-                requestScoped = GRANT_SCOPE.containsMatchIn(question) || above.any { GRANT_SCOPE.containsMatchIn(it) },
+                requestScoped = (trustPrompt && targetLike) || GRANT_SCOPE.containsMatchIn(question) || above.any { GRANT_SCOPE.containsMatchIn(it) },
                 targetFragments = targetRawLines,
             )
         }

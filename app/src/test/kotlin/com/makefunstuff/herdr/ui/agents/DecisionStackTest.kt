@@ -68,6 +68,23 @@ class DecisionStackTest {
     }
 
     @Test
+    fun unknownPermissionLabelRequiresExplicitReview() {
+        val p = BlockedPrompt.parse(" Bash command\n git push\n Allow it?\n→ Allow for somewhere else\n  No\n")!!
+        assertTrue(p.requiresExplicitReview(0))
+        assertNull(p.directApproveIndex)
+        assertTrue(shouldGuardAlways(p, 0))
+    }
+
+    @Test
+    fun ordinaryFrequencyChoiceIsSimpleAndActionable() {
+        val p = BlockedPrompt.parse(" How often should we log?\n→ Always\n  Never\n")!!
+        assertTrue(isSimplePrompt(p))
+        assertTrue(!isPermission(p))
+        assertTrue(!shouldGuardAlways(p, 0))
+        assertTrue(!shouldGuardAlways(p, 1))
+    }
+
+    @Test
     fun unknownPermissionDescriptionRequiresExplicitReview() {
         val p = BlockedPrompt.parse(" Bash command\n git push\n Allow it?\n→ Yes\n    Allows all commands in this directory\n  No\n")!!
         assertTrue(p.requiresExplicitReview(0))
@@ -119,6 +136,14 @@ class DecisionStackTest {
         val noLookupUrl = resolveDecisionPr(url, V2PrAnswer(pr = V2PullRequest(number = 142)))
         assertTrue(!noLookupUrl.conflict)
         assertEquals(url, noLookupUrl.link)
+
+        val bare = resolveDecisionPr("142", lookup)
+        assertTrue(!bare.conflict)
+        assertEquals("142", bare.number)
+        val bareHash = resolveDecisionPr("#142", lookup)
+        assertTrue(!bareHash.conflict)
+        val bareConflict = resolveDecisionPr("#143", lookup)
+        assertTrue(bareConflict.conflict)
     }
 
     @Test

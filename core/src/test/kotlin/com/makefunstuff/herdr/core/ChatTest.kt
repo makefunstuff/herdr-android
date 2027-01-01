@@ -29,6 +29,8 @@ class BlockedPromptTest {
     @Test
     fun claudePermission() {
         val p = assertNotNull(BlockedPrompt.parse(screen("claude-permission.txt")))
+        assertTrue(p.evidenceSummary().contains("touch b.txt"), p.evidenceSummary())
+        assertTrue(!p.evidenceSummary().contains("Create file b.txt"), p.evidenceSummary())
         assertEquals("Do you want to proceed?", p.question)
         assertEquals(listOf("Yes", "Yes, and always allow access to /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-android-work-2-replace-agent-terminals-with-n/518745e3-9052-4b3c-81ca-5ddd766812d8/scratchpad/proj from this project", "No"), p.options.map { it.label })
         assertEquals(listOf(1, 2, 3), p.options.map { it.number })
@@ -179,6 +181,15 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun wrappedPatchRowsRequireFullReview() {
+        val screen = " Bash command\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(\ncreated_at);\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.fullRequest, p.toString())
+        assertTrue(!com.makefunstuff.herdr.core.chat.EditCalls.patchLossless(p.requestText))
+        assertTrue(p.command.contains("created_at);"), p.command)
+    }
+
+    @Test
     fun multilineCommandBlocksStayWholeAndRequireReview() {
         val screen = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
         val p = assertNotNull(BlockedPrompt.parse(screen))
@@ -215,6 +226,44 @@ class BlockedPromptTest {
         assertTrue(folder.isScopedOption(0), folder.toString())
         assertTrue(folder.needsGuard(0), folder.toString())
         assertEquals(null, folder.directApproveIndex)
+    }
+
+    @Test
+    fun doNotAskAgainIsNotDenial() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Do not ask again\n  No\n"))
+        assertEquals(OptionRole.Always, p.role(1))
+        assertEquals(2, p.denyIndex)
+        assertTrue(p.needsGuard(1))
+        val refusal = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  No, do not ask again\n"))
+        assertEquals(OptionRole.No, refusal.role(1))
+        assertEquals(1, refusal.denyIndex)
+    }
+
+    @Test
+    fun ordinaryAlwaysNeverChoiceIsNotAPermission() {
+        val p = assertNotNull(BlockedPrompt.parse(" How often should we log?\n→ Always\n  Never\n"))
+        assertTrue(p.complete, p.toString())
+        assertTrue(!p.isPermissionRequest(), p.toString())
+        assertTrue(!p.needsGuard(0), p.toString())
+        assertTrue(!p.needsGuard(1), p.toString())
+    }
+
+    @Test
+    fun folderTrustWithoutAlwaysPhraseIsScoped() {
+        val p = assertNotNull(BlockedPrompt.parse("/srv/repo\n Do you trust the files in this folder?\n→ Yes\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun evidenceSummaryKeepsParsedCommandAndWorkingDirectory() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n Environment: local\n Working directory: /repo/backend\n╌╌╌╌╌╌╌╌\n npm run db:migrate\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertEquals("/repo/backend", p.workingDirectory())
+        assertTrue(p.evidenceSummary().contains("Environment: local"), p.evidenceSummary())
+        assertTrue(p.evidenceSummary().contains("Working directory: /repo/backend"), p.evidenceSummary())
+        assertTrue(p.evidenceSummary().contains("npm run db:migrate"), p.evidenceSummary())
     }
 
     @Test

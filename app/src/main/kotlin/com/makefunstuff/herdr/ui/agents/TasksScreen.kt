@@ -82,6 +82,7 @@ import com.makefunstuff.herdr.ui.board.PanelCancel
 import com.makefunstuff.herdr.ui.board.ReadBoards
 import com.makefunstuff.herdr.ui.board.rememberBoardProblems
 import com.makefunstuff.herdr.ui.board.rememberBoards
+import com.makefunstuff.herdr.ui.code.code
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.MarkdownText
@@ -125,7 +126,7 @@ private sealed interface Reply {
 enum class ReplyMode { Deny, Custom }
 
 /** What the board or the machine said no with. */
-private data class Refusal(val words: String)
+private data class Refusal(val words: String, val review: Waiting.Question? = null)
 
 /**
  * The Tasks tab, as Shepherdr 3.1's Tasks list: a filter row, then what waits for you across
@@ -220,6 +221,42 @@ fun TasksScreen(
             queueRefreshPending = false
         }
     }
+    /** Watch one delivered answer briefly; never send another key while the same menu remains. */
+    fun watchAnswer(q: Waiting.Question, expectedIdentity: String, expectedHandled: String) {
+        scope.launch {
+            repeat(5) {
+                if (handled[q.key] != expectedHandled) return@launch
+                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@launch
+                val found = runCatching {
+                    val session = container.hosts.session(q.machineId) ?: return@runCatching null
+                    val text = session.awaitAgent(q.agent.agent.paneId, 5_000).read(q.agent.agent.paneId, lines = 40, visible = true)
+                    val prompt = com.makefunstuff.herdr.core.chat.BlockedPrompt.parse(text)
+                    val status = session.awaitAgent(q.agent.agent.paneId, 1_000).status(q.agent.agent.paneId)
+                    Triple(prompt, status, text)
+                }.getOrNull() ?: return@repeat
+                val (prompt, status, screen) = found
+                val cacheKey = "${q.agent.key}/${q.agent.agent.stateChangeSeq}"
+                val cachedIdentity = askedCache[cacheKey]?.prompt?.identity() ?: container.promptIdentities[cacheKey]
+                if ((prompt == null && askedCache[cacheKey] != null) || (prompt != null && prompt.identity() != cachedIdentity)) {
+                    cacheAsked(cacheKey, if (prompt != null) Asked(prompt.question, prompt, screen) else null)
+                }
+                if (status != com.makefunstuff.herdr.core.api.AgentStatus.Blocked || prompt == null || prompt.identity() != expectedIdentity) {
+                    queueRefreshPending = false
+                    return@launch
+                }
+                delay(1_500)
+            }
+            if (handled[q.key] == expectedHandled) {
+                handled.remove(q.key)
+                queueRefreshPending = false
+                refusal = Refusal(
+                    "Answer sent, but the same request is still waiting. Open chat to review it; it was not sent again.",
+                    q,
+                )
+            }
+        }
+    }
+
     /** Re-read a pane's prompt even when it left the filtered queue (a follow-up can be next). */
     fun refreshPrompt(q: Waiting.Question) {
         scope.launch {
@@ -281,9 +318,10 @@ fun TasksScreen(
                 session.refresh()
             }
                 .onSuccess {
-                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${prompt.identity()}"
+                    val expectedHandled = "${q.agent.agent.stateChangeSeq}|${prompt.identity()}"
+                    handled[q.key] = expectedHandled
                     queueRefreshPending = true
-                    refreshPrompt(q)
+                    watchAnswer(q, prompt.identity(), expectedHandled)
                     container.inbox.dismiss(Alerts.agentTag(q.machineId, q.agent.agent.paneId))
                     context.toast("Answered: $label")
                 }
@@ -307,15 +345,9 @@ fun TasksScreen(
         // A permanent grant, or any option carrying its own scope description, asks for the
         // fingerprint first with that scope visible.
         if (shouldGuardAlways(prompt, index)) {
-            val context = prompt.details.filter {
-                Regex("""(?i)^(environment|working directory|cwd)\s*:.*""").matches(it.trim())
-            }.joinToString("; ")
-            val command = prompt.details.firstOrNull { it.startsWith("$ ") }?.takeIf { it.isNotBlank() }
-                ?: prompt.command.takeIf { it.isNotBlank() }
             val scope = listOfNotNull(
-                prompt.options[index].description?.takeIf { it.isNotBlank() },
-                prompt.target.takeIf { it.isNotBlank() }, context.ifEmpty { null }, command, prompt.question,
-            ).joinToString("; ").ifEmpty { prompt.question }
+                prompt.options[index].description?.takeIf { it.isNotBlank() }, prompt.evidenceSummary(),
+            ).joinToString("; ")
             guard.run(Guarded.AlwaysAllow, "${prompt.options[index].label}?", scope) { press(q, prompt, index) }
         } else if (isAmbiguousApproval(prompt, index)) panes.open(nav, Routes.agent(q.machineId, q.agent.agent.paneId))
         else press(q, prompt, index)
@@ -361,7 +393,8 @@ fun TasksScreen(
             }
                 .onSuccess {
                     if (r.mode == ReplyMode.Deny) container.drafts.clearPendingReply(draftKey, attempt)
-                    handled[q.key] = "${q.agent.agent.stateChangeSeq}|${r.prompt?.identity().orEmpty()}"; queueRefreshPending = true; refreshPrompt(q); if (reply == r) reply = null; context.toast(it)
+                    val expectedHandled = "${q.agent.agent.stateChangeSeq}|${r.prompt?.identity().orEmpty()}"
+                    handled[q.key] = expectedHandled; queueRefreshPending = true; watchAnswer(q, r.prompt?.identity().orEmpty(), expectedHandled); if (reply == r) reply = null; context.toast(it)
                 }
                 .onFailure {
                     askedCache.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); container.promptIdentities.remove("${q.agent.key}/${q.agent.agent.stateChangeSeq}"); askedNonce++; PromptInvalidation.nonce++
@@ -521,19 +554,25 @@ fun TasksScreen(
     val unverifiedHosts = enabledHosts.filter {
         !it.online || !it.agentsKnown || !it.boardChecked || (it.machine.taskSource != null && !it.hasBoard)
     }
-    val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first }).distinct()
-    val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() &&
+    val unreachableSpaces = boards.flatMap { board ->
+        board.work.spaces.filter { it.unreachable }.map { "${board.machineLabel}: ${it.name}" }
+    }
+    val verificationLabels = (unverifiedHosts.map { it.machine.label } + boardProblems.map { it.first } + unreachableSpaces).distinct()
+    val verificationComplete = unverifiedHosts.isEmpty() && boardProblems.isEmpty() && unreachableSpaces.isEmpty() &&
         boards.map { it.machineId }.toSet().containsAll(enabledHosts.filter { it.hasBoard }.map { it.machine.id })
     fun retryVerification() {
         val targets = enabledHosts.filter { host ->
             !host.online || !host.agentsKnown || !host.boardChecked ||
-                (host.machine.taskSource != null && !host.hasBoard) || boardProblems.any { it.first == host.machine.label }
+                (host.machine.taskSource != null && !host.hasBoard) || boardProblems.any { it.first == host.machine.label } ||
+                boards.any { it.machineId == host.machine.id && it.work.spaces.any { space -> space.unreachable } }
         }
         targets.forEach { host ->
             container.hosts.session(host.machine.id)?.let { session ->
                 session.retry()
                 session.refresh()
-                if (host.machine.taskSource != null && !host.hasBoard) scope.launch { session.checkBoard() }
+                if ((host.machine.taskSource != null && !host.hasBoard) || boards.any { it.machineId == host.machine.id && it.work.spaces.any { space -> space.unreachable } }) {
+                    scope.launch { session.checkBoard() }
+                }
             }
         }
         readNow.trySend(Unit)
@@ -580,7 +619,7 @@ fun TasksScreen(
         is Waiting.Secret -> { val t = w.task; if (t != null) panes.openBoard(nav, w.machineId, t.id) else panes.open(nav, Routes.coordinator(w.machineId, w.space?.id)) }
     }
 
-    fun inspectDecision(w: Waiting, resolvedPr: String? = null) = when (w) {
+    fun inspectDecision(w: Waiting, resolvedPr: String? = null, prompt: BlockedPrompt? = null) = when (w) {
         is Waiting.Question -> scope.launch {
             val remote = HcMapping.address(w.agent.agent.paneId)?.takeIf { it.contains('/') }?.substringBefore('/')
             val target = remote?.let { name ->
@@ -591,7 +630,17 @@ fun TasksScreen(
             }
             val machineId = target ?: w.machineId
             val localId = w.agent.agent.paneId.substringAfter('/', w.agent.agent.paneId)
-            val dir = w.agent.agent.cwd?.takeIf { it.isNotBlank() }
+            val explicitDir = prompt?.workingDirectory()
+            val dir = if (explicitDir != null) {
+                // The request's directory, not the pane's current directory, owns this inspection.
+                // Verify it on the resolved host before opening a checkout or offering a handoff.
+                val verified = runCatching { container.hosts.session(machineId)?.code()?.info(explicitDir) }.getOrNull()
+                if (verified == null) {
+                    panes.open(nav, Routes.terminal(w.machineId, w.agent.agent.paneId))
+                    return@launch
+                }
+                explicitDir
+            } else w.agent.agent.cwd?.takeIf { it.isNotBlank() }
                 ?: container.hosts.session(w.machineId)?.state?.value?.view?.panes
                     ?.firstOrNull { it.paneId == localId || it.paneId == w.agent.agent.paneId }?.let { it.foregroundCwd ?: it.cwd }
                 ?: container.hosts.session(machineId)?.state?.value?.view?.panes
@@ -797,7 +846,7 @@ fun TasksScreen(
                                 DecisionCard(
                                     w = w, showMachine = showMachine, busy = busy[w.key],
                                     onOpen = { openDecision(w) },
-                                    onInspect = { link -> inspectDecision(w, link) },
+                                    onInspect = { link -> inspectDecision(w, link, deckAsked?.prompt) },
                                     onMerge = { if (w is Waiting.Task) merge(w, w.task) },
                                     onGive = { if (w is Waiting.Secret) giving = w },
                                     onChoose = { prompt, i -> if (w is Waiting.Question) answer(w, prompt, i) },
@@ -1040,7 +1089,11 @@ fun TasksScreen(
         BoardPanel(
             "That didn't go through", onDismiss = { refusal = null }, accent = Herdr.colors.red,
             buttons = {
-                PrimaryButton("OK") { refusal = null }
+                if (r.review != null) PrimaryButton("Open chat") {
+                    val question = r.review
+                    refusal = null
+                    openDecision(question)
+                } else PrimaryButton("OK") { refusal = null }
             },
         ) {
             MarkdownText(r.words)

@@ -147,6 +147,47 @@ object EditCalls {
 
     private val FILE = Regex("""\*\*\* (Add|Update|Delete) File: (.+)""")
 
+    /**
+     * Whether every row in the patch envelope has a representation in [patch]. Terminal wrapping can
+     * leave a continuation row that the diff parser does not understand; inline approval must not hide
+     * that row. Unknown metadata and rows beyond the diff budget fail closed too.
+     */
+    fun patchLossless(text: String): Boolean {
+        val start = text.indexOf(BEGIN).takeIf { it >= 0 } ?: return false
+        val end = text.indexOf(END, start).let { if (it < 0) text.length else it + END.length }
+        var body = text.substring(start, end)
+        if ('\n' !in body && "\\n" in body) body = unescape(body)
+        val patchIndent = text.lineSequence().firstOrNull { it.contains(BEGIN) }?.let { line ->
+            line.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+        } ?: 0
+        var path: String? = null
+        var change = FileChange.Modified
+        var sawFile = false
+        var budget = MAX_LINES
+        for (rawLine in body.split('\n')) {
+            val line = rawLine.removePrefix(" ".repeat(patchIndent))
+            val file = FILE.matchEntire(line.trimEnd())
+            when {
+                line == BEGIN || line == END -> {}
+                file != null -> {
+                    path = file.groupValues[2].trim()
+                    change = when (file.groupValues[1]) { "Add" -> FileChange.Added; "Delete" -> FileChange.Deleted; else -> FileChange.Modified }
+                    sawFile = true
+                }
+                path == null -> if (line.isNotBlank()) return false
+                line.startsWith("*** Move to: ") -> {}
+                line.startsWith("@@") -> {}
+                line.startsWith("***") -> return false
+                budget <= 0 -> return false
+                line.startsWith("+") || line.startsWith("-") || line.startsWith(" ") -> budget--
+                line.isEmpty() && change == FileChange.Modified -> budget--
+                line == "\\ No newline at end of file" -> {}
+                else -> return false
+            }
+        }
+        return sawFile
+    }
+
     /** A string's text from its escapes as JavaScript and JSON write them. */
     private fun unescape(s: String): String = buildString(s.length) {
         var i = 0
