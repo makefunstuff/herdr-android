@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.makefunstuff.herdr.LocalPanes
 import com.makefunstuff.herdr.Routes
+import com.makefunstuff.herdr.core.chat.Dictation
 import com.makefunstuff.herdr.core.hc.HcStart
 import com.makefunstuff.herdr.core.host.HostSession
 import com.makefunstuff.herdr.core.start.AgentLaunch
@@ -55,6 +57,7 @@ import com.makefunstuff.herdr.ui.board.BoardPanel
 import com.makefunstuff.herdr.ui.board.PanelCancel
 import com.makefunstuff.herdr.ui.board.rememberWorkBoards
 import com.makefunstuff.herdr.ui.board.ADD_THROUGH_COORDINATOR
+import com.makefunstuff.herdr.core.board.BoardApi
 import com.makefunstuff.herdr.core.board.WorkSpace
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
@@ -62,7 +65,6 @@ import com.makefunstuff.herdr.ui.common.rememberAttacher
 import com.makefunstuff.herdr.ui.common.rememberPhoneEars
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.design.BarIcon
-import com.makefunstuff.herdr.core.chat.Dictation
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.FieldLabel
 import com.makefunstuff.herdr.ui.design.HerdrChip
@@ -107,18 +109,17 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     var browsing by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var startNow by rememberSaveable { mutableStateOf(starts.startNow) }
-    // Runner: Claude, Codex, or Auto (let the machine decide).
-    var runner by rememberSaveable { mutableStateOf("Auto") }
 
     // Where each way can run: a board task on a machine with a board, an agent on any machine online.
     val online = hosts.filter { it.online && it.machine.enabled }
     // An agent starts in classic herdr, else in herdr-core (the desktop app's `hc run`).
-    val able = online.filter { if (board) it.onShepherdr else it.classic || it.herdrCore != null }
+    val able = online.filter { if (board) it.onShepherdr || it.boardApi is BoardApi.Shp else it.classic || it.herdrCore != null }
     val host = able.firstOrNull { it.machine.id == chosen } ?: able.firstOrNull()
     val session = host?.let { container.hosts.session(it.machine.id) }
     val mid = host?.machine?.id
     // Shepherdr 3 makes a task through a space's coordinator: the spaces take the repos' place.
     val v2 = board && host?.onShepherdr == true
+    val shpBoard = board && host?.boardApi is BoardApi.Shp
     val works = rememberWorkBoards()
     val spaces by produceState(works[mid ?: ""]?.spaces, mid, v2) {
         if (!v2 || session == null) return@produceState
@@ -137,29 +138,45 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         if (session == null || board) return@produceState
         value = StartWork.installedOn(session)
     }
-    val agent = kind?.takeIf { kinds?.contains(it) == true } ?: mid?.let { starts.kinds[it] }?.takeIf { kinds?.contains(it) == true } ?: kinds?.firstOrNull()
+    // Single selection: "Auto" (first installed) or a specific installed kind. Preserves other runners.
+    val installedKinds = kinds.orEmpty()
+    val agentKind = when {
+        kind == "Auto" || kind == null -> installedKinds.firstOrNull()
+        installedKinds.contains(kind) -> kind
+        else -> installedKinds.firstOrNull()
+    }
 
-    // Screenshot attach: pick a screenshot, upload it, and name it in the brief.
-    val attach = session?.let { s ->
-        rememberAttacher(s, onAttached = { path ->
+    // Screenshot attach: keyed by session machine id so switching hosts recreates it.
+    val attach = if (session != null) {
+        rememberAttacher(session, onAttached = { path ->
             words = com.makefunstuff.herdr.core.host.Attachments.withMention(words, path)
         })
-    }
-    // Dictate: talk to type into the brief field.
+    } else null
+    // Dictate: talk to type into the brief field. State derived from Dictation.state.
     val phoneEars = rememberPhoneEars()
-    val dictation = remember(session, phoneEars) {
-        session?.let { s ->
+    val dictation = if (session != null) {
+        remember(session.machine.id, phoneEars) {
             Dictation(container.clock, scope) {
                 phoneEars.recogniser?.invoke()
             }
         }
+    } else null
+    val dictState by dictation?.state?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<Dictation.State>(Dictation.State.Idle) }
+    val dictating = dictState is Dictation.State.Listening || dictState is Dictation.State.Writing
+    val dictError = (dictState as? Dictation.State.Failed)?.message
+
+    // Dispose dictation on exit or host switch.
+    DisposableEffect(dictation) {
+        onDispose { dictation?.cancel() }
     }
-    var dictating by remember { mutableStateOf(false) }
+
+    val uploading = attach?.uploading == true
+    val locked = busy || uploading || dictating
 
     fun askCoordinator(s: HostSession, m: String, said: String, to: WorkSpace) {
         val (title, desc) = StartWork.task(said)
-        // When startNow is on, ask the coordinator to start the worktree immediately.
-        val brief = if (startNow) "$desc\n\nPlease start the worktree immediately." else desc
+        // When startNow is on, ask the coordinator to start the worktree right away.
+        val brief = if (startNow) "$desc\n\nStart the worktree now — begin working on this task immediately." else desc
         busy = true
         scope.launch {
             runCatching { s.awaitWorkBoard().addTask(to.id, title, brief) }
@@ -230,10 +247,14 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     }
 
     fun go() {
+        if (locked) return
         val s = session ?: return
         val m = mid ?: return
         if (v2) askCoordinator(s, m, words.trim(), space ?: return)
-        else if (!board) startAgent(s, m, words.trim(), agent ?: return, place ?: return)
+        else if (shpBoard) {
+            context.toast("simple-herdr-projects boards can't be dispatched from here. Use the board directly.")
+        }
+        else if (!board) startAgent(s, m, words.trim(), agentKind ?: return, place ?: return)
     }
 
     val focus = remember { FocusRequester() }
@@ -262,6 +283,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     Text(
                         when {
                             board && v2 -> "Board task · Shepherdr"
+                            shpBoard -> "Board task · simple-herdr-projects"
                             board -> "Board task"
                             else -> "Agent now"
                         },
@@ -283,14 +305,16 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.screen),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            // Machine picker chips.
+            // Machine picker chips. Locked while busy/uploading/dictating.
             if (able.isNotEmpty()) {
                 Text("Machine", style = MaterialTheme.typography.titleSmall, color = c.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     able.forEach { h ->
                         HerdrChip(
-                            h.machine.label, selected = h.machine.id == mid,
-                            onClick = { chosen = h.machine.id; folder = null; kind = null },
+                            selected = h.machine.id == mid,
+                            onClick = { if (!locked) { chosen = h.machine.id; folder = null; kind = null } },
+                            label = { Text(h.machine.label, maxLines = 1) },
+                            enabled = !locked,
                         )
                     }
                 }
@@ -304,54 +328,67 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 HerdrField(
                     words, { words = it }, modifier = Modifier.weight(1f).focusRequester(focus), minLines = 3,
                     placeholder = { Text("What should be done?") },
+                    enabled = !locked,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     // Screenshot attach button.
                     BarIcon(
                         HerdrIcons.Camera, "Attach screenshot",
-                        enabled = attach != null && !attach.uploading,
+                        enabled = attach != null && !uploading && !locked,
                         onClick = { attach?.screenshot() },
                     )
-                    // Dictate button.
+                    // Dictate button. State from Dictation.state.
                     BarIcon(
-                        if (dictating) HerdrIcons.Square else HerdrIcons.Mic, 
-                        if (dictating) "Stop dictating" else "Dictate",
-                        enabled = dictation != null,
+                        when (dictState) {
+                            is Dictation.State.Listening, is Dictation.State.Writing -> HerdrIcons.Square
+                            else -> HerdrIcons.Mic
+                        },
+                        when (dictState) {
+                            is Dictation.State.Listening -> "Stop dictating"
+                            is Dictation.State.Writing -> "Writing…"
+                            else -> "Dictate"
+                        },
+                        enabled = dictation != null && !locked,
                         onClick = {
-                            if (dictating) {
-                                dictation?.done()
-                                dictating = false
-                            } else {
-                                dictation?.start { said ->
-                                    words = if (words.isBlank()) said else "$words $said"
+                            when (dictState) {
+                                is Dictation.State.Listening -> dictation?.done()
+                                is Dictation.State.Writing -> { /* already done */ }
+                                else -> {
+                                    dictation?.start { said ->
+                                        words = if (words.isBlank()) said else "$words $said"
+                                    }
                                 }
-                                dictating = true
                             }
                         },
                     )
                 }
             }
+            // Dictation error notice.
+            dictError?.let { err ->
+                Notice(err, icon = HerdrIcons.CircleAlert, color = c.red)
+            }
+            // Upload in progress notice.
+            if (uploading) {
+                Notice("Uploading attachment…", icon = HerdrIcons.Clock)
+            }
 
             // How: board task vs agent now.
             FieldLabel("How")
-            SegmentedPills(listOf("Board task", "Agent now"), if (board) 0 else 1, { board = it == 0; folder = null })
+            SegmentedPills(
+                listOf("Board task", "Agent now"),
+                if (board) 0 else 1,
+                { if (!locked) { board = it == 0; folder = null; kind = null } },
+            )
             Text(
-                if (board) ADD_THROUGH_COORDINATOR
-                else "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk.",
+                when {
+                    v2 -> ADD_THROUGH_COORDINATOR
+                    shpBoard -> "simple-herdr-projects boards are managed from the board screen directly. Dispatch isn't supported here."
+                    else -> "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk."
+                },
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
             )
 
-            // Runner picker (agent mode only).
-            if (!board) {
-                FieldLabel("Runner")
-                SegmentedPills(
-                    listOf("Claude", "Codex", "Auto"),
-                    listOf("Claude", "Codex", "Auto").indexOf(runner).coerceAtLeast(0),
-                    { runner = listOf("Claude", "Codex", "Auto")[it] },
-                )
-            }
-
-            // Space picker (board mode) or folder + agent picker (agent mode).
+            // Space picker (Shepherdr board mode) or folder + agent picker (agent mode).
             if (host != null && v2) {
                 Text("Space", style = MaterialTheme.typography.bodyMedium, color = c.muted)
                 val l = spaces
@@ -359,9 +396,11 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     l.forEach { sp ->
                         HerdrChip(
-                            selected = sp.id == space?.id, onClick = { spaceId = sp.id },
+                            selected = sp.id == space?.id,
+                            onClick = { if (!locked) spaceId = sp.id },
                             label = { Text(sp.name, maxLines = 1) },
                             leadingIcon = { Icon(HerdrIcons.MessagesSquare, null, Modifier.size(16.dp)) },
+                            enabled = !locked,
                         )
                     }
                 }
@@ -370,25 +409,41 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     places.forEach { p ->
                         HerdrChip(
-                            selected = p == place, onClick = { folder = p },
+                            selected = p == place,
+                            onClick = { if (!locked) folder = p },
                             label = { Text(StartWork.folderName(p), maxLines = 1) },
                             leadingIcon = { Icon(HerdrIcons.FolderGit2, null, Modifier.size(16.dp)) },
+                            enabled = !locked,
                         )
                     }
                     HerdrChip(
-                        selected = false, onClick = { browsing = true },
+                        selected = false,
+                        onClick = { if (!locked) browsing = true },
                         label = { Text("Browse…") },
                         leadingIcon = { Icon(HerdrIcons.FolderOpen, null, Modifier.size(16.dp)) },
+                        enabled = !locked,
                     )
                 }
                 place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
                 }
-                FieldLabel("Agent")
+                // Single runner/agent picker: installed kinds + Auto. Preserves other installed runners.
+                FieldLabel("Runner")
                 val list = kinds
                 if (list == null) LoadingState("Asking ${host.machine.label} which agents it has")
-                else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    list.forEach { k -> HerdrChip(k, selected = k == agent, onClick = { kind = k }) }
+                else {
+                    val options = listOf("Auto") + list
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        options.forEach { k ->
+                            val isSelected = if (k == "Auto") kind == "Auto" || kind == null else kind == k
+                            HerdrChip(
+                                selected = isSelected,
+                                onClick = { if (!locked) kind = if (k == "Auto") "Auto" else k },
+                                label = { Text(k, maxLines = 1) },
+                                enabled = !locked,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -397,29 +452,43 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clip(HerdrShapes.Tile).background(c.card)
-                        .clickable { startNow = !startNow }
+                        .clickable(enabled = !locked) { startNow = !startNow }
                         .padding(horizontal = Space.m),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "Start worktree immediately", style = MaterialTheme.typography.bodyMedium,
-                        color = c.text, modifier = Modifier.weight(1f),
+                        color = if (locked) c.muted else c.text, modifier = Modifier.weight(1f),
                     )
-                    HerdrSwitch(startNow)
+                    HerdrSwitch(startNow, enabled = !locked)
                 }
-            } else if (board && host?.boardApi is com.makefunstuff.herdr.core.board.BoardApi.Shp) {
-                Notice("Immediate start isn't supported on simple-herdr-projects boards. The task is added to the board.", icon = HerdrIcons.Info)
+                Text(
+                    "When on, the Assistant is asked to begin working on the task right away.",
+                    style = MaterialTheme.typography.bodySmall, color = c.muted,
+                    modifier = Modifier.padding(horizontal = Space.m),
+                )
+            } else if (shpBoard) {
+                Notice(
+                    "Immediate start isn't supported on simple-herdr-projects boards. Dispatch isn't available for these boards.",
+                    icon = HerdrIcons.Info,
+                )
             }
         }
 
         // Full-width vermilion CTA.
         Box(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m)) {
-            val ready = !busy && words.isNotBlank() && host != null && (if (board) v2 && space != null else place != null && agent != null)
+            val ready = !locked && words.isNotBlank() && host != null && when {
+                v2 -> space != null
+                shpBoard -> false // ShpBoard dispatch is not supported
+                else -> place != null && agentKind != null
+            }
             val target = if (board) space?.name ?: host?.machine?.label ?: "space" else place?.let { StartWork.folderName(it) } ?: "folder"
             PrimaryButton(
                 when {
                     busy && board -> "Sending…"
                     busy -> "Starting…"
+                    uploading -> "Uploading…"
+                    dictating -> "Dictating…"
                     else -> "Dispatch to $target"
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, onClick = ::go,
