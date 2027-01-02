@@ -1308,7 +1308,7 @@ PATCH
 
     // Notifications while the app is closed: each machine's herdr-push, and before a push app is there.
     // A taller window shows the whole section under the SSH key (scrolling never settles in the desktop test harness).
-    Scene("settings-notifications", route = Routes.SETTINGS, heightDp = 1580, setup = { push = Demo.push() }),
+    Scene("settings-notifications", route = Routes.SETTINGS, heightDp = 1850, setup = { push = Demo.push() }),
     // What reaches the phone: a switch per kind (Finished off), silent while you are at a machine (devbox, now), the spaces with their own Notify.
     Scene("settings-rules", heightDp = 1100, setup = { push = Demo.notify() }, actions = { ctx ->
         ctx.container.quietWork.presence.record(DEVBOX, "devbox", com.makefunstuff.herdr.core.push.Presence(typedAgo = 20), System.currentTimeMillis())

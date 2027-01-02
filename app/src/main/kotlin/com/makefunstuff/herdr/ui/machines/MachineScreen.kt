@@ -156,7 +156,7 @@ fun MachineScreen(nav: NavController, machineId: String) {
                 item { Notice("Offline · showing the last known state", color = Herdr.colors.notice, icon = HerdrIcons.Clock) }
             }
             // Plan Usage card (Decision Deck Scope 3): this machine's limits with segmented meters.
-            if (usageEntry != null && usageEntry.report.providers.any { it.limits.isNotEmpty() }) item(key = "plan-usage") {
+            if (usageEntry != null && usageEntry.report.providers.any { it.error.isEmpty() && it.limits.isNotEmpty() }) item(key = "plan-usage") {
                 MachinePlanUsageCard(usageEntry.report, onOpenUsage = { nav.navigate(Routes.usage(machineId)) })
             }
             if (state.online) item(key = "places") {

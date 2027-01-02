@@ -70,10 +70,10 @@ import com.makefunstuff.herdr.core.hc.HcStart
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.push.Notify
 import com.makefunstuff.herdr.ui.agents.AgentScreen
+import com.makefunstuff.herdr.ui.board.rememberNeedsYou
 import com.makefunstuff.herdr.ui.board.rememberWorkBoards
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
-import com.makefunstuff.herdr.ui.common.label
 import com.makefunstuff.herdr.ui.coordinator.CoordinatorScreen
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChipIcon
@@ -231,19 +231,21 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
         slot.agents.count { it.agentStatus == AgentStatus.Working || it.agentStatus == AgentStatus.Blocked }
     }
     val onlineHosts = onlineSpaces.size
-    // Waiting: all board tasks that need you (Need + Ready statuses), across all machines.
-    val waiting = workBoards.values.sumOf { board -> board.tasks.count { it.status.needsYou } }
+    // Waiting: blocked agents, assistant questions, secret asks, and Need/Ready board tasks.
+    val waiting = rememberNeedsYou().size
 
     // Bento grid data.
     val blocked = visible.filter { (_, slot) -> slot.agents.any { it.agentStatus == AgentStatus.Blocked } }
     val working = visible.flatMap { (host, slot) ->
         slot.agents.filter { it.agentStatus == AgentStatus.Working }.map { Triple(host, slot, it) }
     }
-    // Ready: spaces whose board has at least one task with status Ready (not Need).
-    val readySpaceIds = workBoards.values.flatMap { board ->
-        board.tasks.filter { it.status == WorkStatus.Ready }.map { it.space }
+    // Ready: (machineId, spaceId) pairs whose board has at least one task with status Ready (not Need).
+    val readySpaces = workBoards.entries.flatMap { (machineId, board) ->
+        board.tasks.filter { it.status == WorkStatus.Ready }.map { machineId to it.space }
     }.toSet()
-    val ready = visible.filter { (_, slot) -> slot.board?.id in readySpaceIds }
+    val ready = visible.filter { (host, slot) ->
+        slot.board?.let { host.machine.id to it.id }?.let { it in readySpaces } == true
+    }
     val questions = visible.filter { (_, slot) -> slot.board?.asks == true }
     val idle = visible.filter { (_, slot) -> slot.status == null && slot.agents.isEmpty() }
     val offlineHosts = spaces.filter { !it.first.online || !it.first.machine.enabled }
@@ -289,6 +291,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 item(key = "blocked/${slot.key}") {
                     BlockedHeroCard(
                         slot = slot, machineLabel = host.machine.label,
+                        off = push.rules.notifyOf(slot.key) == Notify.Off,
                         onClick = { onPick(slot); onClose() },
                         onHold = { held = slot to host.machine.label },
                     )
@@ -306,6 +309,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 item(key = "working-grid") {
                     WorkingAgentGrid(
                         working = working,
+                        isOff = { slot -> push.rules.notifyOf(slot.key) == Notify.Off },
                         onPick = { (_, slot, _) -> onPick(slot); onClose() },
                         onHold = { (host, slot, _) -> held = slot to host.machine.label },
                     )
@@ -317,6 +321,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 item(key = "summary-grid") {
                     SummaryTiles(
                         ready = ready, questions = questions,
+                        isOff = { slot -> push.rules.notifyOf(slot.key) == Notify.Off },
                         onPick = { (_, slot) -> onPick(slot); onClose() },
                         onHold = { (host, slot) -> held = slot to host.machine.label },
                     )
@@ -566,6 +571,7 @@ private fun DispatchCta(onClick: () -> Unit) {
 private fun BlockedHeroCard(
     slot: SpaceSlot,
     machineLabel: String,
+    off: Boolean = false,
     onClick: () -> Unit,
     onHold: () -> Unit,
 ) {
@@ -574,7 +580,7 @@ private fun BlockedHeroCard(
     val command = lead?.subtitle ?: lead?.cwd?.substringAfterLast('/') ?: "Needs your attention"
     Box(
         Modifier.clip(HerdrShapes.Card)
-            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
             .background(c.dangerFill)
             .border(1.dp, c.red.copy(alpha = 0.35f), HerdrShapes.Card),
     ) {
@@ -590,6 +596,10 @@ private fun BlockedHeroCard(
                         "BLOCKED", style = MaterialTheme.typography.labelSmall, color = c.red,
                         modifier = Modifier.padding(horizontal = Space.s, vertical = 2.dp),
                     )
+                }
+                if (off) {
+                    Spacer(Modifier.width(Space.xs))
+                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(14.dp))
                 }
             }
             Spacer(Modifier.height(Space.xxs))
@@ -607,6 +617,7 @@ private fun BlockedHeroCard(
 @Composable
 private fun WorkingAgentGrid(
     working: List<Triple<HostState, SpaceSlot, AgentInfo>>,
+    isOff: (SpaceSlot) -> Boolean,
     onPick: (Triple<HostState, SpaceSlot, AgentInfo>) -> Unit,
     onHold: (Triple<HostState, SpaceSlot, AgentInfo>) -> Unit,
 ) {
@@ -617,6 +628,7 @@ private fun WorkingAgentGrid(
                     WorkingAgentTile(
                         slot = triple.second, agent = triple.third, machineLabel = triple.first.machine.label,
                         modifier = Modifier.weight(1f),
+                        off = isOff(triple.second),
                         onClick = { onPick(triple) },
                         onHold = { onHold(triple) },
                     )
@@ -635,6 +647,7 @@ private fun WorkingAgentTile(
     agent: AgentInfo,
     machineLabel: String,
     modifier: Modifier = Modifier,
+    off: Boolean = false,
     onClick: () -> Unit,
     onHold: () -> Unit,
 ) {
@@ -645,7 +658,7 @@ private fun WorkingAgentTile(
         modifier
             .heightIn(min = 120.dp)
             .clip(HerdrShapes.Card)
-            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
             .background(c.card)
             .border(1.dp, c.line, HerdrShapes.Card),
     ) {
@@ -657,6 +670,10 @@ private fun WorkingAgentTile(
                     agent.agentStatus.title().lowercase(), style = MaterialTheme.typography.labelSmall,
                     color = statusColor,
                 )
+                if (off) {
+                    Spacer(Modifier.width(Space.xxs))
+                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(12.dp))
+                }
             }
             Spacer(Modifier.weight(1f))
             Column {
@@ -681,6 +698,7 @@ private fun WorkingAgentTile(
 private fun SummaryTiles(
     ready: List<Pair<HostState, SpaceSlot>>,
     questions: List<Pair<HostState, SpaceSlot>>,
+    isOff: (SpaceSlot) -> Boolean,
     onPick: (Pair<HostState, SpaceSlot>) -> Unit,
     onHold: (Pair<HostState, SpaceSlot>) -> Unit,
 ) {
@@ -692,6 +710,7 @@ private fun SummaryTiles(
                 title = ready.first().second.name,
                 detail = "PR ready · tap to review",
                 modifier = Modifier.weight(1f),
+                off = isOff(ready.first().second),
                 onClick = { onPick(ready.first()) },
                 onHold = { onHold(ready.first()) },
             )
@@ -702,6 +721,7 @@ private fun SummaryTiles(
                 title = questions.first().second.name,
                 detail = "Waiting for your input",
                 modifier = Modifier.weight(1f),
+                off = isOff(questions.first().second),
                 onClick = { onPick(questions.first()) },
                 onHold = { onHold(questions.first()) },
             )
@@ -719,6 +739,7 @@ private fun SummaryTile(
     title: String,
     detail: String,
     modifier: Modifier = Modifier,
+    off: Boolean = false,
     onClick: () -> Unit,
     onHold: () -> Unit,
 ) {
@@ -727,12 +748,18 @@ private fun SummaryTile(
         modifier
             .heightIn(min = 100.dp)
             .clip(HerdrShapes.Card)
-            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
             .background(color.copy(alpha = if (c.dark) 0.08f else 0.06f))
             .border(1.dp, color.copy(alpha = 0.25f), HerdrShapes.Card),
     ) {
         Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = color)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = color)
+                if (off) {
+                    Spacer(Modifier.width(Space.xxs))
+                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(12.dp))
+                }
+            }
             Spacer(Modifier.weight(1f))
             Text(title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
