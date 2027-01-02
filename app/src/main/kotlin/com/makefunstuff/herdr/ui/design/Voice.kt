@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.design
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.animation.core.RepeatMode
@@ -80,6 +81,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
     val view = LocalView.current
     val rec = state as? VoiceRecorder.State.Recording
     val halo by animateDpAsState(if (rec != null) 32.dp + 14.dp * rec.level else 32.dp, tween(120), label = "halo")
+    val pill = RoundedCornerShape(Radius.pill)
     val description = when {
         rec != null && rec.held -> "Recording, let go to send"
         rec != null -> "Send voice message"
@@ -87,7 +89,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         else -> "Record a voice message"
     }
     Box(
-        Modifier.size(48.dp).clip(RectangleShape)
+        Modifier.size(48.dp).clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -124,13 +126,16 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
     ) {
         if (rec != null) {
             // How loud you are: a soft ring round the circle.
-            Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), RectangleShape))
-            Box(Modifier.size(32.dp).background(c.red, RectangleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
+            Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                 if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
-                else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
+                else Box(Modifier.size(10.dp).background(c.ground, pill))
             }
         } else {
-            Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+            // Idle: a quiet hover tile with the mic glyph.
+            Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
+                Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

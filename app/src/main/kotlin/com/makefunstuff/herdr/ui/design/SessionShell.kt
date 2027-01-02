@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
@@ -146,15 +148,15 @@ fun SessionHeader(
         }
         Column(
             Modifier.weight(1f).then(
-                if (change == null) Modifier
-                else Modifier.then(
-                    if (onTitle != null) Modifier.combinedClickable(
-                        onClickLabel = titleAction, onClick = onTitle,
-                        onLongClick = { change.open() }, onLongClickLabel = "Change this screen",
-                    ) else Modifier
-                ).semantics {
-                    onLongClick("Change this screen") { change!!.open(); true }
-                },
+                if (onTitle != null) Modifier.combinedClickable(
+                    onClickLabel = titleAction, onClick = onTitle,
+                    onLongClick = change?.let { { it.open() } },
+                    onLongClickLabel = change?.let { "Change this screen" },
+                ) else if (change != null) Modifier.pointerInput(change) {
+                    detectTapGestures(onLongPress = { change.open() })
+                }.semantics {
+                    onLongClick("Change this screen") { change.open(); true }
+                } else Modifier,
             ),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,10 +199,11 @@ fun SessionHeader(
                 Text(fleetLabel, style = MaterialTheme.typography.labelLarge, color = c.text)
             }
         }
+        if (onMore != null) {
+            BarIcon(HerdrIcons.Ellipsis, "More", onMore)
+        }
         if (more != null) {
             Row(verticalAlignment = Alignment.CenterVertically, content = more)
-        } else if (onMore != null) {
-            BarIcon(HerdrIcons.Ellipsis, "More", onMore)
         }
     }
 }

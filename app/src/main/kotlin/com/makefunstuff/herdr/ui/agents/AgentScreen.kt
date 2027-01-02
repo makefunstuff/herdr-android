@@ -107,7 +107,6 @@ import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
-import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.common.StatusDot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -565,10 +564,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     }),
                     onTitle = openPlace,
                     titleAction = placeAction,
-                    onMore = if (inBubble) null else ({ menu = true }),
-                ) {
-                    if (!inBubble) QuietButton(onClick = { nav.navigate(Routes.terminal(machineId, paneId)) }) { Text("Terminal") }
-                }
+                    onMore = { menu = true },
+                )
                 SessionModeBar(
                     selected = sessionMode,
                     onSelect = { mode ->
@@ -589,7 +586,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
             // Only an offline banner here; the status itself is in the header's dot and word.
             if (!typing && !host.online) {
-                StatusStrip(status, agent?.statusLabel, "offline", online = false)
+                StatusStrip(status, agent?.statusLabel, null, online = false)
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()

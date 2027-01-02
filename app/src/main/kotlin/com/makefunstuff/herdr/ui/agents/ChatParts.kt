@@ -80,7 +80,6 @@ import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 
 /** What the chat list shows: transcript items cut into turns, each turn's work folded under one header. */
@@ -409,13 +408,24 @@ private fun NoticeLine(text: String) {
  */
 @Composable
 private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) {
-    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
+    // Expand automatically while any tool is still running or failed; otherwise start folded.
+    val anyActive = tools.any { it.state == ToolState.Running || it.state == ToolState.Failed }
+    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(anyActive) }
     val c = Herdr.colors
     val pillShape = RoundedCornerShape(Radius.pill)
-    val firstTool = tools.first()
-    val summary = lines[firstTool.id]?.text
-        ?: firstTool.summary.lineSequence().firstOrNull().orEmpty()
+    // Summarize the relevant step: a failed or running one first, else the latest.
+    val relevant = tools.firstOrNull { it.state == ToolState.Failed }
+        ?: tools.firstOrNull { it.state == ToolState.Running }
+        ?: tools.lastOrNull()
+        ?: tools.first()
+    val summary = lines[relevant.id]?.text
+        ?: relevant.summary.lineSequence().firstOrNull().orEmpty()
     val stepWord = if (tools.size == 1) "1 step" else "${tools.size} steps"
+    val stateWord = when {
+        tools.any { it.state == ToolState.Failed } -> "failed"
+        tools.any { it.state == ToolState.Running } -> "running"
+        else -> "done"
+    }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         // The header pill: a status dot, the step count and summary, and a chevron.
         Row(
@@ -429,7 +439,7 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
                     onClick = { showAll = !showAll },
                 )
                 .padding(horizontal = Space.m, vertical = Space.s)
-                .semantics { contentDescription = "$stepWord: $summary" },
+                .semantics { contentDescription = "$stepWord $stateWord: $summary" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val stateColor = when {
@@ -445,9 +455,8 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
                 color = c.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(Space.xs))
             Icon(
                 if (showAll) HerdrIcons.ChevronUp else HerdrIcons.ChevronDown,
                 null, Modifier.size(14.dp), tint = c.muted,

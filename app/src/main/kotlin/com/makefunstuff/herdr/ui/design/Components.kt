@@ -770,6 +770,19 @@ fun DangerButton(text: String, modifier: Modifier = Modifier, enabled: Boolean =
     PillButton(onClick, c.dangerFill, c.dangerText, modifier, enabled, ButtonPadding, edge = c.red) { Text(text) }
 }
 
+/** A destructive confirmation with custom content, for icon + label rows like the prompt card's choices. */
+@Composable
+fun DangerButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = ButtonPadding,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val c = Herdr.colors
+    PillButton(onClick, c.dangerFill, c.dangerText, modifier, enabled, contentPadding, edge = c.red, body = content)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Chips, segments and status
 

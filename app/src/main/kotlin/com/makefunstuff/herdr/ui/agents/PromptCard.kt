@@ -134,12 +134,17 @@ fun PromptCard(
                 }
                 Spacer(Modifier.weight(1f))
                 if (onInspectDiff != null) {
-                    Text(
-                        "Inspect diff ›",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = c.accent,
-                        modifier = Modifier.heightIn(min = 48.dp).clickable { onInspectDiff() },
-                    )
+                    Box(
+                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
+                            .clickable(role = Role.Button, onClick = onInspectDiff),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Inspect diff ›",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.accent,
+                        )
+                    }
                 }
             }
             if (prompt == null) {
@@ -425,11 +430,14 @@ private fun RowScope.Choice(label: String, icon: ImageVector?, answering: Boolea
 @Composable
 private fun RowScope.DangerChoice(label: String, icon: ImageVector?, answering: Boolean, onClick: () -> Unit) {
     DangerButton(
-        text = label,
+        onClick = onClick,
         modifier = Modifier.weight(1f),
         enabled = !answering,
-        onClick = onClick,
-    )
+        contentPadding = Tight,
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(16.dp))
+        Label(label)
+    }
 }
 
 /** A key the footer names: Amend (Tab) opens the reply after it; Cancel (Esc) and the others just press it. */
