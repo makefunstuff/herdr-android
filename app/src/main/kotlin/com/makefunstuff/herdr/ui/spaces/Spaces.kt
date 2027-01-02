@@ -81,6 +81,7 @@ import com.makefunstuff.herdr.ui.design.CircuitBackdrop
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.DashedBorderBox
 import com.makefunstuff.herdr.ui.health.RememberHealthPolling
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.Led
@@ -557,11 +558,12 @@ private fun SpaceRow(
 @Composable
 private fun DispatchCta(onClick: () -> Unit) {
     val c = Herdr.colors
-    Box(
-        Modifier.fillMaxWidth().padding(top = Space.s)
+    DashedBorderBox(
+        color = c.lineStrong,
+        shapeRadius = com.makefunstuff.herdr.ui.theme.Radius.m,
+        modifier = Modifier.fillMaxWidth().padding(top = Space.s)
             .clip(HerdrShapes.Tile)
             .background(c.card)
-            .border(1.dp, c.lineStrong, HerdrShapes.Tile)
             .clickable(onClick = onClick),
     ) {
         Row(

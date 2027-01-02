@@ -1,6 +1,5 @@
 package com.makefunstuff.herdr.ui.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -23,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import com.makefunstuff.herdr.ui.usage.limitColor
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.DashedBorderBox
 import com.makefunstuff.herdr.ui.health.RememberHealthPolling
 import com.makefunstuff.herdr.ui.design.HerdrSwitch
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
@@ -535,12 +534,13 @@ private fun QuietHoursToggleCard(
 @Composable
 private fun AddMachineButton(onClick: () -> Unit) {
     val c = Herdr.colors
-    Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Tile,
-        color = c.card,
-        border = BorderStroke(1.dp, c.lineStrong),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+    DashedBorderBox(
+        color = c.lineStrong,
+        shapeRadius = com.makefunstuff.herdr.ui.theme.Radius.m,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            .clip(HerdrShapes.Tile)
+            .background(c.card)
+            .clickable(onClick = onClick),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.m),
