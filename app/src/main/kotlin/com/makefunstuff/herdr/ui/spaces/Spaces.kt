@@ -74,6 +74,8 @@ import com.makefunstuff.herdr.ui.board.rememberNeedsYou
 import com.makefunstuff.herdr.ui.board.rememberWorkBoards
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
+import com.makefunstuff.herdr.ui.common.label
+import com.makefunstuff.herdr.ui.common.color
 import com.makefunstuff.herdr.ui.coordinator.CoordinatorScreen
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChipIcon
@@ -243,7 +245,7 @@ fun SpacesDrawer(
 
     // Fleet summary from the same data the Tasks tab uses.
     val activeAgents = slotted.sumOf { (_, slot) ->
-        slot.agents.count { it.agentStatus == AgentStatus.Working || it.agentStatus == AgentStatus.Blocked }
+        slot.agents.count { it.agentStatus == AgentStatus.Working }
     }
     val onlineHosts = onlineSpaces.size
     // Waiting: blocked agents, assistant questions, secret asks, and Need/Ready board tasks.
@@ -474,7 +476,7 @@ private fun HostHealthBar(
             val selected = selectedHostId == host.machine.id
             val sample = health[host.machine.id]
             val load = sample?.let { (it.cpuBusy ?: it.loadPercent).coerceIn(0.0, 100.0) }
-            val dotColor = if (online) c.done else c.off
+            val dotColor = host.status.color()
             val loadColor = when {
                 !online -> c.muted
                 load != null && load >= 80 -> c.red
@@ -505,7 +507,13 @@ private fun HostHealthBar(
                         )
                     }
                     Text(
-                        if (online && load != null) "${load.toInt()}%" else if (online) "—" else "Off",
+                        when {
+                            !host.machine.enabled -> "Off"
+                            host.status == com.makefunstuff.herdr.core.host.HostStatus.Stopped -> "Off"
+                            online && load != null -> "${load.toInt()}%"
+                            online -> "—"
+                            else -> host.status.label()
+                        },
                         style = MaterialTheme.typography.labelSmall, color = loadColor,
                     )
                 }

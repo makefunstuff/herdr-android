@@ -59,8 +59,6 @@ import com.makefunstuff.herdr.core.host.HostSession
 import com.makefunstuff.herdr.core.start.AgentLaunch
 import com.makefunstuff.herdr.core.start.Folder
 import com.makefunstuff.herdr.core.start.StartWork
-import com.makefunstuff.herdr.ui.board.BoardPanel
-import com.makefunstuff.herdr.ui.board.PanelCancel
 import com.makefunstuff.herdr.ui.board.rememberWorkBoards
 import com.makefunstuff.herdr.ui.board.ADD_THROUGH_COORDINATOR
 import com.makefunstuff.herdr.core.board.BoardApi
@@ -89,6 +87,7 @@ import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.design.QuietCard
 import com.makefunstuff.herdr.ui.design.RowDivider
 import com.makefunstuff.herdr.ui.design.SegmentedPills
+import com.makefunstuff.herdr.ui.design.SheetTitle
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -282,7 +281,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     // A Windows machine (Git Bash) runs hc's lines with cmd.exe: asked once, as the health page asks.
                     val windows = runCatching { HcStart.windows(s.awaitConnection(10_000).run("uname -s", timeoutSeconds = 10).stdout) }.getOrDefault(false)
                     val pane = HcStart.launch(client, place, dir, StartWork.STARTABLE[k] ?: k, name, windows)
-                    container.starts.started(m, dir, board = false, startNow = startNow, kind = k)
+                    container.starts.started(m, dir, board = false, startNow = startNow, kind = effectiveKind ?: "Auto")
                     // The chat opens now, the sentence held above its box (to send or discard by hand meanwhile). It goes
                     // in once the agent says it waits, on the app's scope so leaving the chat doesn't lose it, and only
                     // while it is still held there; else it stays held, and a toast says why.
@@ -312,7 +311,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     tray?.sent(pictures)
                     clearTrays()
                     // herdr-core's start was recorded as soon as it ran.
-                    if (classic) container.starts.started(m, dir, board = false, startNow = startNow, kind = k)
+                    if (classic) container.starts.started(m, dir, board = false, startNow = startNow, kind = effectiveKind ?: "Auto")
                     nav.popBackStack()
                     panes.open(nav, Routes.agent(m, pane))
                 }
@@ -340,14 +339,15 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
     // The browser opens beside the folder chosen (in the folder it is in), else at home.
     val near = place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let { Folder(it.trimEnd('/'), emptyList()).parent }
     // Dispatch as a modal bottom sheet: bottom-aligned, scrim behind, standard drag handle.
     HerdrSheet(
-        onDismissRequest = { dismiss() },
-        confirmDismiss = !busy,
+        onDismissRequest = {
+            if (browsing) browsing = false else dismiss()
+        },
+        confirmDismiss = !busy && !browsing,
     ) label@ {
         if (browsing && session != null) {
             FolderBrowser(session, start = near, onDismiss = { browsing = false }) {
@@ -417,6 +417,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     placeholder = { Text("What should be done?") },
                     enabled = !fullyLocked,
                 )
+                LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     // Screenshot attach button with visible label.
                     Row(
@@ -635,14 +636,9 @@ private fun FolderBrowser(session: HostSession, start: String?, onDismiss: () ->
         value = runCatching { Folder.parse(session.awaitConnection(10_000).run(Folder.command(at), timeoutSeconds = 15).stdout) }
     }
     val f = listing?.getOrNull()
-    BoardPanel(
-        f?.path?.let(StartWork::folderName)?.let { "Folder: $it" } ?: "Choose a folder",
-        onDismiss,
-        buttons = {
-            PanelCancel(onDismiss)
-            PrimaryButton("Use this folder", enabled = f != null) { f?.let { onPick(it.path) } }
-        },
-    ) {
+    BackHandler(onBack = onDismiss)
+    Column(Modifier.fillMaxWidth()) {
+        SheetTitle(f?.path?.let(StartWork::folderName)?.let { "Folder: $it" } ?: "Choose a folder")
         val l = listing
         when {
             l == null -> LoadingState("Reading ${at ?: "the home folder"}")
@@ -652,8 +648,8 @@ private fun FolderBrowser(session: HostSession, start: String?, onDismiss: () ->
                 if (at != null) QuietButton(onClick = { at = null }) { Text("Open the home folder") }
             }
             else -> {
-                Text(f.path, style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
-                QuietCard {
+                Text(f.path, style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted, modifier = Modifier.padding(horizontal = Space.xl))
+                QuietCard(Modifier.padding(horizontal = Space.xl)) {
                     f.parent?.let { up ->
                         ListRow("Up", subtitle = up, leading = { Icon(HerdrIcons.ArrowUp, null, tint = Herdr.colors.muted) }, onClick = { at = up })
                         if (f.folders.isNotEmpty()) RowDivider()
@@ -674,6 +670,14 @@ private fun FolderBrowser(session: HostSession, start: String?, onDismiss: () ->
                     }
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.l, bottom = Space.m),
+            horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            QuietButton(onClick = onDismiss) { Text("Cancel") }
+            PrimaryButton("Use this folder", enabled = f != null) { f?.let { onPick(it.path) } }
         }
     }
 }
