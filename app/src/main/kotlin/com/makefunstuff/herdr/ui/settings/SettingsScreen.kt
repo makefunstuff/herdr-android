@@ -1,20 +1,24 @@
 package com.makefunstuff.herdr.ui.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import com.makefunstuff.herdr.ui.design.SecondaryButton
 import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.design.HerdrIcons
+import com.makefunstuff.herdr.ui.design.HerdrShapes
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.MonoBlock
@@ -132,6 +137,24 @@ fun SettingsScreen(nav: NavHostController) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = c.muted,
                     )
+                }
+            }
+            // Add machine over SSH (dashed button).
+            androidx.compose.material3.Surface(
+                onClick = { nav.navigate(Routes.edit()) },
+                shape = HerdrShapes.Tile,
+                color = c.card,
+                border = androidx.compose.foundation.BorderStroke(1.dp, c.lineStrong),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Space.m),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Icon(HerdrIcons.Plus, null, tint = c.text, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(Space.s))
+                    Text("Add machine over SSH", style = MaterialTheme.typography.labelLarge, color = c.text)
                 }
             }
         }
