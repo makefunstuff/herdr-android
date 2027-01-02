@@ -2,6 +2,7 @@ package com.makefunstuff.herdr.ui.agents
 
 import androidx.activity.compose.BackHandler
 import com.makefunstuff.herdr.core.chat.Dictation
+import com.makefunstuff.herdr.core.chat.ToolLine
 import com.makefunstuff.herdr.core.chat.VoiceRecorder
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
@@ -73,6 +74,7 @@ import com.makefunstuff.herdr.ui.code.CodeSpot
 import com.makefunstuff.herdr.bubble.BubbleChat
 import com.makefunstuff.herdr.bubble.LocalBubble
 import com.makefunstuff.herdr.ui.design.ComposerMic
+import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.common.rememberFloat
 import com.makefunstuff.herdr.core.api.AgentStatus
 import com.makefunstuff.herdr.core.chat.AgentChat
@@ -794,7 +796,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                 verticalArrangement = Arrangement.spacedBy(Space.xs),
                             ) {
                                 items(allTools, key = { it.id }) { tool ->
-                                    StepLedgerRow(tool)
+                                    StepLedgerRow(tool, ChatTurns.line(tool, steps))
                                 }
                             }
                         }
@@ -1059,7 +1061,7 @@ private fun SteeringConsole(
 
 /** One step in the ledger: the tool's name, its state, and a one-line summary. */
 @Composable
-private fun StepLedgerRow(tool: ChatItem.Tool) {
+private fun StepLedgerRow(tool: ChatItem.Tool, line: com.makefunstuff.herdr.core.chat.ToolLine?) {
     val c = Herdr.colors
     val stateColor = when (tool.state) {
         com.makefunstuff.herdr.core.chat.ToolState.Failed -> c.red
@@ -1075,6 +1077,7 @@ private fun StepLedgerRow(tool: ChatItem.Tool) {
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(Radius.m))
             .background(c.card)
+            .hairline(RoundedCornerShape(Radius.m), c.line)
             .padding(horizontal = Space.m, vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1082,12 +1085,12 @@ private fun StepLedgerRow(tool: ChatItem.Tool) {
         Spacer(Modifier.width(Space.s))
         Column(Modifier.weight(1f)) {
             Text(
-                tool.name,
+                displayName(tool.name),
                 style = MaterialTheme.typography.labelLarge,
                 color = c.strong,
             )
             Text(
-                tool.summary.lineSequence().firstOrNull().orEmpty(),
+                line?.text ?: tool.summary.lineSequence().firstOrNull().orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
                 color = c.muted,
                 maxLines = 1,

@@ -538,7 +538,7 @@ private fun ToolStateIcon(state: ToolState) {
     }
 }
 
-private fun displayName(name: String): String = when (name.lowercase()) {
+internal fun displayName(name: String): String = when (name.lowercase()) {
     "bash", "shell", "exec_command", "exec" -> "Run"
     "read", "view" -> "Read"
     "edit", "multiedit", "apply_patch", "str_replace_based_edit_tool" -> "Edit"
