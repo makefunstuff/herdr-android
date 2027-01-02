@@ -543,6 +543,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         }
     }
     val liveHead = rows.any { it is ChatRow.Head && it.live != null }
+    // Whether any tool call in the chat produced a file diff worth inspecting.
+    val hasDiffs = rows.any { row ->
+        row is ChatRow.Tools && row.tools.any { it.diffs.isNotEmpty() }
+    }
     val typing = typingInShortWindow()
     // The newest turn's header says it works; with the strip hidden for the keyboard and no such header, a line under the chat does.
     val thinking = rows.any { it is ChatRow.Thinking || (it is ChatRow.Thought && it.live) }
@@ -695,7 +699,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                             prompt, state.screen, answering = answering,
                                             alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
                                             onPress = ::press,
-                                            onInspectDiff = { sessionMode = SessionMode.Diff },
+                                            onInspectDiff = if (hasDiffs) ({ sessionMode = SessionMode.Diff }) else null,
                                         )
                                     }
                                 }
