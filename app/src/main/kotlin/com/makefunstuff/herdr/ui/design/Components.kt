@@ -220,9 +220,12 @@ fun HerdrSheet(
     confirmDismiss: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val allow by androidx.compose.runtime.rememberUpdatedState(confirmDismiss)
     val sheetState = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { confirmDismiss },
+        confirmValueChange = androidx.compose.runtime.remember {
+            { v: androidx.compose.material3.SheetValue -> v != androidx.compose.material3.SheetValue.Hidden || allow }
+        },
     )
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,

@@ -423,8 +423,10 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         Modifier.clickable(
                             enabled = attach != null && !uploading && !fullyLocked,
                             onClick = { attach?.screenshot() },
+                            role = Role.Button,
                         )
                         .semantics { contentDescription = "Attach screenshot" }
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = Space.xs, vertical = Space.xxs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -450,12 +452,14 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                                     }
                                 }
                             },
+                            role = Role.Button,
                         )
                         .semantics { contentDescription = when (dictState) {
                             is Dictation.State.Listening -> "Stop dictating"
                             is Dictation.State.Writing -> "Writing…"
                             else -> "Dictate"
                         } }
+                        .heightIn(min = 48.dp)
                         .padding(horizontal = Space.xs, vertical = Space.xxs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
