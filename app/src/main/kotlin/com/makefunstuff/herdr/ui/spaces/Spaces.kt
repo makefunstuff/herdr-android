@@ -263,12 +263,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             waitingCount = waiting,
             onWaiting = {
                 onClose()
-                // Use popUpTo to avoid duplicate TASKS on the back stack.
-                nav.navigate(Routes.TASKS) {
-                    popUpTo(nav.graph.startDestinationId) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
+                panes.link(nav, Routes.TASKS)
             },
             onSearch = { go(Routes.search()) },
         )
@@ -335,11 +330,9 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 }
             }
 
-            // Remaining spaces: all visible spaces not shown in blocked/working/ready/questions.
-            // Includes Done/Idle/Unknown agents and all ready/questions beyond the first.
-            val shownKeys = blocked.map { it.second.key }.toSet() +
-                working.map { it.second.key }.toSet() +
-                ready.take(1).map { it.second.key }.toSet() +
+            // Remaining spaces: all visible spaces not already surfaced as ready/questions cards.
+            // Blocked and working agents stay here too so their spaces remain pickable for Chat/Artifacts.
+            val shownKeys = ready.take(1).map { it.second.key }.toSet() +
                 questions.take(1).map { it.second.key }.toSet()
             val remaining = visible.filter { (_, slot) -> slot.key !in shownKeys }
             if (remaining.isNotEmpty()) {
