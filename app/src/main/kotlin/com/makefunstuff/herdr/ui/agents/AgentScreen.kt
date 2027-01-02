@@ -571,6 +571,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
     // Diff and Steps render inline; Term navigates to the terminal and resets the mode on return.
     var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
+    // Steering draft for the Diff mode's composer (reuses ChatComposer's voice/dictation lifecycle).
+    var steeringDraft by rememberSaveable(machineId, paneId) { mutableStateOf("") }
     BackHandler(enabled = sessionMode != SessionMode.Chat) {
         sessionMode = SessionMode.Chat
     }
@@ -769,15 +771,26 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                     EditDiff(diff, key = key)
                                 }
                             }
-                            // Voice-first steering console: type or hold mic to steer the next edit.
-                            // Disabled while the agent is blocked on a permission prompt — typing
-                            // into an active menu could confirm the highlighted option by accident.
-                            SteeringConsole(
-                                onSend = ::send,
-                                sending = sending,
+                            // Voice-first steering console: reuse ChatComposer for the full
+                            // voice/dictation lifecycle. Disabled while the agent is blocked on
+                            // a permission prompt — typing into an active menu could confirm
+                            // the highlighted option by accident.
+                            ChatComposer(
+                                draft = steeringDraft,
+                                onDraft = { steeringDraft = it },
+                                placeholder = "Steer the next edit…",
+                                onSend = {
+                                    val text = steeringDraft.trim()
+                                    if (text.isNotBlank()) {
+                                        send(text)
+                                        steeringDraft = ""
+                                    }
+                                },
                                 enabled = status != AgentStatus.Blocked,
+                                sending = sending,
                                 voice = voice.recorder,
                                 dictation = voice.dictation,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.s),
                             )
                         }
                     }
@@ -990,73 +1003,6 @@ private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<
         fxSubs(s.agents, depth + 1, out)
     }
     return out
-}
-
-/**
- * The Voice-First Steering Console: a rounded input where you type or hold the mic to steer the
- * agent's next edit while inspecting a diff. As the Decision Deck's steer bar.
- */
-@Composable
-private fun SteeringConsole(
-    onSend: (String) -> Unit,
-    sending: Boolean,
-    enabled: Boolean = true,
-    voice: VoiceRecorder?,
-    dictation: Dictation?,
-    modifier: Modifier = Modifier,
-) {
-    val c = Herdr.colors
-    var text by rememberSaveable { mutableStateOf("") }
-    Surface(
-        color = c.card,
-        shape = RoundedCornerShape(Radius.l),
-        modifier = modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.s),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = Space.m, end = Space.xs, top = Space.xs, bottom = Space.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                enabled = enabled,
-                placeholder = { Text("Steer the next edit…", style = MaterialTheme.typography.bodyMedium, color = c.muted) },
-                modifier = Modifier.weight(1f),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    disabledTextColor = c.off,
-                    disabledPlaceholderColor = c.off,
-                ),
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.text),
-                maxLines = 3,
-            )
-            Spacer(Modifier.width(Space.xs))
-            if (voice != null) {
-                ComposerMic(voice, voice.state.collectAsState().value, enabled = enabled && !sending)
-            }
-            val canSend = enabled && text.isNotBlank() && !sending
-            Box(
-                Modifier.size(48.dp).clip(RoundedCornerShape(Radius.pill))
-                    .background(if (canSend) c.primary else c.hover)
-                    .clickable(enabled = canSend, role = Role.Button) {
-                        onSend(text)
-                        text = ""
-                    }
-                    .semantics { contentDescription = "Send steering message" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    HerdrIcons.Send, null,
-                    tint = if (canSend) c.onPrimary else c.muted,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-    }
 }
 
 /** One step in the ledger: the tool's name, its state, and a one-line summary. */
