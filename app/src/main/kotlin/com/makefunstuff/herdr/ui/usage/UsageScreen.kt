@@ -323,15 +323,21 @@ private fun LimitMeter(l: UsageLimit, now: Long, zone: ZoneId) {
         ?: if (l.window != null) "rolling" else null
     Column(Modifier.fillMaxWidth().padding(vertical = Space.xs).semantics(mergeDescendants = true) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(l.name, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(l.name, style = MaterialTheme.typography.bodySmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(Space.s))
             Text(
-                listOfNotNull("${UsageRules.percent(l.percent)} used", reset).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = if (UsageRules.level(l.percent) >= 80) color else c.muted, maxLines = 1,
-                textAlign = TextAlign.End,
+                "${UsageRules.percent(l.percent)}%",
+                style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1,
             )
         }
-        Box(Modifier.padding(top = 6.dp, bottom = Space.xs).fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)) {
+        if (reset != null) {
+            Text(
+                reset,
+                style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)) {
             Box(Modifier.fillMaxWidth((l.percent / 100).toFloat().coerceIn(0.01f, 1f)).height(6.dp).clip(HerdrShapes.Pill).background(color))
         }
     }

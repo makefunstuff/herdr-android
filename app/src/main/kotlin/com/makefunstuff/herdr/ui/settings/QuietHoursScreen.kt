@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,6 +97,31 @@ fun QuietHoursScreen(nav: NavHostController) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.muted,
             )
+
+            // Inline toggle card (Decision Deck Scope 3): quiet hours on/off at a glance.
+            QuietCard(padded = true) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { change { it.copy(schedule = !it.schedule) } },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(HerdrIcons.Moon, null, tint = c.muted, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(Space.m))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Quiet hours · Blockers only",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.strong,
+                        )
+                        Text(
+                            if (q.on) q.label else "Off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.muted,
+                        )
+                    }
+                    com.makefunstuff.herdr.ui.design.HerdrSwitch(q.on)
+                }
+            }
+
             if (!st.on) {
                 Notice("Notifications while the app is closed are off, so there is nothing to hold. Turn them on in Settings.", icon = HerdrIcons.BellOff)
             } else if (q.on) {

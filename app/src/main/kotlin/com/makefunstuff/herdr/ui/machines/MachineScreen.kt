@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +75,7 @@ import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.AgentMark
 import com.makefunstuff.herdr.ui.design.HerdrMenu
+import com.makefunstuff.herdr.ui.design.HerdrShapes
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.Notice
@@ -102,6 +104,8 @@ fun MachineScreen(nav: NavController, machineId: String) {
     }
     val state by session.state.collectAsStateWithLifecycle()
     val answeredAt by session.answeredAt.collectAsStateWithLifecycle()
+    val usageLatest by container.usage.latest.collectAsStateWithLifecycle()
+    val usageEntry = usageLatest[machineId]
     // Classic herdr's workspaces; not its last ones while the machine is online for herdr-core alone.
     val snap = state.snapshot?.takeIf { state.classicMissing == null }
     // The desktop app's spaces, tabs and terminals (herdr-core), shown after classic herdr's workspaces.
@@ -149,6 +153,10 @@ fun MachineScreen(nav: NavController, machineId: String) {
         ) {
             if (!state.online) {
                 item { Notice("Offline · showing the last known state", color = Herdr.colors.notice, icon = HerdrIcons.Clock) }
+            }
+            // Plan Usage card (Decision Deck Scope 3): this machine's limits with segmented meters.
+            if (usageEntry != null && usageEntry.report.providers.any { it.limits.isNotEmpty() }) item(key = "plan-usage") {
+                MachinePlanUsageCard(usageEntry.report, onOpenUsage = { nav.navigate(Routes.usage(machineId)) })
             }
             if (state.online) item(key = "places") {
                 Column(Modifier.padding(top = Space.s)) {
@@ -407,6 +415,79 @@ private fun LayoutMap(layout: TabLayout, snap: SessionSnapshot, modifier: Modifi
             val topLeft = Offset((p.rect.x - area.x) * sx + 1f, (p.rect.y - area.y) * sy + 1f)
             val sz = Size(p.rect.width * sx - 2f, p.rect.height * sy - 2f)
             drawRect(color?.copy(alpha = 0.35f) ?: c.fieldFocused, topLeft, sz)
+        }
+    }
+}
+
+/** Plan Usage card (Decision Deck Scope 3): this machine's limits with segmented meters and reset countdown. */
+@Composable
+private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.UsageReport, onOpenUsage: () -> Unit) {
+    val c = Herdr.colors
+    val allLimits = report.providers.flatMap { p ->
+        p.limits.map { limit -> Pair(p.short, limit) }
+    }.sortedByDescending { it.second.percent }.take(3)
+    if (allLimits.isEmpty()) return
+
+    val tightestReset = allLimits.firstOrNull()?.second?.resets
+
+    QuietCard(padded = true, onClick = onOpenUsage, onClickLabel = "Open usage and limits") {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.s))
+                Text("Plan usage", style = MaterialTheme.typography.titleMedium, color = c.strong, modifier = Modifier.weight(1f))
+                if (tightestReset != null) {
+                    val now = System.currentTimeMillis() / 1000
+                    val remaining = tightestReset - now
+                    if (remaining > 0) {
+                        val hours = remaining / 3600
+                        val mins = (remaining % 3600) / 60
+                        Text(
+                            "Resets in ${hours}h ${mins}m",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.muted,
+                        )
+                    }
+                }
+            }
+            allLimits.forEach { (providerName, limit) ->
+                MachineLimitMeter(providerName, limit)
+            }
+        }
+    }
+}
+
+/** A segmented horizontal progress meter for one limit. */
+@Composable
+private fun MachineLimitMeter(providerName: String, limit: com.makefunstuff.herdr.core.usage.UsageLimit) {
+    val c = Herdr.colors
+    val percent = limit.percent.coerceIn(0.0, 100.0)
+    val color = when (com.makefunstuff.herdr.core.usage.UsageRules.level(limit.percent)) {
+        100 -> c.red
+        95, 80 -> c.notice
+        else -> c.accent
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                providerName,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.text,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent)}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = color,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)
+        ) {
+            Box(
+                Modifier.fillMaxWidth((percent / 100).toFloat().coerceAtLeast(0.01f))
+                    .height(6.dp).clip(HerdrShapes.Pill).background(color)
+            )
         }
     }
 }
