@@ -304,7 +304,11 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                     )
                 }
                 item(key = "working-grid") {
-                    WorkingAgentGrid(working = working, onPick = { (_, slot, _) -> onPick(slot); onClose() })
+                    WorkingAgentGrid(
+                        working = working,
+                        onPick = { (_, slot, _) -> onPick(slot); onClose() },
+                        onHold = { (host, slot, _) -> held = slot to host.machine.label },
+                    )
                 }
             }
 
@@ -314,6 +318,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                     SummaryTiles(
                         ready = ready, questions = questions,
                         onPick = { (_, slot) -> onPick(slot); onClose() },
+                        onHold = { (host, slot) -> held = slot to host.machine.label },
                     )
                 }
             }
@@ -460,13 +465,13 @@ private fun HostHealthBar(
                 else -> c.muted
             }
             Box(
-                Modifier.combinedClickable(
-                    onClick = { onHost(host) },
-                    onLongClick = { onOpenMachine(host) },
-                    onClickLabel = "Filter by ${host.machine.label}",
-                    onLongClickLabel = "Open ${host.machine.label}",
-                )
-                    .clip(HerdrShapes.Tile)
+                Modifier.clip(HerdrShapes.Tile)
+                    .combinedClickable(
+                        onClick = { onHost(host) },
+                        onLongClick = { onOpenMachine(host) },
+                        onClickLabel = "Filter by ${host.machine.label}",
+                        onLongClickLabel = "Open ${host.machine.label}",
+                    )
                     .background(if (selected) c.selected else c.card)
                     .border(1.dp, if (selected) c.accent else c.lineStrong, HerdrShapes.Tile)
                     .heightIn(min = 48.dp)
@@ -568,8 +573,8 @@ private fun BlockedHeroCard(
     val lead = slot.lead
     val command = lead?.subtitle ?: lead?.cwd?.substringAfterLast('/') ?: "Needs your attention"
     Box(
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onHold)
-            .clip(HerdrShapes.Card)
+        Modifier.clip(HerdrShapes.Card)
+            .combinedClickable(onClick = onClick, onLongClick = onHold)
             .background(c.dangerFill)
             .border(1.dp, c.red.copy(alpha = 0.35f), HerdrShapes.Card),
     ) {
@@ -603,6 +608,7 @@ private fun BlockedHeroCard(
 private fun WorkingAgentGrid(
     working: List<Triple<HostState, SpaceSlot, AgentInfo>>,
     onPick: (Triple<HostState, SpaceSlot, AgentInfo>) -> Unit,
+    onHold: (Triple<HostState, SpaceSlot, AgentInfo>) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
         working.chunked(2).forEach { row ->
@@ -612,6 +618,7 @@ private fun WorkingAgentGrid(
                         slot = triple.second, agent = triple.third, machineLabel = triple.first.machine.label,
                         modifier = Modifier.weight(1f),
                         onClick = { onPick(triple) },
+                        onHold = { onHold(triple) },
                     )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -629,16 +636,18 @@ private fun WorkingAgentTile(
     machineLabel: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onHold: () -> Unit,
 ) {
     val c = Herdr.colors
     val statusColor = agent.agentStatus.color()
     val activity = agent.subtitle ?: agent.cwd?.substringAfterLast('/') ?: "Working…"
-    Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Card,
-        color = c.card,
-        border = BorderStroke(1.dp, c.line),
-        modifier = modifier.heightIn(min = 120.dp),
+    Box(
+        modifier
+            .heightIn(min = 120.dp)
+            .clip(HerdrShapes.Card)
+            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .background(c.card)
+            .border(1.dp, c.line, HerdrShapes.Card),
     ) {
         Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -673,6 +682,7 @@ private fun SummaryTiles(
     ready: List<Pair<HostState, SpaceSlot>>,
     questions: List<Pair<HostState, SpaceSlot>>,
     onPick: (Pair<HostState, SpaceSlot>) -> Unit,
+    onHold: (Pair<HostState, SpaceSlot>) -> Unit,
 ) {
     val c = Herdr.colors
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -683,6 +693,7 @@ private fun SummaryTiles(
                 detail = "PR ready · tap to review",
                 modifier = Modifier.weight(1f),
                 onClick = { onPick(ready.first()) },
+                onHold = { onHold(ready.first()) },
             )
         }
         if (questions.isNotEmpty()) {
@@ -692,6 +703,7 @@ private fun SummaryTiles(
                 detail = "Waiting for your input",
                 modifier = Modifier.weight(1f),
                 onClick = { onPick(questions.first()) },
+                onHold = { onHold(questions.first()) },
             )
         }
         if (ready.isEmpty() || questions.isEmpty()) Spacer(Modifier.weight(1f))
@@ -699,6 +711,7 @@ private fun SummaryTiles(
 }
 
 /** One summary tile. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SummaryTile(
     label: String,
@@ -707,14 +720,16 @@ private fun SummaryTile(
     detail: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onHold: () -> Unit,
 ) {
     val c = Herdr.colors
-    Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Card,
-        color = color.copy(alpha = if (c.dark) 0.08f else 0.06f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.25f)),
-        modifier = modifier.heightIn(min = 100.dp),
+    Box(
+        modifier
+            .heightIn(min = 100.dp)
+            .clip(HerdrShapes.Card)
+            .combinedClickable(onClick = onClick, onLongClick = onHold)
+            .background(color.copy(alpha = if (c.dark) 0.08f else 0.06f))
+            .border(1.dp, color.copy(alpha = 0.25f), HerdrShapes.Card),
     ) {
         Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = color)

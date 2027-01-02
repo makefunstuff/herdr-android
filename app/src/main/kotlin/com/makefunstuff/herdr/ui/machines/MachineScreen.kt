@@ -70,6 +70,7 @@ import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.detail
 import com.makefunstuff.herdr.ui.common.label
+import com.makefunstuff.herdr.ui.usage.limitColor
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.HerdrIcons
@@ -465,11 +466,7 @@ private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.Usage
 private fun MachineLimitMeter(label: String, limit: com.makefunstuff.herdr.core.usage.UsageLimit) {
     val c = Herdr.colors
     val percent = limit.percent.coerceIn(0.0, 100.0)
-    val color = when (com.makefunstuff.herdr.core.usage.UsageRules.level(limit.percent)) {
-        100 -> c.red
-        95, 80 -> c.notice
-        else -> c.accent
-    }
+    val color = limitColor(limit.percent)
     val segments = 10
     val filledSegments = (percent / 100.0 * segments).toInt().coerceAtLeast(if (percent > 0) 1 else 0)
 

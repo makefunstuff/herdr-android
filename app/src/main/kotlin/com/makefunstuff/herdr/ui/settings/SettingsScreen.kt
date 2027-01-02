@@ -54,6 +54,7 @@ import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.StatusDot
 import com.makefunstuff.herdr.ui.common.copyToClipboard
 import com.makefunstuff.herdr.ui.common.label
+import com.makefunstuff.herdr.ui.usage.limitColor
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
@@ -317,11 +318,7 @@ private fun SegmentedLimitMeter(
 ) {
     val c = Herdr.colors
     val clamped = percent.coerceIn(0.0, 100.0)
-    val color = when (UsageRules.level(percent)) {
-        100 -> c.red
-        95, 80 -> c.notice
-        else -> c.accent
-    }
+    val color = limitColor(percent)
     val segments = 10
     val filledSegments = (clamped / 100.0 * segments).toInt().coerceAtLeast(if (clamped > 0) 1 else 0)
 

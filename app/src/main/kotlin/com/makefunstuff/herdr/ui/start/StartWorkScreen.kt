@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
@@ -290,10 +291,13 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
-    // Dispatch sheet: a bottom-weighted rounded panel with a drag handle, machine/space chips,
+    // Dispatch sheet: a rounded panel with a drag handle, machine/space chips,
     // a brief field, mode picker, and a full-width vermilion CTA.
     Column(
-        Modifier.fillMaxSize().background(c.ground).statusBarsPadding().imePadding().navigationBarsPadding(),
+        Modifier.fillMaxSize()
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .background(c.panel)
+            .statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
         // Drag handle + title.
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
