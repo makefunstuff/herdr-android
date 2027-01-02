@@ -219,6 +219,8 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             selectedHostId = null
         }
     }
+    // Reset scroll to top when the host filter changes.
+    LaunchedEffect(selectedHostId) { listState.scrollToItem(0) }
     held?.let { (slot, machine) -> SpaceSheet(slot, machine, onDismiss = { held = null }) }
 
     // Only online, enabled hosts contribute spaces and counts.
@@ -283,9 +285,11 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
-            contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.s),
+            contentPadding = PaddingValues(start = Space.l, end = Space.l, bottom = Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
+            // Permanent top anchor so LazyListState stays anchored at the top as cards load.
+            item(key = "top") { Spacer(Modifier.height(0.dp)) }
             // Blocked hero cards first.
             blocked.forEach { (host, slot) ->
                 item(key = "blocked/${slot.key}") {
