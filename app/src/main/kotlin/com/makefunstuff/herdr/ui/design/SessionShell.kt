@@ -52,12 +52,14 @@ enum class SessionMode(val label: String) {
 /**
  * The 4-mode session switcher: a rounded track with four segments. The chosen segment sits on the
  * selected fill with strong text; the others are dim. As the desktop's shown space slot.
- * Every segment is at least a 48dp touch target.
+ * Every segment is at least a 48dp touch target. [modes] narrows the segments where a screen's
+ * backend has no data for a mode; a null [selected] highlights none (a menu-reached page is showing).
  */
 @Composable
 fun SessionModeBar(
-    selected: SessionMode,
+    selected: SessionMode?,
     onSelect: (SessionMode) -> Unit,
+    modes: List<SessionMode> = SessionMode.entries,
     modifier: Modifier = Modifier,
 ) {
     val c = Herdr.colors
@@ -70,7 +72,7 @@ fun SessionModeBar(
             .padding(2.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        SessionMode.entries.forEach { mode ->
+        modes.forEach { mode ->
             val on = mode == selected
             Box(
                 Modifier.weight(1f).heightIn(min = 48.dp)

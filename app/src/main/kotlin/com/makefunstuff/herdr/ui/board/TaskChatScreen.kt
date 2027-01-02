@@ -86,6 +86,7 @@ import com.makefunstuff.herdr.ui.common.rememberDraft
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.coordinator.ChatEmpty
 import com.makefunstuff.herdr.ui.coordinator.ChatItem
+import com.makefunstuff.herdr.ui.coordinator.SpaceStepsLedger
 import com.makefunstuff.herdr.ui.coordinator.Notice
 import com.makefunstuff.herdr.ui.coordinator.ReplyingTo
 import com.makefunstuff.herdr.ui.coordinator.WaitsForYou
@@ -97,6 +98,8 @@ import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
 import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.design.InfoLine
 import com.makefunstuff.herdr.ui.design.Led
 import com.makefunstuff.herdr.ui.design.LoadingState
@@ -351,11 +354,39 @@ internal fun TaskChatScreen(
                         if (view == TaskView.Chat && th != null && !find.open) BarIcon(HerdrIcons.Search, ChatFind.PLACEHOLDER, { find.open = true })
                     }
                     TaskStrip(t, details, busy, onMerge, onPr = { picked = TaskView.PullRequest })
-                    TaskViewTabs(t, view, onView = { picked = it }, onTerminal = openTerminal)
+                    // The session modes this task's data backs: the thread (Chat), its changes (Diff),
+                    // its folded tool steps (Steps), and its agent's terminal (Term) when it has one.
+                    // Files, Pull request and Browser keep their place in the ⋯ menu.
+                    SessionModeBar(
+                        selected = when (view) {
+                            TaskView.Changes -> SessionMode.Diff
+                            TaskView.Steps -> SessionMode.Steps
+                            TaskView.Chat -> SessionMode.Chat
+                            else -> null
+                        },
+                        modes = buildList {
+                            add(SessionMode.Chat)
+                            add(SessionMode.Diff)
+                            add(SessionMode.Steps)
+                            if (openTerminal != null) add(SessionMode.Term)
+                        },
+                        onSelect = { mode ->
+                            when (mode) {
+                                SessionMode.Chat -> picked = TaskView.Chat
+                                SessionMode.Diff -> picked = TaskView.Changes
+                                SessionMode.Steps -> picked = TaskView.Steps
+                                SessionMode.Term -> openTerminal?.invoke()
+                            }
+                        },
+                        modifier = Modifier.padding(vertical = Space.s),
+                    )
                 }
             },
         ) { padding ->
-            if (view != TaskView.Chat) Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
+            if (view == TaskView.Steps) SpaceStepsLedger(
+                items,
+                Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding(),
+            ) else if (view != TaskView.Chat) Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
                 when (view) {
                     TaskView.Files, TaskView.Changes -> TaskCode(nav, session, machineId, t, view)
                     TaskView.Browser -> TaskBrowserView(session, t)
@@ -494,6 +525,11 @@ internal fun TaskChatScreen(
                     TabMenus.taskTerminal(state.view, t)?.let { pane ->
                         MenuRow("Terminal", HerdrIcons.SquareTerminal, { sheet = null; nav.navigate(Routes.terminal(machineId, pane)) })
                     }
+                    // Files, its pull request and its browser keep their tabs' place here, since the
+                    // bar under the header carries the session modes.
+                    MenuRow("Files", HerdrIcons.Folder, { sheet = null; picked = TaskView.Files })
+                    if (t.pr.isNotEmpty()) MenuRow("Pull request", HerdrIcons.GitPullRequest, { sheet = null; picked = TaskView.PullRequest })
+                    if (t.browser != null) MenuRow("Browser", HerdrIcons.Globe, { sheet = null; picked = TaskView.Browser })
                     if (!d?.summary.isNullOrEmpty()) MenuRow("What it did", HerdrIcons.FileText, { sheet = TaskSheet.Said })
                     if (!d?.brief.isNullOrEmpty()) MenuRow("Brief", HerdrIcons.FileText, { sheet = TaskSheet.Brief })
                     if (!d?.plan.isNullOrEmpty()) MenuRow("Plan", HerdrIcons.ListChecks, { sheet = TaskSheet.Plan })

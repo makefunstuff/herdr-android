@@ -576,7 +576,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
     val guardState by container.guard.state.collectAsStateWithLifecycle()
     // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
-    // Every mode renders in-session; Term's home deep-links to the full terminal screen.
+    // Chat, Diff and Steps render in-session; Term opens the live terminal screen in one tap and
+    // stays selected, so returning lands on Term's in-session home below.
     var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
     // Steering draft for the Diff mode's composer (reuses ChatComposer's voice/dictation lifecycle).
     var steeringDraft by rememberSaveable(machineId, paneId) { mutableStateOf("") }
@@ -609,7 +610,13 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 )
                 SessionModeBar(
                     selected = sessionMode,
-                    onSelect = { sessionMode = it },
+                    onSelect = { mode ->
+                        sessionMode = mode
+                        // Term opens the pane's live terminal in one tap, the same way as the
+                        // screen's other terminal entries (in place on a wide window). The mode
+                        // stays selected, so coming back lands on Term's in-session home.
+                        if (mode == SessionMode.Term) panes.open(nav, Routes.terminal(machineId, paneId))
+                    },
                     modifier = Modifier.padding(vertical = Space.s),
                 )
             }
@@ -904,9 +911,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     }
                 }
                 SessionMode.Term -> {
-                    // In-session terminal home; the full terminal screen (key bar, scrollback find,
-                    // text selection) is one tap away. Embedding the terminal inline would need
-                    // TerminalScreen's stream/grid/key lifecycle extracted — out of this phase.
+                    // Term's in-session home, shown when returning from the live terminal screen
+                    // (the mode bar kept Term selected). The full screen has the key bar, scrollback
+                    // find and text selection; embedding it inline would need TerminalScreen's
+                    // stream/grid/key lifecycle extracted - out of this phase.
                     val dir = (pane?.foregroundCwd ?: pane?.cwd)?.ifBlank { null }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         EmptyState(

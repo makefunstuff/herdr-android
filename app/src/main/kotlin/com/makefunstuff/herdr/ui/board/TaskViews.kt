@@ -62,7 +62,6 @@ import com.makefunstuff.herdr.ui.design.RowDivider
 import com.makefunstuff.herdr.ui.design.SectionHeading
 import com.makefunstuff.herdr.ui.design.StateBlock
 import com.makefunstuff.herdr.ui.design.StatusBadge
-import com.makefunstuff.herdr.ui.design.ViewTabs
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.theme.Herdr
@@ -71,8 +70,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** A task view's tabs, as 3.1's: its chat, then its folder's Files and Changes, its Pull request, its Browser. */
-internal enum class TaskView(val label: String) { Chat("Chat"), Files("Files"), Changes("Changes"), PullRequest("Pull request"), Browser("Browser") }
+/** A task view's tabs, as 3.1's: its chat, then its folder's Files and Changes, its Pull request, its Browser. Steps is the thread's folded tool-step lines. */
+internal enum class TaskView(val label: String) { Chat("Chat"), Files("Files"), Changes("Changes"), Steps("Steps"), PullRequest("Pull request"), Browser("Browser") }
 
 /**
  * The tabs [t] has now, as 3.1's (`itemsFor`): Pull request only once it has one, Browser where its machine's service
@@ -84,30 +83,6 @@ internal fun taskViews(t: WorkTask): List<TaskView> = TaskView.entries.filter {
         TaskView.Browser -> t.browser != null
         else -> true
     }
-}
-
-/**
- * The task view's tab strip, under its bar: Chat, its agent's Terminal (as 3.1's task view has it),
- * then Files, Changes and its Pull request. Terminal opens the terminal full screen; the tab that is
- * shown stays Chat, which is where Back returns.
- */
-@Composable
-internal fun TaskViewTabs(t: WorkTask, view: TaskView, onView: (TaskView) -> Unit, onTerminal: (() -> Unit)? = null) {
-    val views = taskViews(t)
-    val labels = buildList {
-        add(TaskView.Chat.label)
-        if (onTerminal != null) add("Terminal")
-        views.drop(1).forEach { add(it.label) }
-    }
-    val offset = if (onTerminal != null) 1 else 0
-    val selected = if (view == TaskView.Chat) 0 else offset + views.indexOf(view)
-    ViewTabs(labels, selected, onSelect = { i ->
-        when {
-            i == 0 -> onView(TaskView.Chat)
-            onTerminal != null && i == 1 -> onTerminal()
-            else -> onView(views[i - offset])
-        }
-    })
 }
 
 /**

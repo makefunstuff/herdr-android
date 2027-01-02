@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
@@ -324,3 +326,25 @@ internal fun NewsLine(u: SpaceChatItem.Update, onOpen: (() -> Unit)?, onAccept: 
     }
 }
 
+
+/**
+ * A chat's folded tool-step lines ([SpaceChatItem.Steps]) as a ledger, oldest turn first: the Steps mode of a
+ * session or a task. Empty where the chat has no tool activity yet.
+ */
+@Composable
+fun SpaceStepsLedger(chat: List<SpaceChatItem>, modifier: Modifier = Modifier) {
+    val steps = chat.filterIsInstance<SpaceChatItem.Steps>()
+    if (steps.isEmpty()) {
+        Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("No steps yet", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+        }
+    } else {
+        LazyColumn(
+            modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
+            items(steps, key = { it.id }) { StepsLine(it) }
+        }
+    }
+}

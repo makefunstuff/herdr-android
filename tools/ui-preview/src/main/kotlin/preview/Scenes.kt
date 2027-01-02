@@ -730,10 +730,14 @@ PATCH
     // A shell with no agent yet: both ledgers are empty, the steering console is still there.
     Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
     Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),
-    // Term is an in-session mode too: its home names the pane and deep-links to the full terminal
-    // screen (key bar, scrollback find, text selection), which the shell pane renders in previews.
-    Scene("session-term", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Term") }),
-    Scene("session-term-open", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term"); tapExact("Open terminal") }),
+    // Term opens the pane's live terminal in one tap (the shell pane renders one in previews), and
+    // stays selected: back from the terminal lands on Term's in-session home, not Chat.
+    Scene("session-term", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term") }),
+    Scene("session-term-home", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term"); tapLabel("Back") }),
+    // A task screen's Steps mode lists the thread's folded tool steps; the Assistant's chat has the
+    // same modes (Chat, Steps, Term) where its data backs them.
+    Scene("task-steps-mode", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapExact("Steps") }),
+    Scene("coordinator-steps", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { shepherdr() }, actions = { tapExact("Steps") }),
     // Chats you can skim: a settled turn opened from its "Worked for" header; a turn done with a failed test run on
     // the way, counted in red on its folded header; back after 44 minutes away, what happened since in three lines;
     // scrolled up while the agent wrote two more messages, the pill that counts them.
@@ -1046,47 +1050,47 @@ PATCH
     Scene("task-v2-steps", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Worked for") }),
     Scene("task-v2-reply", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { type("Make the limit 20 for the enterprise plan"); tapLabel("Send") }),
     // One not started yet has no chat: its details, with Close in ⋯ and nothing under the thumb.
-    // 3.1's task view tabs: the task's worktree's Files and Changes (a file opens full screen, where chosen lines go to
-    // the task's agent), its pull request with its checks, and a task whose folder is gone.
-    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Files") }),
-    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Changes") }),
+    // The task screen's modes: Changes as the Diff mode, and Files, its pull request with its checks,
+    // and its Browser kept in the ⋯ menu; a task whose folder is gone.
+    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Files") }),
+    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapExact("Diff") }),
     // Its pull request to review, read with gh on devbox: Approve, Request changes, Comment, checks, threads, the conversation.
-    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request") }),
-    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
+    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     Scene("task-v2-pr-resolved", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapText("limit_test.go:12")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapText("limit_test.go:12")
     }),
-    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request"); settle(); tapExact("Approve") }),
+    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Approve") }),
     Scene("task-v2-pr-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
     }),
     Scene("task-v2-pr-reply", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
     }),
     // Posted: the reply shows in its thread on the next read.
     Scene("task-v2-pr-replied", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
     }),
     // GitHub refuses it (its own pull request, a protected branch): the sheet stays, with what was written.
     Scene("task-v2-pr-refused", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github(); host(DEVBOX).github?.refuseReview = "Can not approve your own pull request" }, actions = {
-        tapText("Pull request"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
     }),
     // The person's own pull request: GitHub takes comments only, so there's no Approve.
-    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     // No gh on the machine: the board's own answer, and why there's no review.
-    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     Scene("shp-task-pr", route = Routes.board(DEVBOX, "APP-2"), setup = { shp(); github() }, actions = { tapText("Pull request") }),
     // Its Browser (3.1's, through the service's relay): AND-19's agent checking its dev server, live; a touch takes it
     // over (a touch on the page, at the top of the tab); AND-20's not open now, with Open browser; and a task on another machine, which can't be watched from here.
-    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser") }),
-    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser"); drag("The task's browser", 0.5f to 0.1f) }),
-    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Browser") }),
-    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapText("Browser") }),
+    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
+    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser"); drag("The task's browser", 0.5f to 0.1f) }),
+    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
+    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
     Scene(
         "task-v2-comment", route = Routes.codeFile(CodeSpot(DEVBOX, FakeCode.TASK, task = "AND-20", taskName = "AND-20"), CARD, line = 33), setup = { v2() },
         actions = { tapLabel("line 37"); tapLabel("line 38"); tapText("Comment"); type("Say when it was last answered, not when it was read.") },
     ),
-    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapText("Files") }),
+    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Files") }),
     Scene("task-v2-todo", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }),
     Scene("task-v2-todo-menu", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }, actions = { tapLabel("More") }),
     Scene("board-v2-add", route = Routes.board(DEVBOX), setup = { v2() }, actions = { tapLabel("Add a task") }),

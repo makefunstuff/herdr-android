@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.coordinator
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -113,6 +114,8 @@ import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
@@ -266,7 +269,8 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         }
     }
     val t = thread
-    val items = remember(t, outgoing, voice.notes) { t?.v2?.let { SpaceChat.items(t.space, it, outgoing, voice.notes, container.clock()) }.orEmpty() }
+    // With steps, a turn's tool steps show as one folded line each, and the Steps mode lists them.
+    val items = remember(t, outgoing, voice.notes) { t?.v2?.let { SpaceChat.items(t.space, it, outgoing, voice.notes, container.clock(), steps = true) }.orEmpty() }
 
     fun send(text: String, reply: V2ReplyQuote?) {
         val b = board ?: return
@@ -340,6 +344,10 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
     val pilot = rememberAutopilotFlip(board, space)
     // Its Assistant's terminal, one tap from the title as 3.1's task tabs are.
     val assistantTerminal = space?.let { TabMenus.assistantTerminal(state.view, it.id) }
+    // The session mode: the conversation, or its folded tool steps. Term opens the Assistant's
+    // terminal in one tap and is not a mode of its own, as the header's Terminal icon does.
+    var mode by rememberSaveable(machineId, space?.id) { mutableStateOf(SessionMode.Chat) }
+    BackHandler(enabled = mode != SessionMode.Chat) { mode = SessionMode.Chat }
     // What the bar's ⋯ holds: the chat's own actions, out of the title's way as in 3.1.
     var chatMenu by remember { mutableStateOf(false) }
     if (chatMenu) HerdrMenu(
@@ -376,7 +384,8 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         containerColor = c.ground,
         topBar = {
             // Whose chat, as 3.1's phone header: the space's name, then who answers in it and where it works.
-            if (!typing) SessionHeader(
+            if (!typing) Column {
+                SessionHeader(
                 title = space?.let(::spaceName) ?: "Assistant",
                 subtitle = ChatHeader.line("Assistant", space?.where, ChatHeader.machine(state.machine.label, machines.size)),
                 statusColor = if (state.online) Herdr.colors.done else Herdr.colors.off,
@@ -392,7 +401,27 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                         BarIcon(HerdrIcons.SquareTerminal, "Terminal", { nav.navigate(Routes.terminal(machineId, pane)) })
                     }
                 },
-            )
+                )
+                // The session modes this chat's data backs: the conversation (Chat), its folded tool
+                // steps (Steps), and the Assistant's terminal (Term) when the space has one. A space's
+                // chat has no changes view, so there is no Diff here.
+                SessionModeBar(
+                    selected = mode,
+                    modes = buildList {
+                        add(SessionMode.Chat)
+                        add(SessionMode.Steps)
+                        if (assistantTerminal != null) add(SessionMode.Term)
+                    },
+                    onSelect = { m ->
+                        when (m) {
+                            SessionMode.Chat, SessionMode.Steps -> mode = m
+                            SessionMode.Term -> assistantTerminal?.let { pane -> nav.navigate(Routes.terminal(machineId, pane)) }
+                            SessionMode.Diff -> Unit // not offered on this screen
+                        }
+                    },
+                    modifier = Modifier.padding(vertical = Space.s),
+                )
+            }
         },
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
@@ -405,7 +434,10 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 }
             })
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
-            ChatSurface(
+            if (mode == SessionMode.Steps) SpaceStepsLedger(
+                items,
+                Modifier.weight(1f).fillMaxWidth(),
+            ) else ChatSurface(
                 Modifier.weight(1f).fillMaxWidth(),
                 textScale = sizes.chat,
                 composer = {
@@ -696,7 +728,7 @@ internal fun ChatItem(
 
 /** A turn's tool steps as one quiet line ("▸ Worked for 14m · 9 steps"); a tap shows the rows that say most. */
 @Composable
-private fun StepsLine(s: SpaceChatItem.Steps) {
+internal fun StepsLine(s: SpaceChatItem.Steps) {
     val c = Herdr.colors
     var open by rememberSaveable(s.id) { mutableStateOf(false) }
     val head = listOfNotNull(
