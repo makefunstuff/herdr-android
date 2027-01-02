@@ -192,7 +192,7 @@ fun UsageScreen(nav: NavController, machineId: String) {
  * limit whose reset time passes while it is shown starts again from nothing.
  */
 @Composable
-private fun rememberNow(): androidx.compose.runtime.State<Long> {
+internal fun rememberNow(): androidx.compose.runtime.State<Long> {
     val store = LocalContainer.current.usage
     return androidx.compose.runtime.produceState(store.nowSeconds()) {
         while (true) {
@@ -321,18 +321,34 @@ private fun LimitMeter(l: UsageLimit, now: Long, zone: ZoneId) {
     val reset = l.resets?.let { "resets ${UsageWords.at(it, now, zone)}" }
         ?: l.wasReset?.let { "reset at ${UsageWords.at(it, now, zone)}" }
         ?: if (l.window != null) "rolling" else null
+    val segments = 10
+    val clamped = l.percent.coerceIn(0.0, 100.0)
+    val filledSegments = (clamped / 100.0 * segments).toInt().coerceAtLeast(if (clamped > 0) 1 else 0)
     Column(Modifier.fillMaxWidth().padding(vertical = Space.xs).semantics(mergeDescendants = true) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(l.name, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(l.name, style = MaterialTheme.typography.bodySmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(Space.s))
             Text(
-                listOfNotNull("${UsageRules.percent(l.percent)} used", reset).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = if (UsageRules.level(l.percent) >= 80) color else c.muted, maxLines = 1,
-                textAlign = TextAlign.End,
+                UsageRules.percent(l.percent),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (UsageRules.level(l.percent) >= 80) color else c.muted,
+                maxLines = 1,
             )
         }
-        Box(Modifier.padding(top = 6.dp, bottom = Space.xs).fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)) {
-            Box(Modifier.fillMaxWidth((l.percent / 100).toFloat().coerceIn(0.01f, 1f)).height(6.dp).clip(HerdrShapes.Pill).background(color))
+        if (reset != null) {
+            Text(
+                reset,
+                style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(segments) { i ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(HerdrShapes.Pill)
+                        .background(if (i < filledSegments) color else c.hover)
+                )
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,11 +70,13 @@ import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.detail
 import com.makefunstuff.herdr.ui.common.label
+import com.makefunstuff.herdr.ui.usage.limitColor
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.AgentMark
 import com.makefunstuff.herdr.ui.design.HerdrMenu
+import com.makefunstuff.herdr.ui.design.HerdrShapes
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.Notice
@@ -102,6 +105,8 @@ fun MachineScreen(nav: NavController, machineId: String) {
     }
     val state by session.state.collectAsStateWithLifecycle()
     val answeredAt by session.answeredAt.collectAsStateWithLifecycle()
+    val usageLatest by container.usage.latest.collectAsStateWithLifecycle()
+    val usageEntry = usageLatest[machineId]
     // Classic herdr's workspaces; not its last ones while the machine is online for herdr-core alone.
     val snap = state.snapshot?.takeIf { state.classicMissing == null }
     // The desktop app's spaces, tabs and terminals (herdr-core), shown after classic herdr's workspaces.
@@ -149,6 +154,10 @@ fun MachineScreen(nav: NavController, machineId: String) {
         ) {
             if (!state.online) {
                 item { Notice("Offline · showing the last known state", color = Herdr.colors.notice, icon = HerdrIcons.Clock) }
+            }
+            // Plan Usage card (Decision Deck Scope 3): this machine's limits with segmented meters.
+            if (usageEntry != null && usageEntry.report.providers.any { it.error.isEmpty() && it.limits.isNotEmpty() }) item(key = "plan-usage") {
+                MachinePlanUsageCard(usageEntry.report, onOpenUsage = { nav.navigate(Routes.usage(machineId)) })
             }
             if (state.online) item(key = "places") {
                 Column(Modifier.padding(top = Space.s)) {
@@ -407,6 +416,82 @@ private fun LayoutMap(layout: TabLayout, snap: SessionSnapshot, modifier: Modifi
             val topLeft = Offset((p.rect.x - area.x) * sx + 1f, (p.rect.y - area.y) * sy + 1f)
             val sz = Size(p.rect.width * sx - 2f, p.rect.height * sy - 2f)
             drawRect(color?.copy(alpha = 0.35f) ?: c.fieldFocused, topLeft, sz)
+        }
+    }
+}
+
+/** Plan Usage card (Decision Deck Scope 3): this machine's limits with segmented meters and reset countdown. */
+@Composable
+private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.UsageReport, onOpenUsage: () -> Unit) {
+    val c = Herdr.colors
+    val now by com.makefunstuff.herdr.ui.usage.rememberNow()
+    val allLimits = report.providers
+        .filter { p -> p.error.isEmpty() }
+        .flatMap { p ->
+            p.limits.map { limit -> Triple(p.short, limit.name, limit.at(now)) }
+        }
+        .sortedByDescending { it.third.percent }
+        .take(3)
+    if (allLimits.isEmpty()) return
+
+    val tightestReset = allLimits.firstOrNull()?.third?.resets
+
+    QuietCard(padded = true, onClick = onOpenUsage, onClickLabel = "Open usage and limits") {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Space.s))
+                Text("Plan usage", style = MaterialTheme.typography.titleMedium, color = c.strong, modifier = Modifier.weight(1f))
+                if (tightestReset != null && tightestReset > now) {
+                    val remaining = tightestReset - now
+                    val hours = remaining / 3600
+                    val mins = (remaining % 3600) / 60
+                    Text(
+                        "Resets in ${hours}h ${mins}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.muted,
+                    )
+                }
+            }
+            allLimits.forEach { (providerName, limitName, limit) ->
+                MachineLimitMeter("$providerName · $limitName", limit)
+            }
+        }
+    }
+}
+
+/** A segmented horizontal progress meter: 10 segments, filled proportionally to percent. */
+@Composable
+private fun MachineLimitMeter(label: String, limit: com.makefunstuff.herdr.core.usage.UsageLimit) {
+    val c = Herdr.colors
+    val percent = limit.percent.coerceIn(0.0, 100.0)
+    val color = limitColor(limit.percent)
+    val segments = 10
+    val filledSegments = (percent / 100.0 * segments).toInt().coerceAtLeast(if (percent > 0) 1 else 0)
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodySmall,
+                color = c.text,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (com.makefunstuff.herdr.core.usage.UsageRules.level(limit.percent) >= 80) color else c.muted,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(segments) { i ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(HerdrShapes.Pill)
+                        .background(if (i < filledSegments) color else c.hover)
+                )
+            }
         }
     }
 }

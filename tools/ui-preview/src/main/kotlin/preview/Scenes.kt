@@ -531,7 +531,7 @@ PATCH
     // numbered slot with its light), and one machine: its places in one row, its spaces under one heading.
     Scene("machines", setup = { home() }, actions = { tapLabel("Spaces") }),
     // A space's Notify from a long press in the drawer; llm-eval, set to Off, is dim beside a crossed-out bell.
-    Scene("machines-notify", setup = { home(); push = Demo.notify() }, actions = { tapLabel("Spaces"); longPressText("api-server") }),
+    Scene("machines-notify", setup = { home(); push = Demo.notify() }, actions = { tapLabel("Spaces"); settle(); longPressExact("api-server"); expectText("Notify") }),
     Scene("machine", route = Routes.machine(DEVBOX)),
     // A workspace with two tabs keeps its tab chips and its layout; with one tab, its actions are in the workspace's ⋯.
     Scene("machine-tabs", route = Routes.machine(DEVBOX), setup = { host(DEVBOX).snapshot = Demo.devboxTabs() }),
@@ -949,6 +949,42 @@ PATCH
         "start-folders", route = Routes.start(text = "Look into the flaky upload test"), setup = { home() },
         actions = { tapExact("Agent now"); tapText("Browse"); settle(); tapExact("scratch") },
     ),
+    // Start worktree immediately toggle in Shepherdr board mode.
+    Scene(
+        "start-v2-toggle", route = Routes.start(text = "Add a “last answered 2 min ago” line to each machine card, and a test for it"), setup = { home(); v2() },
+        actions = { tapText("Start worktree immediately") },
+    ),
+
+    // Dispatch interaction scenes (HERD-49 review-5 proof):
+    // - start-tray: a populated attachment tray with two screenshots waiting to upload.
+    // - start-dictate: the Dictate button starts dictation (microphone permission asked).
+    // - spaces-filter: tapping a host chip filters the drawer; tapping again clears the filter.
+    // - start-runner: runner chip selection and the startNow toggle state.
+    Scene(
+        "start-tray", route = Routes.start(DEVBOX, "Fix the login redirect"),
+        setup = {
+            home()
+            images["dispatch-$DEVBOX"] = listOf(
+                "login-redirect.png" to Demo.picture("board"),
+                "Screenshot_20261018_101230.png" to Demo.picture("board-light"),
+            )
+        },
+        actions = { tapExact("Agent now"); settle() },
+    ),
+    Scene(
+        "start-dictate", route = Routes.start(DEVBOX, "Add a last answered line"),
+        setup = { home() },
+        actions = { tapExact("Agent now"); settle(); tapLabel("Dictate") },
+    ),
+    Scene(
+        "spaces-filter", route = Routes.CHAT, setup = { home() },
+        actions = { settle(); tapLabel("Spaces"); settle(); tapText("gpu-box"); settle() },
+    ),
+    Scene(
+        "start-runner", route = Routes.start(DEVBOX, "Run the flaky upload test"),
+        setup = { home() },
+        actions = { tapExact("Agent now"); settle(); tapExact("codex"); settle() },
+    ),
 
     // On Shepherdr 3 each space has its own Assistant: herdr-android's chat with its tasks' news lines, a task's plan
     // headed by its task to approve, and a ready line with Accept; the home space's quiet one; one at work with your
@@ -1286,11 +1322,11 @@ PATCH
         settle()
     }),
     // Text size: the chats' and the terminal's, each its own.
-    Scene("settings-text", route = Routes.SETTINGS, heightDp = 1300, setup = { textSizes = com.makefunstuff.herdr.data.TextSizeStore.Sizes(chat = 1.3f, terminal = 14f) }),
-    Scene("settings-voice", route = Routes.SETTINGS, heightDp = 1700, setup = {
+    Scene("settings-text", route = Routes.SETTINGS, heightDp = 1900, setup = { textSizes = com.makefunstuff.herdr.data.TextSizeStore.Sizes(chat = 1.3f, terminal = 14f) }),
+    Scene("settings-voice", route = Routes.SETTINGS, heightDp = 2300, setup = {
         voiceSettings = com.makefunstuff.herdr.data.VoiceSettingsStore.Settings(server = "http://devbox:18101", key = "sk-demo-key", speed = 1.2f)
     }, actions = { tapText("Test") }),
-    Scene("settings-new-key", route = Routes.SETTINGS, heightDp = 1900, actions = { tapText("SSH key"); tapText("New key") }),
+    Scene("settings-new-key", route = Routes.SETTINGS, heightDp = 2700, actions = { tapText("SSH key"); tapText("New key") }),
     Scene("key-setup", key = IdentityStore.State.Missing),
     // The fingerprint before what can't be undone, and the app lock: its settings (one action turned off, the lock
     // on), the same on a phone with no screen lock, the app locked, and a merge confirmed in the app without a screen lock.
@@ -1303,7 +1339,7 @@ PATCH
 
     // Notifications while the app is closed: each machine's herdr-push, and before a push app is there.
     // A taller window shows the whole section under the SSH key (scrolling never settles in the desktop test harness).
-    Scene("settings-notifications", route = Routes.SETTINGS, heightDp = 1580, setup = { push = Demo.push() }),
+    Scene("settings-notifications", route = Routes.SETTINGS, heightDp = 1850, setup = { push = Demo.push() }),
     // What reaches the phone: a switch per kind (Finished off), silent while you are at a machine (devbox, now), the spaces with their own Notify.
     Scene("settings-rules", heightDp = 1100, setup = { push = Demo.notify() }, actions = { ctx ->
         ctx.container.quietWork.presence.record(DEVBOX, "devbox", com.makefunstuff.herdr.core.push.Presence(typedAgo = 20), System.currentTimeMillis())

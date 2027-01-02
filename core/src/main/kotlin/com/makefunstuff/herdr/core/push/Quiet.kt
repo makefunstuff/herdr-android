@@ -20,8 +20,32 @@ data class QuietHours(
     val end: Int = 7 * 60,
     /** The days a quiet stretch starts on, 1 (Monday) to 7 (Sunday): one from 22:00 to 07:00 on Friday ends on Saturday morning. */
     val days: Set<Int> = ALL_DAYS,
+    /** Modes saved by [off] so [on] can restore them across screen visits and restarts. */
+    val savedFollowPhone: Boolean? = null,
+    val savedSchedule: Boolean? = null,
 ) {
     val on: Boolean get() = followPhone || schedule
+
+    /** Quiet hours with quiet turned off, remembering which modes were on so [on] can restore them. */
+    fun off(): QuietHours = copy(
+        followPhone = false,
+        schedule = false,
+        savedFollowPhone = followPhone,
+        savedSchedule = schedule,
+    )
+
+    /** Quiet hours turned back on: restore the modes [off] saved, or enable the schedule if none were on. */
+    fun on(): QuietHours {
+        val hadSavedOn = savedFollowPhone == true || savedSchedule == true
+        val restoreFollow = savedFollowPhone ?: false
+        val restoreSchedule = if (hadSavedOn) (savedSchedule ?: false) else true
+        return copy(
+            followPhone = restoreFollow,
+            schedule = restoreSchedule,
+            savedFollowPhone = null,
+            savedSchedule = null,
+        )
+    }
 
     /** Whether the schedule makes [at] quiet. */
     fun scheduled(at: LocalDateTime): Boolean {

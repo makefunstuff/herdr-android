@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,6 +97,38 @@ fun QuietHoursScreen(nav: NavHostController) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.muted,
             )
+
+            // Inline toggle card (Decision Deck Scope 3): quiet hours on/off at a glance.
+            // q.on = followPhone || schedule. Toggling off disables both; toggling on enables schedule.
+            QuietCard(padded = true) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                        value = q.on,
+                        role = Role.Switch,
+                        onValueChange = { on ->
+                            change { quiet -> if (on) quiet.on() else quiet.off() }
+                        },
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(HerdrIcons.Moon, null, tint = c.muted, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(Space.m))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Quiet hours · Blockers only",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = c.strong,
+                        )
+                        Text(
+                            if (q.on) q.label else "Off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = c.muted,
+                        )
+                    }
+                    com.makefunstuff.herdr.ui.design.HerdrSwitch(q.on)
+                }
+            }
+
             if (!st.on) {
                 Notice("Notifications while the app is closed are off, so there is nothing to hold. Turn them on in Settings.", icon = HerdrIcons.BellOff)
             } else if (q.on) {
@@ -108,14 +141,14 @@ fun QuietHoursScreen(nav: NavHostController) {
                         "During Bedtime, Driving and Do Not Disturb",
                         detail = "While the phone is in Do Not Disturb or a mode that turns it on, such as Bedtime or Driving, or in car mode with Android Auto.",
                         checked = q.followPhone,
-                    ) { on -> change { it.copy(followPhone = on) } }
+                    ) { on -> change { it.copy(followPhone = on, savedFollowPhone = null, savedSchedule = null) } }
                     RowDivider(inset = 0.dp)
                     SwitchRow(
                         "On a schedule",
                         detail = if (q.schedule) q.scheduleLabel else "Every night, or on the days you choose.",
                         checked = q.schedule,
-                    ) { on -> change { it.copy(schedule = on) } }
-                    if (q.schedule) Schedule(q, onPick = { picking = it }, onDays = { days -> change { it.copy(days = days) } })
+                    ) { on -> change { it.copy(schedule = on, savedFollowPhone = null, savedSchedule = null) } }
+                    if (q.schedule) Schedule(q, onPick = { picking = it }, onDays = { days -> change { it.copy(days = days, savedFollowPhone = null, savedSchedule = null) } })
                 }
             }
 
@@ -138,7 +171,7 @@ fun QuietHoursScreen(nav: NavHostController) {
         TimeSheet(
             title = if (start) "Quiet from" else "Quiet until",
             minutes = if (start) q.start else q.end,
-            onPick = { m -> change { if (start) it.copy(start = m) else it.copy(end = m) } },
+            onPick = { m -> change { if (start) it.copy(start = m, savedFollowPhone = null, savedSchedule = null) else it.copy(end = m, savedFollowPhone = null, savedSchedule = null) } },
             onDismiss = { picking = null },
         )
     }
