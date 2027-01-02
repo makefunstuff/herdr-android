@@ -217,9 +217,13 @@ fun HerdrDialog(
 @Composable
 fun HerdrSheet(
     onDismissRequest: () -> Unit,
+    confirmDismiss: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { confirmDismiss },
+    )
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,

@@ -128,8 +128,9 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         }
         dispatchKeys = emptyList()
     }
-    /** Dismiss the sheet: clear all dispatch trays used in this visit, then pop. Guarded against double-pop. */
+    /** Dismiss the sheet: clear all dispatch trays used in this visit, then pop. Guarded against double-pop and dismissal while busy. */
     fun dismiss() {
+        if (busy) return
         clearTrays()
         if (nav.currentBackStackEntry?.destination?.route == Routes.START) nav.popBackStack()
     }
@@ -341,8 +342,20 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
+    // The browser opens beside the folder chosen (in the folder it is in), else at home.
+    val near = place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let { Folder(it.trimEnd('/'), emptyList()).parent }
     // Dispatch as a modal bottom sheet: bottom-aligned, scrim behind, standard drag handle.
-    HerdrSheet(onDismissRequest = { dismiss() }) label@ {
+    HerdrSheet(
+        onDismissRequest = { dismiss() },
+        confirmDismiss = !busy,
+    ) label@ {
+        if (browsing && session != null) {
+            FolderBrowser(session, start = near, onDismiss = { browsing = false }) {
+                browsing = false
+                folder = it
+            }
+            return@label
+        }
         // Title.
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
             Row(
@@ -364,7 +377,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         style = CodeStyle, color = c.muted,
                     )
                 }
-                BarIcon(HerdrIcons.X, "Close", { dismiss() })
+                BarIcon(HerdrIcons.X, "Close", { dismiss() }, enabled = !busy)
             }
         }
         if (online.isEmpty()) {
@@ -606,12 +619,6 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, onClick = ::go,
             )
         }
-    }
-    // The browser opens beside the folder chosen (in the folder it is in), else at home.
-    val near = place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let { Folder(it.trimEnd('/'), emptyList()).parent }
-    if (browsing && session != null) FolderBrowser(session, start = near, onDismiss = { browsing = false }) {
-        browsing = false
-        folder = it
     }
 }
 
