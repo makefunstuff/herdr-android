@@ -19,7 +19,7 @@ In CI the Android workflow's four `render (k/4)` jobs each render a quarter of t
 The README's gallery is these scenes, made smaller as WebP:
 
 ```sh
-./gradlew -p tools/ui-preview render -Ponly=agents,agents-light,chat-tab,chat,session-diff-blocked,task-v2-ready,task-v2-pr,task-v2-browser,doc,machines,machine,terminal
+./gradlew -p tools/ui-preview render -Ponly=agents,chat-tab,chat,session-diff-blocked,task-v2-ready,task-v2-pr,task-v2-browser,doc,machines,machine,terminal
 cd tools/ui-preview/build/shots
 # the tall one, cut to its first screen into a copy
 magick doc.png -gravity north -crop 824x1784+0+0 +repage doc-top.png
