@@ -164,10 +164,8 @@ fun SessionHeader(
             ),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(7.dp).background(statusColor, RoundedCornerShape(Radius.pill))
-                        .semantics { if (statusWord != null) contentDescription = statusWord },
-                )
+                // Decorative: the visible status word beside the title is the announcement.
+                Box(Modifier.size(7.dp).background(statusColor, RoundedCornerShape(Radius.pill)))
                 Spacer(Modifier.width(7.dp))
                 Text(
                     title,

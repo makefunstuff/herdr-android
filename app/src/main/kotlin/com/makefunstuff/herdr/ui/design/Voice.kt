@@ -91,7 +91,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         else -> "Record a voice message"
     }
     Box(
-        Modifier.then(if (label != null && rec == null) Modifier.heightIn(min = 48.dp) else Modifier.size(48.dp)).clip(pill)
+        Modifier.then(if (label != null) Modifier.heightIn(min = 48.dp) else Modifier.size(48.dp)).clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -126,21 +126,32 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (rec != null) {
+        if (label != null) {
+            // Labeled: the pill keeps its width in every state (the tile swaps between the mic
+            // and the recording dot), so a holding finger's slide distance never sees a
+            // layout shift and cannot phantom-cancel the recording.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.s)) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    if (rec != null) {
+                        Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
+                            if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
+                            else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
+                        }
+                    } else {
+                        Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
+                            Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(Space.xs))
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) c.text else c.off)
+            }
+        } else if (rec != null) {
             // How loud you are: a soft ring round the circle.
             Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
             Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                 if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
                 else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
-            }
-        } else if (label != null) {
-            // Idle and labeled: the mic tile and its words in one wide pill.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.s)) {
-                Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
-                    Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
-                }
-                Spacer(Modifier.width(Space.xs))
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) c.text else c.off)
             }
         } else {
             // Idle: a quiet hover tile with the mic glyph.

@@ -720,6 +720,13 @@ PATCH
     Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff") }),
     // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
     Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),
+    // Regression taps on the blocked Diff card: "No, tell it…" folds the card to its bar and
+    // focuses the steering box (its focus requester is attached in Diff mode too); "Amend" sends
+    // Tab and focuses the box the same way; Send on a chip's words routes through the guarded
+    // blocked path instead of typing into the agent's menu.
+    Scene("session-diff-tell", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapText("No, tell it…") }),
+    Scene("session-diff-amend", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("Amend") }),
+    Scene("session-diff-steer-send", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue"); tapLabel("Send") }),
     // A shell with no agent yet: both ledgers are empty, the steering console is still there.
     Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
     Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),
@@ -1187,7 +1194,7 @@ PATCH
     // A space tapped in the sidebar shows in the Chat tab, also from a screen the tab had open (issue #101: the
     // terminal opened from herdr-android's chat stayed, though website was marked as picked).
     Scene("wide-pick", widthDp = 1280, heightDp = 800, setup = { home() }, actions = {
-        tapLabel("Chat"); tapText("Terminal"); tapText("website"); expectText("Rewrite the install page"); expectNoText("146×42")
+        tapLabel("Chat"); tapExact("Term"); tapText("website"); expectText("Rewrite the install page"); expectNoText("146×42")
     }),
     Scene("wide-machines", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { tapLabel("Chat") }),
     // Rotating across the line keeps what is open as it was: a chat with its key row shown, turned from a phone

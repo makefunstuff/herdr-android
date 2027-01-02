@@ -66,6 +66,7 @@ import com.makefunstuff.herdr.core.chat.ToolLine
 import com.makefunstuff.herdr.ui.code.AddedRemoved
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.makefunstuff.herdr.core.chat.SentMatch
 import com.makefunstuff.herdr.core.host.Images
 import com.makefunstuff.herdr.ui.images.MessageImages
@@ -437,7 +438,8 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
                     onClick = { showAll = !showAll },
                 )
                 .padding(horizontal = Space.m, vertical = Space.s)
-                .semantics { contentDescription = "$stepWord $stateWord: $summary" },
+                // The merged label text is the announcement; only the expanded state is added.
+                .semantics { stateDescription = if (showAll) "Expanded" else "Collapsed" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val stateColor = when {
