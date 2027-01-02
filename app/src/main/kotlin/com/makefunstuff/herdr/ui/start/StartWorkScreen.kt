@@ -167,16 +167,16 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val attach = attachState?.first
     val tray = attachState?.second
     // Dictate: talk to type into the brief field. State derived from Dictation.state.
+    // Dictation is keyed only on phoneEars (not session) so it survives host switches and
+    // permission prompts; it is always created, never orphaned.
     val phoneEars = rememberPhoneEars()
     val askMic = com.makefunstuff.herdr.voice.rememberVoiceMic()
-    val dictation = if (session != null) {
-        remember(session.machine.id, phoneEars) {
-            Dictation(container.clock, scope) {
-                phoneEars.recogniser?.invoke()
-            }
+    val dictation = remember(phoneEars) {
+        Dictation(container.clock, scope) {
+            phoneEars.recogniser?.invoke()
         }
-    } else null
-    val dictState by dictation?.state?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<Dictation.State>(Dictation.State.Idle) }
+    }
+    val dictState by dictation.state.collectAsStateWithLifecycle()
     val dictating = dictState is Dictation.State.Listening || dictState is Dictation.State.Writing
     val listening = dictState is Dictation.State.Listening
     val dictError = (dictState as? Dictation.State.Failed)?.message
@@ -185,8 +185,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     // Key on the listening boolean, not the full state (which changes every tick).
     LaunchedEffect(dictation, listening) {
         if (listening) {
-            while (dictation?.state?.value is Dictation.State.Listening) {
-                dictation?.tick()
+            while (dictation.state?.value is Dictation.State.Listening) {
+                dictation.tick()
                 kotlinx.coroutines.delay(150)
             }
         }
@@ -196,12 +196,12 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(dictation, lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) dictation?.cancel()
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) dictation.cancel()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            dictation?.cancel()
+            dictation.cancel()
         }
     }
 
@@ -211,10 +211,10 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     // Fully locked: also while dictating, for the CTA, brief field, chips, and mode pills.
     val fullyLocked = locked || dictating
 
-    fun askCoordinator(s: HostSession, m: String, said: String, to: WorkSpace) {
-        val (title, desc) = StartWork.task(said)
+    fun askCoordinator(s: HostSession, m: String, words: String, body: String, to: WorkSpace) {
+        val (title, desc) = StartWork.task(words)
         // When startNow is on, ask the coordinator to start the worktree right away.
-        val brief = if (startNow) "$desc\n\nStart the worktree now — begin working on this task immediately." else desc
+        val brief = if (startNow) "$body\n\nStart the worktree now — begin working on this task immediately." else body
         val pictures = tray?.images.orEmpty()
         busy = true
         scope.launch {
@@ -231,7 +231,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         }
     }
 
-    fun startAgent(s: HostSession, m: String, said: String, k: String, dir: String) {
+    fun startAgent(s: HostSession, m: String, words: String, body: String, k: String, dir: String) {
         val classic = host?.classic == true
         val snapshot = if (classic) host?.snapshot else host?.view
         val pictures = tray?.images.orEmpty()
@@ -239,8 +239,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         scope.launch {
             runCatching {
                 val taken = snapshot?.agents?.mapNotNull { it.name }.orEmpty()
-                val name = StartWork.agentName(said, k, taken)
-                if (classic) AgentLaunch.inFolder(s.awaitApi(10_000), snapshot, dir, k, name, said).also { s.refresh() }
+                val name = StartWork.agentName(words, k, taken)
+                if (classic) AgentLaunch.inFolder(s.awaitApi(10_000), snapshot, dir, k, name, body).also { s.refresh() }
                 else {
                     // herdr-core alone: `hc run` in the folder, in the desktop app's space that sits there (else Other terminals).
                     val ws = HcStart.spaceIn(snapshot, dir)
@@ -254,13 +254,13 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     // The chat opens now, the sentence held above its box (to send or discard by hand meanwhile). It goes
                     // in once the agent says it waits, on the app's scope so leaving the chat doesn't lose it, and only
                     // while it is still held there; else it stays held, and a toast says why.
-                    if (said.isNotBlank()) {
+                    if (body.isNotBlank()) {
                         val key = com.makefunstuff.herdr.data.DraftStore.agent(m, pane)
-                        val held = container.composer.hold(key, said, container.clock())
+                        val held = container.composer.hold(key, body, container.clock())
                         container.scope.launch {
                             var claimed = false
                             val why = HcStart.deliver(
-                                client, pane, said,
+                                client, pane, body,
                                 wanted = { container.composer.held(key).any { it.id == held.id } },
                                 // Taken off the list as it goes, so Send now can't send it as well.
                                 claim = { (container.composer.take(key, held.id) != null).also { claimed = it } },
@@ -292,13 +292,14 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         if (fullyLocked || tray?.waiting == true) return
         val s = session ?: return
         val m = mid ?: return
-        val text = tray?.message(words.trim()) ?: words.trim()
-        if (text.isBlank()) return
-        if (v2) askCoordinator(s, m, text, space ?: return)
+        val wordsTrimmed = words.trim()
+        val body = tray?.message(wordsTrimmed) ?: wordsTrimmed
+        if (body.isBlank()) return
+        if (v2) askCoordinator(s, m, wordsTrimmed, body, space ?: return)
         else if (shpBoard) {
             context.toast("simple-herdr-projects boards can't be dispatched from here. Use the board directly.")
         }
-        else if (!board) startAgent(s, m, text, agentKind ?: return, place ?: return)
+        else if (!board) startAgent(s, m, wordsTrimmed, body, agentKind ?: return, place ?: return)
     }
 
     val focus = remember { FocusRequester() }
@@ -395,16 +396,17 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                             is Dictation.State.Writing -> "Writing…"
                             else -> "Dictate"
                         },
-                        enabled = dictation != null && !locked && dictState !is Dictation.State.Writing,
+                        enabled = !locked && dictState !is Dictation.State.Writing,
                         onClick = {
                             when (dictState) {
-                                is Dictation.State.Listening -> dictation?.done()
+                                is Dictation.State.Listening -> dictation.done()
                                 is Dictation.State.Writing -> { /* already done */ }
                                 else -> {
                                     askMic { allowed ->
-                                        if (allowed) dictation?.start { said ->
+                                        if (allowed) dictation.start { said ->
                                             words = if (words.isBlank()) said else "$words $said"
                                         }
+                                        else context.toast("Microphone permission is needed to dictate.")
                                     }
                                 }
                             }
