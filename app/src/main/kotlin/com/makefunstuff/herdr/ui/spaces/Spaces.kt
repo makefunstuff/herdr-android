@@ -673,7 +673,7 @@ private fun WorkingAgentTile(
             .background(c.card)
             .border(1.dp, c.line, HerdrShapes.Card),
     ) {
-        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        Column(Modifier.fillMaxHeight().padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Led(statusColor, size = 8.dp)
                 Spacer(Modifier.weight(1f))
@@ -763,7 +763,7 @@ private fun SummaryTile(
             .background(color.copy(alpha = if (c.dark) 0.08f else 0.06f))
             .border(1.dp, color.copy(alpha = 0.25f), HerdrShapes.Card),
     ) {
-        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        Column(Modifier.fillMaxHeight().padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = color)
                 if (off) {
