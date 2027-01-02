@@ -263,7 +263,7 @@ fun SpacesDrawer(
         slot.board?.let { host.machine.id to it.id }?.let { it in readySpaces } == true
     }
     val questions = visible.filter { (_, slot) -> slot.board?.asks == true }
-    val idle = visible.filter { (_, slot) -> slot.status == null && slot.agents.isEmpty() }
+    val idle = visible.filter { (_, slot) -> slot.status == null }
     val offlineHosts = spaces.filter { !it.first.online || !it.first.machine.enabled }
 
     Column(modifier.fillMaxHeight().background(c.panel).statusBarsPadding().navigationBarsPadding()) {
@@ -617,7 +617,7 @@ private fun BlockedHeroCard(
             Text(command, style = CodeStyle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(Space.xxs))
             Text(
-                listOfNotNull(agent.agent, machineLabel).joinToString(" · ") + " · Tap to approve",
+                listOfNotNull(agent.agent, machineLabel).joinToString(" · ") + " · Tap to answer",
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
             )
         }

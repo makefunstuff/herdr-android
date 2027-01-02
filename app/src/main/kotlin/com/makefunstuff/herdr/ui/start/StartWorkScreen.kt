@@ -119,7 +119,9 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val online = hosts.filter { it.online && it.machine.enabled }
     // An agent starts in classic herdr, else in herdr-core (the desktop app's `hc run`).
     val able = online.filter { if (board) it.onShepherdr || it.boardApi is BoardApi.Shp else it.classic || it.herdrCore != null }
-    val host = able.firstOrNull { it.machine.id == chosen } ?: able.firstOrNull()
+    val host = able.firstOrNull { it.machine.id == chosen }
+        ?: able.firstOrNull { !board || it.onShepherdr }
+        ?: able.firstOrNull()
     val session = host?.let { container.hosts.session(it.machine.id) }
     val mid = host?.machine?.id
     // Shepherdr 3 makes a task through a space's coordinator: the spaces take the repos' place.
