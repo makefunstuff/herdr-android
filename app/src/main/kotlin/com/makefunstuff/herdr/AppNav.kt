@@ -50,6 +50,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.makefunstuff.herdr.core.home.Waiting
@@ -411,7 +412,7 @@ internal fun NavGraphBuilder.screens(nav: NavHostController, tasks: @Composable 
             nav, it.arguments?.getString("mid")?.let(Uri::decode)?.ifEmpty { null }, it.arguments?.getString("q")?.let(Uri::decode).orEmpty(),
         )
     }
-    composable(Routes.START) { entry ->
+    dialog(Routes.START) { entry ->
         com.makefunstuff.herdr.ui.start.StartWorkScreen(
             nav, entry.arguments?.getString("mid")?.let(Uri::decode)?.ifEmpty { null },
             entry.arguments?.getString("text")?.let(Uri::decode).orEmpty(),
