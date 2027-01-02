@@ -141,10 +141,12 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         value = StartWork.installedOn(session)
     }
     // Single selection: "Auto" (first installed) or a specific installed kind. Preserves other runners.
+    // When kind is null (fresh open), fall back to the persisted kind for this machine.
     val installedKinds = kinds.orEmpty()
+    val effectiveKind = kind ?: mid?.let { starts.kinds[it] }
     val agentKind = when {
-        kind == "Auto" || kind == null -> installedKinds.firstOrNull()
-        installedKinds.contains(kind) -> kind
+        effectiveKind == "Auto" || effectiveKind == null -> installedKinds.firstOrNull()
+        installedKinds.contains(effectiveKind) -> effectiveKind
         else -> installedKinds.firstOrNull()
     }
 
@@ -411,6 +413,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 when {
                     v2 -> ADD_THROUGH_COORDINATOR
                     shpBoard -> "simple-herdr-projects boards are managed from the board screen directly. Dispatch isn't supported here."
+                    board -> "Select a machine with a work board to dispatch a board task."
                     else -> "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk."
                 },
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
@@ -463,7 +466,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     val options = listOf("Auto") + list
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         options.forEach { k ->
-                            val isSelected = if (k == "Auto") kind == "Auto" || kind == null else kind == k
+                            val isSelected = if (k == "Auto") effectiveKind == "Auto" || effectiveKind == null else effectiveKind == k
                             HerdrChip(
                                 selected = isSelected,
                                 onClick = { if (!locked) kind = if (k == "Auto") "Auto" else k },

@@ -63,6 +63,7 @@ import com.makefunstuff.herdr.core.api.WorkspaceInfo
 import com.makefunstuff.herdr.core.board.TabMenus
 import com.makefunstuff.herdr.core.board.WorkOverview
 import com.makefunstuff.herdr.core.board.WorkSpace
+import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.board.WorkTab
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.hc.HcStart
@@ -203,6 +204,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     val c = Herdr.colors
     val container = LocalContainer.current
     val spaces = rememberSpaces()
+    val workBoards = rememberWorkBoards()
     val choice = LocalSpaceChoice.current
     val shown = shownSpace(spaces, choice.key)
     val push by container.push.state.collectAsStateWithLifecycle()
@@ -229,16 +231,19 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
         slot.agents.count { it.agentStatus == AgentStatus.Working || it.agentStatus == AgentStatus.Blocked }
     }
     val onlineHosts = onlineSpaces.size
-    val waiting = slotted.sumOf { (_, slot) ->
-        slot.agents.count { it.agentStatus == AgentStatus.Blocked } + (if (slot.board?.asks == true) 1 else 0)
-    }
+    // Waiting: all board tasks that need you (Need + Ready statuses), across all machines.
+    val waiting = workBoards.values.sumOf { board -> board.tasks.count { it.status.needsYou } }
 
     // Bento grid data.
     val blocked = visible.filter { (_, slot) -> slot.agents.any { it.agentStatus == AgentStatus.Blocked } }
     val working = visible.flatMap { (host, slot) ->
         slot.agents.filter { it.agentStatus == AgentStatus.Working }.map { Triple(host, slot, it) }
     }
-    val ready = visible.filter { (_, slot) -> slot.board?.needsYou == true && slot.board?.asks != true }
+    // Ready: spaces whose board has at least one task with status Ready (not Need).
+    val readySpaceIds = workBoards.values.flatMap { board ->
+        board.tasks.filter { it.status == WorkStatus.Ready }.map { it.space }
+    }.toSet()
+    val ready = visible.filter { (_, slot) -> slot.board?.id in readySpaceIds }
     val questions = visible.filter { (_, slot) -> slot.board?.asks == true }
     val idle = visible.filter { (_, slot) -> slot.status == null && slot.agents.isEmpty() }
     val offlineHosts = spaces.filter { !it.first.online || !it.first.machine.enabled }
@@ -456,12 +461,9 @@ private fun HostHealthBar(
             }
             Box(
                 Modifier.combinedClickable(
-                    onClick = {
-                        // Tap unselected chip = filter. Tap selected chip = open machine screen.
-                        if (selected) onOpenMachine(host) else onHost(host)
-                    },
+                    onClick = { onHost(host) },
                     onLongClick = { onOpenMachine(host) },
-                    onClickLabel = if (selected) "Open ${host.machine.label}" else "Filter by ${host.machine.label}",
+                    onClickLabel = "Filter by ${host.machine.label}",
                     onLongClickLabel = "Open ${host.machine.label}",
                 )
                     .clip(HerdrShapes.Tile)

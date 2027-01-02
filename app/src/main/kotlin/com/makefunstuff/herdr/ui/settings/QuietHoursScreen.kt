@@ -102,12 +102,16 @@ fun QuietHoursScreen(nav: NavHostController) {
             // q.on = followPhone || schedule. Toggling off disables both; toggling on enables schedule.
             QuietCard(padded = true) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
-                        change { quiet ->
-                            if (quiet.on) quiet.copy(schedule = false, followPhone = false)
-                            else quiet.copy(schedule = true)
-                        }
-                    },
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                        value = q.on,
+                        role = Role.Switch,
+                        onValueChange = { on ->
+                            change { quiet ->
+                                if (on) quiet.copy(schedule = true)
+                                else quiet.copy(schedule = false, followPhone = false)
+                            }
+                        },
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(HerdrIcons.Moon, null, tint = c.muted, modifier = Modifier.size(20.dp))

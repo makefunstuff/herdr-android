@@ -425,9 +425,13 @@ private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.Usage
     val c = Herdr.colors
     val container = LocalContainer.current
     val now = container.usage.nowSeconds()
-    val allLimits = report.providers.flatMap { p ->
-        p.limits.map { limit -> Triple(p.short, limit.name, limit.at(now)) }
-    }.sortedByDescending { it.third.percent }.take(3)
+    val allLimits = report.providers
+        .filter { p -> p.error.isEmpty() }
+        .flatMap { p ->
+            p.limits.map { limit -> Triple(p.short, limit.name, limit.at(now)) }
+        }
+        .sortedByDescending { it.third.percent }
+        .take(3)
     if (allLimits.isEmpty()) return
 
     val tightestReset = allLimits.firstOrNull()?.third?.resets

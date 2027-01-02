@@ -3,6 +3,7 @@ package com.makefunstuff.herdr.ui.settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,17 +37,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.makefunstuff.herdr.BuildConfig
 import com.makefunstuff.herdr.Routes
-import com.makefunstuff.herdr.core.host.HostSession
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
 import com.makefunstuff.herdr.core.push.QuietHours
 import com.makefunstuff.herdr.core.usage.UsageLimit
-import com.makefunstuff.herdr.core.usage.UsageReport
 import com.makefunstuff.herdr.core.usage.UsageRules
 import com.makefunstuff.herdr.data.IdentityStore
 import com.makefunstuff.herdr.data.UsageStore
@@ -252,13 +252,22 @@ private fun PlanUsageCard(
     onUsage: (String) -> Unit,
 ) {
     val c = Herdr.colors
+    val machineLabels = hosts.associate { it.machine.id to it.machine.label }
+    val enabledIds = hosts.filter { it.machine.enabled }.map { it.machine.id }.toSet()
     // Collect all limits with their machine ID so we can open the correct machine's usage.
+    // Only enabled machines, and skip providers that failed to read.
     data class LimitWithOwner(val machineId: String, val providerName: String, val limit: UsageLimit)
-    val allLimits = usageLatest.entries.flatMap { (machineId, entry) ->
-        entry.report.providers.flatMap { p ->
-            p.limits.map { limit -> LimitWithOwner(machineId, p.short, limit.at(now)) }
+    val allLimits = usageLatest.entries
+        .filter { (machineId, _) -> machineId in enabledIds }
+        .flatMap { (machineId, entry) ->
+            entry.report.providers
+                .filter { p -> p.error.isEmpty() }
+                .flatMap { p ->
+                    p.limits.map { limit -> LimitWithOwner(machineId, p.short, limit.at(now)) }
+                }
         }
-    }.sortedByDescending { it.limit.percent }.take(3)
+        .sortedByDescending { it.limit.percent }
+        .take(3)
 
     val tightestReset = allLimits.firstOrNull()?.limit?.resets
 
@@ -287,8 +296,9 @@ private fun PlanUsageCard(
                 )
             } else {
                 allLimits.forEach { (machineId, providerName, limit) ->
+                    val machineLabel = machineLabels[machineId] ?: machineId
                     SegmentedLimitMeter(
-                        label = "$providerName · ${limit.name}",
+                        label = "$providerName · ${limit.name} · $machineLabel",
                         percent = limit.percent,
                         onClick = { onUsage(machineId) },
                     )
@@ -380,7 +390,6 @@ private fun SshHostsCard(
                 hosts.forEachIndexed { index, host ->
                     HostRow(
                         host = host,
-                        isLast = index == hosts.lastIndex,
                         onClick = { onMachine(host.machine.id) },
                         onReconnect = { onReconnect(host.machine.id) },
                     )
@@ -397,7 +406,6 @@ private fun SshHostsCard(
 @Composable
 private fun HostRow(
     host: HostState,
-    isLast: Boolean,
     onClick: () -> Unit,
     onReconnect: () -> Unit,
 ) {
@@ -462,7 +470,11 @@ private fun QuietHoursToggleCard(
     QuietCard(padded = true) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onToggle(!quiet.on) },
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                    value = quiet.on,
+                    role = Role.Switch,
+                    onValueChange = onToggle,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(HerdrIcons.Moon, null, tint = c.muted, modifier = Modifier.size(18.dp))
@@ -478,16 +490,27 @@ private fun QuietHoursToggleCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = c.muted,
                     )
+                    if (!notificationsOn) {
+                        Text(
+                            "Closed-app notifications are off.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.notice,
+                        )
+                    }
                 }
                 HerdrSwitch(quiet.on)
             }
             // Always show a link to detailed settings, even when off.
-            Text(
-                "Tap to adjust schedule and rules.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.muted,
-                modifier = Modifier.clickable(onClick = onOpenSettings),
-            )
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onOpenSettings),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Tap to adjust schedule and rules.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.muted,
+                )
+            }
         }
     }
 }
