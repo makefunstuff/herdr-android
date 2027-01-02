@@ -216,7 +216,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
     // Dispatch sheet: a bottom-weighted rounded panel with a drag handle, machine/space chips,
-    // a brief card, mode picker, and a full-width vermilion CTA.
+    // a brief field, mode picker, and a full-width vermilion CTA.
     Column(
         Modifier.fillMaxSize().background(c.ground).statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
@@ -224,7 +224,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
-                    .clip(HerdrShapes.Pill).background(c.hover),
+                    .clip(HerdrShapes.Pill).background(c.lineStrong),
             )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m),
@@ -275,13 +275,11 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 Notice("None of the machines online has a work board. An agent now can start on any of them.")
             }
 
-            // Brief input card.
-            QuietCard(padded = true) {
-                HerdrField(
-                    words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
-                    placeholder = { Text("What should be done?") },
-                )
-            }
+            // Brief input field (no card wrapper to avoid double border).
+            HerdrField(
+                words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
+                placeholder = { Text("What should be done?") },
+            )
 
             // How: board task vs agent now.
             FieldLabel("How")
@@ -333,8 +331,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 }
             }
 
-            // Start worktree immediately toggle (board mode only).
-            if (board) {
+            // Start worktree immediately toggle (Shepherdr board mode only).
+            if (v2) {
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .clip(HerdrShapes.Tile).background(c.card)
@@ -357,7 +355,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             val target = if (board) space?.name ?: host?.machine?.label ?: "space" else place?.let { StartWork.folderName(it) } ?: "folder"
             PrimaryButton(
                 when {
-                    busy -> "Sending…"
+                    busy && board -> "Sending…"
+                    busy -> "Starting…"
                     else -> "Dispatch to $target"
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, onClick = ::go,
