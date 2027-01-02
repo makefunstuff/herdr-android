@@ -4,10 +4,10 @@ An Android app for people who run coding agents with [herdr](https://herdr.dev):
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/screenshots/tasks.webp" alt="The Tasks list" width="200"><br><sub><b>Tasks</b>: what needs you, first</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/tasks.webp" alt="The Decision Stack: a permission card with answer buttons" width="200"><br><sub><b>Decision Stack</b>: what needs you, answer with a tap</sub></td>
     <td align="center" width="25%"><img src="docs/screenshots/assistant.webp" alt="A space's Assistant chat" width="200"><br><sub><b>Assistant</b>: a space's chat</sub></td>
-    <td align="center" width="25%"><img src="docs/screenshots/chat.webp" alt="An agent's chat" width="200"><br><sub><b>Agent chat</b>: its own transcript</sub></td>
-    <td align="center" width="25%"><img src="docs/screenshots/blocked.webp" alt="A blocked agent asking for approval" width="200"><br><sub><b>Needs you</b>: answer with a tap</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/chat.webp" alt="An agent session with Chat, Diff, Steps and Term modes" width="200"><br><sub><b>Agent session</b>: chat, diff, steps, terminal</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/blocked.webp" alt="A blocked agent's diff with approval and steering" width="200"><br><sub><b>Needs you</b>: approve or steer</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/task.webp" alt="A task ready to accept" width="200"><br><sub><b>A task</b>: ready to accept</sub></td>
@@ -16,10 +16,10 @@ An Android app for people who run coding agents with [herdr](https://herdr.dev):
     <td align="center"><img src="docs/screenshots/doc.webp" alt="A herdr.doc investigation" width="200"><br><sub><b>Docs</b>: agents' write-ups</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/spaces.webp" alt="The spaces drawer" width="200"><br><sub><b>Spaces</b>: every machine's</sub></td>
-    <td align="center"><img src="docs/screenshots/machine.webp" alt="A machine's spaces" width="200"><br><sub><b>A machine</b>: health and panes</sub></td>
+    <td align="center"><img src="docs/screenshots/spaces.webp" alt="The Fleet Pulse drawer" width="200"><br><sub><b>Fleet Pulse</b>: every machine at a glance</sub></td>
+    <td align="center"><img src="docs/screenshots/machine.webp" alt="A machine's health, usage and spaces" width="200"><br><sub><b>A machine</b>: health, usage and panes</sub></td>
     <td align="center"><img src="docs/screenshots/terminal.webp" alt="Terminal" width="200"><br><sub><b>Terminal</b>: any pane</sub></td>
-    <td align="center"><img src="docs/screenshots/tasks-light.webp" alt="The Tasks list in light mode" width="200"><br><sub><b>Light mode</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tasks-light.webp" alt="The Decision Stack in light mode" width="200"><br><sub><b>Light mode</b></sub></td>
   </tr>
 </table>
 
@@ -45,7 +45,7 @@ The machine needs herdr (or the Herdr desktop app) and an SSH server the phone c
    python3 herdr-push pair
    ```
    It shows a QR code, valid for five minutes.
-2. In the app, open the spaces drawer, tap **Add machine**, then **Scan the code**. Without a scanner, **Paste the link** takes the link printed under the code.
+2. In the app, open the Fleet Pulse drawer, tap **Add machine**, then **Scan the code**. Without a scanner, **Paste the link** takes the link printed under the code.
 3. Tap **Pair and add**. The phone's key goes into the machine's `~/.ssh/authorized_keys`, and the app opens the machine.
 
 The code works only with that machine and only once. Details: [`host/herdr-push/README.md`](host/herdr-push/README.md#pairing-a-phone).
@@ -74,8 +74,8 @@ Then pair with `python herdr-push pair`. If your user is an administrator, run i
 
 The [user guide](docs/GUIDE.md) has the details.
 
-- [**Tasks and Needs you**](docs/GUIDE.md#tasks-and-needs-you): one list across every machine, with what waits for you on top and its answer on the row.
-- [**Agent chats**](docs/GUIDE.md#agent-chats): read an agent's transcript (Claude Code, Codex, pi, omp, Qwen Code, OpenCode), write to it, and answer its questions with buttons.
+- [**Tasks and Needs you**](docs/GUIDE.md#tasks-and-needs-you): the Decision Stack opens by default with one card at a time across machines. Answer simple requests on the card or open chat for more complex ones. Switch to List to see everything.
+- [**Agent chats**](docs/GUIDE.md#agent-chats): read an agent's transcript (Claude Code, Codex, pi, omp, Qwen Code, OpenCode) in Chat, reply or answer with buttons, and switch to Diff, Steps or Term where available.
 - [**Pictures and voice**](docs/GUIDE.md#pictures-and-voice): send photos and screenshots, dictate, or send a voice message.
 - [**The Assistant and the board**](docs/GUIDE.md#the-assistant-and-the-board): talk to a space's Assistant, accept finished tasks, read artifacts, on [Shepherdr](https://github.com/eliasstravik/shepherdr) 3 or [simple-herdr-projects](https://github.com/makefunstuff/simple-herdr-projects).
 - [**Start work**](docs/GUIDE.md#start-work): make a task or start an agent in a folder you pick.
