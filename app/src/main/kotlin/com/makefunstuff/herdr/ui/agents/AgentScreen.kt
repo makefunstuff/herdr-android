@@ -1,5 +1,7 @@
 package com.makefunstuff.herdr.ui.agents
 
+import androidx.activity.compose.BackHandler
+import com.makefunstuff.herdr.core.chat.ToolLine
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
@@ -26,9 +28,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import com.makefunstuff.herdr.ui.design.typingInShortWindow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,6 +44,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +61,7 @@ import com.makefunstuff.herdr.Routes
 import com.makefunstuff.herdr.ui.code.CodeSpot
 import com.makefunstuff.herdr.bubble.BubbleChat
 import com.makefunstuff.herdr.bubble.LocalBubble
+import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.common.rememberFloat
 import com.makefunstuff.herdr.core.api.AgentStatus
 import com.makefunstuff.herdr.core.chat.AgentChat
@@ -68,6 +75,7 @@ import com.makefunstuff.herdr.core.chat.AgentCommand
 import com.makefunstuff.herdr.core.chat.AgentCommands
 import com.makefunstuff.herdr.core.chat.Completions
 import com.makefunstuff.herdr.core.chat.Held
+import com.makefunstuff.herdr.core.chat.ToolState
 import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.LocalVoiceMessages
 import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
@@ -85,10 +93,16 @@ import java.util.Locale
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.toast
-import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.ComposerIconButton
+import com.makefunstuff.herdr.ui.design.PrimaryButton
+import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
+import com.makefunstuff.herdr.ui.design.LocalBarDrawer
+import com.makefunstuff.herdr.ui.design.LocalInTab
+import com.makefunstuff.herdr.ui.code.AddedRemoved
 import com.makefunstuff.herdr.ui.common.rememberAttacher
 import com.makefunstuff.herdr.ui.images.AttachMenu
 import com.makefunstuff.herdr.ui.images.ChatImages
@@ -100,13 +114,11 @@ import com.makefunstuff.herdr.core.host.Attachments
 import com.makefunstuff.herdr.ui.common.rememberDraft
 import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.ui.design.HerdrIcons
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
+import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
-import com.makefunstuff.herdr.ui.design.QuietButton
-import com.makefunstuff.herdr.ui.common.StatusDot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
 import com.makefunstuff.herdr.ui.manage.AgentActionsSheet
@@ -117,6 +129,7 @@ import com.makefunstuff.herdr.ui.spaces.TabMenuRows
 import com.makefunstuff.herdr.ui.spaces.rememberTabMenu
 import com.makefunstuff.herdr.core.board.TabMenus
 import com.makefunstuff.herdr.ui.theme.Herdr
+import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import com.makefunstuff.herdr.ui.theme.color
 import com.makefunstuff.herdr.ui.theme.title
@@ -190,6 +203,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val bubbleChat = remember(machineId, paneId) { BubbleChat.Agent(machineId, paneId) }
     val float = rememberFloat(bubbleChat, heading, host.machine.label)
     val inBubble = LocalBubble.current != null
+    // The Spaces drawer and whether this screen sits in a tab strip (where its menu icon shows).
+    val barDrawer = LocalBarDrawer.current
+    val inTab = LocalInTab.current
 
     // The chat is open: its notification has done its job.
     LaunchedEffect(machineId, paneId) { container.inbox.dismiss(Alerts.agentTag(machineId, paneId)) }
@@ -355,8 +371,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         }
     }
 
-    /** Sends what is typed, or a quick [reply] (the draft and its pictures stay as they are). */
-    fun send(reply: String? = null) {
+    /** Sends what is typed, or a quick [reply] (the draft and its pictures stay as they are).
+     * [onSent] runs only when the send succeeded, [onFailed] only when it failed, so a composer
+     * can clear or restore its own state then. */
+    fun send(reply: String? = null, onSent: (() -> Unit)? = null, onFailed: (() -> Unit)? = null) {
         val typed = reply ?: draft
         val pictures = if (reply == null) tray.images else emptyList()
         // The pictures are named in front of what you typed.
@@ -385,6 +403,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 // Held, it goes only as a prompt ([sendHeld]).
                 container.drafts.clearFollowUp(chatKey)
             }
+            onSent?.invoke()
             return
         }
         sending = true
@@ -415,9 +434,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
                 telling = null
                 amending = false
+                onSent?.invoke()
             }.onFailure {
                 if (!blocked || tell != null) chat.dropPending(text)
                 context.toast(it.message ?: "Couldn't send")
+                onFailed?.invoke()
             }
             sending = false
             session.refresh()
@@ -524,6 +545,19 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         }
     }
     val liveHead = rows.any { it is ChatRow.Head && it.live != null }
+    // Whether any tool call in the chat produced a file diff worth inspecting.
+    // All tool calls across every turn (including folded/settled ones) plus live fx tools.
+    // Reading from rows would miss tools in folded turns. A tool can appear in both the turns
+    // and the live fx, so every list derived from these keeps its position in the key.
+    val allTools = remember(turns, state.fxLive) { turns.flatMap { it.work.filterIsInstance<ChatItem.Tool>() } + state.fxLive.filterIsInstance<ChatItem.Tool>() }
+    // Each tool's resolved line: repo-relative paths from the steps, and no diff for a failed
+    // edit (it changed nothing). The raw call diffs are absolute and can outlive a failure.
+    val toolLines = remember(allTools, steps) { allTools.map { tool -> tool to ChatTurns.line(tool, steps) } }
+    val hasDiffs = remember(toolLines, steps) {
+        toolLines.any { (tool, line) ->
+            tool.state != ToolState.Failed && steps.of(tool.id).none { it.failed } && line.diffs.isNotEmpty()
+        }
+    }
     val typing = typingInShortWindow()
     // The newest turn's header says it works; with the strip hidden for the keyboard and no such header, a line under the chat does.
     val thinking = rows.any { it is ChatRow.Thinking || (it is ChatRow.Thought && it.live) }
@@ -541,53 +575,90 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // The quick replies, when on: for an empty box, while the agent isn't asking something.
     val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
     val guardState by container.guard.state.collectAsStateWithLifecycle()
+    // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
+    // Chat, Diff and Steps render in-session; Term opens the live terminal screen in one tap and
+    // stays selected, so returning lands on Term's in-session home below.
+    var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
+    // Steering draft for the Diff mode's composer (reuses ChatComposer's voice/dictation lifecycle).
+    var steeringDraft by rememberSaveable(machineId, paneId) { mutableStateOf("") }
+    BackHandler(enabled = sessionMode != SessionMode.Chat) {
+        sessionMode = SessionMode.Chat
+    }
     Scaffold(
         containerColor = Herdr.colors.ground,
         topBar = {
-            if (!typing) HerdrTopBar(
-                heading,
-                subtitle = contextLine.ifEmpty { null },
-                onBack = if (inBubble) null else ({ nav.popBackStack() }),
-                onTitle = openPlace, titleAction = placeAction,
-            ) {
-                QuietButton(onClick = { nav.navigate(Routes.terminal(machineId, paneId)) }) { Text("Terminal") }
-                BarIcon(HerdrIcons.Ellipsis, "More", { menu = true })
+            if (!typing) Column {
+                SessionHeader(
+                    title = heading,
+                    subtitle = contextLine.ifEmpty { null },
+                    statusColor = status.color(),
+                    statusWord = when {
+                        // A plain pane with no agent and no known state says nothing; an agent
+                        // with an unknown state shows its own label when it has one.
+                        agent == null && status == AgentStatus.Unknown -> null
+                        status == AgentStatus.Unknown -> agent?.statusLabel?.takeIf { it.isNotBlank() && it != "unknown" } ?: status.title()
+                        else -> status.title()
+                    },
+                    onBack = if (inBubble) null else ({ nav.popBackStack() }),
+                    onFleet = if (inBubble || inTab) null else ({
+                        // Fleet opens the Spaces drawer; in a tab the header's own Spaces icon
+                        // is already there. Without a drawer, fall back to the tasks screen.
+                        val open = barDrawer
+                        if (open != null) open() else nav.navigate(Routes.TASKS) {
+                            popUpTo(nav.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }),
+                    onTitle = openPlace,
+                    titleAction = placeAction,
+                    onMore = { menu = true },
+                )
+                SessionModeBar(
+                    selected = sessionMode,
+                    onSelect = { mode ->
+                        sessionMode = mode
+                        // Term opens the pane's live terminal in one tap, pushed over this screen
+                        // like the screen's other terminal entries, so Back returns here. The mode
+                        // stays selected, so coming back lands on Term's in-session home.
+                        if (mode == SessionMode.Term) nav.navigate(Routes.terminal(machineId, paneId))
+                    },
+                    modifier = Modifier.padding(vertical = Space.s),
+                )
             }
         },
     ) { padding ->
         // The top bar's inset comes from the scaffold; the bottom follows the keyboard or the nav bar.
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
-            if (!typing) {
-                // What the newest turn is at, and its time when no header in the chat says it: one Working line.
-                val running = state.turns.lastOrNull()?.takeIf { live == ChatRow.Live.Working && turns.lastOrNull()?.let { ChatTurns.mayBeRunning(it, machineNow) } != false }
-                StatusStrip(
-                    status, agent?.statusLabel,
-                    listOfNotNull(
-                        running?.at?.takeIf { !liveHead && it in 1 until machineNow }?.let { ChatTurns.duration(machineNow - it) },
-                        ChatTurns.doing(running) ?: activity,
-                    ).joinToString(" · ").ifEmpty { null },
-                    online = host.online,
+            // Only an offline banner here; the status itself is in the header's dot and word.
+            if (!typing && !host.online) {
+                Notice(
+                    "Offline · showing the last known state",
+                    modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs),
+                    color = Herdr.colors.notice,
+                    icon = HerdrIcons.Clock,
                 )
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
             // fx's helpers, over the chat and clear of the composer: one chip each, the session's own first.
             if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
-            ChatSurface(
-                Modifier.weight(1f).fillMaxWidth(),
-                textScale = sizes.chat,
-                composer = {
-                    ChatComposer(
-                        draft = draft,
-                        onDraft = { draft = it },
-                        placeholder = when {
-                            status == AgentStatus.Blocked && telling != null -> "Tell it what to do instead…"
-                            status == AgentStatus.Blocked && amending -> "Add to your answer…"
-                            status == AgentStatus.Blocked && prompt?.customIndex != null && !prompt.multiSelect -> "Type your own answer…"
-                            status == AgentStatus.Blocked -> "Type an answer…"
-                            agent != null -> "Message ${agent.name?.takeIf { it.isNotBlank() } ?: agent.displayName}"
-                            else -> "Type into the pane…"
-                        },
+            when (sessionMode) {
+                SessionMode.Chat -> ChatSurface(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    textScale = sizes.chat,
+                    composer = {
+                        ChatComposer(
+                            draft = draft,
+                            onDraft = { draft = it },
+                            placeholder = when {
+                                status == AgentStatus.Blocked && telling != null -> "Tell it what to do instead…"
+                                status == AgentStatus.Blocked && amending -> "Add to your answer…"
+                                status == AgentStatus.Blocked && prompt?.customIndex != null && !prompt.multiSelect -> "Type your own answer…"
+                                status == AgentStatus.Blocked -> "Type an answer…"
+                                agent != null -> "Message ${agent.name?.takeIf { it.isNotBlank() } ?: agent.displayName}"
+                                else -> "Type into the pane…"
+                            },
                         onSend = ::send,
                         sending = sending,
                         holdSend = attach.uploading || tray.waiting,
@@ -654,6 +725,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                             prompt, state.screen, answering = answering,
                                             alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
                                             onPress = ::press,
+                                            onInspectDiff = if (hasDiffs) ({ sessionMode = SessionMode.Diff }) else null,
                                         )
                                     }
                                 }
@@ -696,6 +768,183 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     } }
                 }
                 NewestButton(stick, bottom)
+            }
+                SessionMode.Diff -> {
+                    // Diff inspection: every file change the agent has made, with a steer console.
+                    // The diffs are the resolved ones (ChatTurns.line): repo-relative paths, and a
+                    // failed edit changed nothing so it shows none. Each pair gets a unique key
+                    // (tool id + both positions) so the same file edited twice, or a tool listed in
+                    // both the turns and the live fx, can't collide in LazyColumn or EditDiff.
+                    val allDiffs = remember(toolLines, steps) {
+                        buildList {
+                            toolLines.forEachIndexed { toolIndex, (tool, line) ->
+                                val failed = tool.state == ToolState.Failed || steps.of(tool.id).any { it.failed }
+                                if (!failed) line.diffs.forEachIndexed { diffIndex, diff ->
+                                    add("${tool.id}/$toolIndex/$diffIndex" to diff)
+                                }
+                            }
+                        }
+                    }
+                    // Sends steering words safely. While the agent is blocked on a question,
+                    // send() itself routes the safe cases: after Amend (Tab already sent) or on a
+                    // question that takes your own words it types into the right place; a "No,
+                    // tell it…" option goes through refuseAndTell (the denial first, then the
+                    // words as the next prompt). Anything else would type into the agent's menu,
+                    // where Enter picks the highlighted option by accident — those words stay in
+                    // the box. The box clears only when nothing was typed since the send, so
+                    // later edits survive.
+                    fun sendSteering(text: String) {
+                        val trimmed = text.trim()
+                        if (trimmed.isBlank()) return
+                        val clearIfUnchanged = { if (steeringDraft == text) steeringDraft = "" }
+                        if (status == AgentStatus.Blocked) {
+                            val asked = prompt
+                            val ownAnswer = amending || (asked?.customIndex != null && !asked.multiSelect)
+                            val tellIndex = asked?.options?.indices?.firstOrNull { asked.role(it) == OptionRole.TellInstead }
+                            when {
+                                ownAnswer -> send(trimmed, onSent = clearIfUnchanged)
+                                asked != null && tellIndex != null && !sending -> {
+                                    telling = Telling(asked, tellIndex)
+                                    send(trimmed, onSent = clearIfUnchanged, onFailed = { telling = null })
+                                }
+                                // A send is in flight: send() would no-op, and telling must not
+                                // be left set with nothing on screen to cancel it.
+                                sending -> {}
+                                else -> context.toast("Answer the agent's question first. Your steering stays here.")
+                            }
+                        } else {
+                            send(trimmed, onSent = clearIfUnchanged)
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        if (allDiffs.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
+                                Text("No pending diff to inspect", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                            }
+                        } else {
+                            LazyColumn(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
+                                verticalArrangement = Arrangement.spacedBy(Space.m),
+                            ) {
+                                items(allDiffs, key = { it.first }) { (key, diff) ->
+                                    EditDiff(diff, key = key)
+                                }
+                            }
+                        }
+                        // The steering console: the ChatComposer carries the question card (folded
+                        // to a bar while telling or typing), the held messages and the quick steering
+                        // chips in its above slot, so they share the composer's insets and height cap
+                        // exactly as in Chat mode.
+                        val steerChips = replies.on && replies.shown.isNotEmpty() && agent != null && steeringDraft.isEmpty() && !typing
+                        ChatComposer(
+                            draft = steeringDraft,
+                            onDraft = { steeringDraft = it },
+                            placeholder = if (status == AgentStatus.Blocked) "Answer, or steer what happens next…" else "Steer the next edit…",
+                            onSend = { sendSteering(steeringDraft) },
+                            sending = sending,
+                            status = when {
+                                sending -> "Sending…"
+                                !host.online -> "Not connected"
+                                else -> null
+                            },
+                            voice = voice.recorder,
+                            dictation = voice.dictation,
+                            voiceLabel = "Hold to steer",
+                            focusRequester = composerFocus,
+                            modifier = Modifier.fillMaxWidth(),
+                            above = if (held.isNotEmpty() || status == AgentStatus.Blocked || steerChips) ({
+                                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                                    if (held.isNotEmpty()) {
+                                        HeldList(
+                                            held, status, kind ?: name,
+                                            canSend = Held.canSend(status, heldSending || sending),
+                                            onSendNow = ::sendHeld,
+                                            onDiscard = { container.composer.drop(chatKey, it.id) },
+                                            folded = status == AgentStatus.Blocked && !heldOpen,
+                                            onUnfold = { heldOpen = true },
+                                        )
+                                    }
+                                    if (status == AgentStatus.Blocked) {
+                                        // While the agent waits on a question, its card stays here:
+                                        // Run now and the other choices go through press() with their
+                                        // guards intact; folded to a bar while telling or typing.
+                                        val fold = telling != null || (imeUp && !cardOpen)
+                                        if (fold) {
+                                            PromptBar(
+                                                prompt?.question ?: "Waiting for your answer",
+                                                telling = telling != null,
+                                                onOpen = { if (telling == null) cardOpen = true },
+                                                onCancelTell = { telling = null },
+                                            )
+                                        } else {
+                                            PromptCard(
+                                                prompt, state.screen, answering = answering,
+                                                alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                onPress = ::press,
+                                                runNow = true,
+                                            )
+                                        }
+                                    }
+                                    // Quick steering replies, even while a question waits: one tap
+                                    // puts the words in the box — never sent straight into the
+                                    // agent's menu. Send routes them through sendSteering.
+                                    if (steerChips) QuickReplyRow(
+                                        replies.shown, onReply = { steeringDraft = it }, onEdit = null,
+                                        actionLabel = "Fill steering box",
+                                    )
+                                }
+                            }) else null,
+                        )
+                    }
+                }
+                SessionMode.Steps -> {
+                    // Steps ledger: every tool call the agent has made, with its state. The key
+                    // carries the position, so a tool listed in both the turns and the live fx
+                    // can't collide.
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        if (allTools.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
+                                Text("No steps yet", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                            }
+                        } else {
+                            LazyColumn(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
+                                verticalArrangement = Arrangement.spacedBy(Space.xs),
+                            ) {
+                                items(toolLines.mapIndexed { i, pair -> "${pair.first.id}#$i" to pair }, key = { it.first }) { (_, pair) ->
+                                    val (tool, line) = pair
+                                    // A tool whose recorded step failed counts as failed here too,
+                                    // so Diff and Steps report the same state.
+                                    val failed = tool.state == ToolState.Failed || steps.of(tool.id).any { it.failed }
+                                    StepLedgerRow(tool, line, failed)
+                                }
+                            }
+                        }
+                    }
+                }
+                SessionMode.Term -> {
+                    // Term's in-session home, shown when returning from the live terminal screen
+                    // (the mode bar kept Term selected). The full screen has the key bar, scrollback
+                    // find and text selection; embedding it inline would need TerminalScreen's
+                    // stream/grid/key lifecycle extracted - out of this phase.
+                    val dir = (pane?.foregroundCwd ?: pane?.cwd)?.ifBlank { null }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        EmptyState(
+                            title = "Terminal · ${pane?.displayName ?: paneId}",
+                            body = buildString {
+                                append("The full terminal screen has the key bar, scrollback find and text selection.")
+                                if (dir != null) append("\n\nWorking directory: $dir")
+                            },
+                            icon = HerdrIcons.Terminal,
+                            action = {
+                                PrimaryButton("Open terminal", onClick = { nav.navigate(Routes.terminal(machineId, paneId)) })
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -757,39 +1006,6 @@ internal fun clock(at: Long, now: Long, zone: ZoneId): String {
 
 /** "No, tell it…" being written: the option to press once the words go, on this question. */
 private class Telling(val prompt: BlockedPrompt, val index: Int)
-
-/** Under the bar: the agent's state in its colour, and what it is doing. */
-@Composable
-private fun StatusStrip(status: AgentStatus, label: String?, activity: String?, online: Boolean) {
-    val c = Herdr.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().background(c.card).padding(horizontal = Space.screen, vertical = Space.s),
-    ) {
-        StatusDot(status.color())
-        Spacer(Modifier.width(Space.s))
-        Text(
-            when (status) {
-                AgentStatus.Unknown -> label?.takeIf { it != "unknown" } ?: "Status unknown"
-                else -> status.title()
-            },
-            style = MaterialTheme.typography.labelLarge,
-            color = status.color(),
-        )
-        if (activity != null && status != AgentStatus.Blocked) {
-            Text(
-                " · $activity",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (!online) Text("offline", style = MaterialTheme.typography.labelMedium, color = c.faint)
-    }
-}
 
 @Composable
 private fun KeyRow(onKeys: (List<String>) -> Unit) {
@@ -880,4 +1096,57 @@ private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<
         fxSubs(s.agents, depth + 1, out)
     }
     return out
+}
+
+/** One step in the ledger: the tool's name, its state, and a one-line summary. */
+@Composable
+private fun StepLedgerRow(tool: ChatItem.Tool, line: ToolLine?, failed: Boolean = tool.state == ToolState.Failed) {
+    val c = Herdr.colors
+    val stateColor = when {
+        failed -> c.red
+        tool.state == ToolState.Running -> c.working
+        else -> c.done
+    }
+    val stateWord = when {
+        failed -> "failed"
+        tool.state == ToolState.Running -> "running"
+        else -> "done"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.m))
+            .background(c.card)
+            .hairline(RoundedCornerShape(Radius.m), c.line)
+            .padding(horizontal = Space.m, vertical = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
+        Spacer(Modifier.width(Space.s))
+        Column(Modifier.weight(1f)) {
+            Text(
+                displayName(tool.name),
+                style = MaterialTheme.typography.labelLarge,
+                color = c.strong,
+            )
+            Text(
+                line?.text ?: tool.summary.lineSequence().firstOrNull().orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val added = line?.added
+        val removed = line?.removed
+        if (added != null && removed != null) {
+            Spacer(Modifier.width(Space.m))
+            AddedRemoved(added, removed)
+            Spacer(Modifier.width(Space.m))
+        }
+        Text(
+            stateWord,
+            style = MaterialTheme.typography.labelSmall,
+            color = stateColor,
+        )
+    }
 }

@@ -116,6 +116,20 @@ private fun SceneData.chatParity(between: Int = 0) {
     v2.chats = v2.chats + (key to JsonObject(c + ("messages" to JsonArray(msgs + talk + reply))))
 }
 
+/** Markdown source in a user bubble, rendered as selectable plain text like ChatParts.UserBubble;
+ * both theme grounds must keep that text readable. */
+private fun SceneData.chatBubbleContrast() {
+    shepherdr()
+    val v2 = host(DEVBOX).shepherdr!!
+    val key = DemoV2.chat(DemoV2.APP)
+    val c = v2.chats.getValue(key)
+    val message = obj(
+        "id" to "contrast-you", "who" to "you", "at" to 9,
+        "text" to "**Bold** [link](https://example.com) `code`\n\n- item\n\n> quote",
+    )
+    v2.chats = v2.chats + (key to JsonObject(c + ("messages" to JsonArray(c.getValue("messages").jsonArray.toList() + message))))
+}
+
 /** An Assistant's chat whose log Shepherdr can't find on its machine: its notice, and the news lines it still has. */
 private fun SceneData.chatNotFound() {
     shepherdr()
@@ -702,15 +716,68 @@ PATCH
     Scene("chat-codex", route = Routes.agent(DEVBOX, SITE_AGENT)),
     // An edit opened: its file and its lines removed and added, while Claude's runs; Codex's patch of a page; a
     // whole new file, folded to its first lines until "Show all".
-    Scene("chat-edit", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Edit") }),
-    Scene("chat-codex-edit", route = Routes.agent(DEVBOX, SITE_AGENT), actions = { tapText("Worked for"); tapExact("Edit") }),
+    Scene("chat-edit", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapText("step"); settle(); tapExact("Edit") }),
+    Scene("chat-codex-edit", route = Routes.agent(DEVBOX, SITE_AGENT), actions = { tapText("Worked for"); tapText("step"); settle(); tapExact("Edit") }),
     // A script that applies a patch and runs a check: its diff, and its script and output beside it.
     Scene("chat-codex-exec", route = Routes.agent(DEVBOX, SITE_AGENT), setup = {
         host(DEVBOX).transcripts = host(DEVBOX).transcripts + (Demo.SITE_SESSION to Demo.siteTranscriptExec())
-    }, actions = { tapText("Worked for"); tapExact("Run") }),
+    }, actions = { tapText("Worked for"); tapText("step"); settle(); tapExact("Run") }),
     Scene("chat-edit-long", route = Routes.agent(DEVBOX, APP_AGENT), setup = {
         host(DEVBOX).transcripts = host(DEVBOX).transcripts + (Demo.APP_SESSION to Demo.appTranscriptWrite())
-    }, actions = { tapExact("Write") }),
+    }, actions = { tapText("step"); settle(); tapExact("Write") }),
+    // The 4-mode session switcher: Diff inspection with the steering console, and the Steps ledger.
+    Scene("session-diff", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Diff") }),
+    Scene("session-steps", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Steps") }),
+    // While the agent waits on a question, Diff keeps its card (Run now and the guarded choices)
+    // above the steering console: steering chips that only fill the box, and the labeled
+    // "Hold to steer" mic, all enabled while blocked.
+    Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff") }),
+    // The labeled steering mic keeps its place and shows the recording state, with the same halo
+    // as the ordinary composer mic, while a question is waiting.
+    Scene("session-diff-voice-held", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f)
+    }),
+    Scene("session-diff-voice-tap", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); recordVoice("Hold to steer")
+    }),
+    Scene("session-diff-voice-cancel", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f, -2.5f to 0.6f)
+    }),
+    // Large-font regression shots: Send stays visible beside the labeled mic, and the header's
+    // title keeps its space when the status word is also enlarged.
+    Scene("session-diff-voice-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = { tapExact("Diff") }),
+    Scene("session-diff-voice-held-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f)
+    }),
+    Scene("session-diff-voice-tap-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); recordVoice("Hold to steer")
+    }),
+    Scene("session-diff-voice-cancel-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f, -2.5f to 0.6f)
+    }),
+    Scene("session-diff-steer-send-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); tapExact("continue"); tapLabel("Send")
+    }),
+    // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
+    Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),
+    // Regression taps on the blocked Diff card: "No, tell it…" folds the card to its bar and
+    // focuses the steering box (its focus requester is attached in Diff mode too); "Amend" sends
+    // Tab and focuses the box the same way; Send on a chip's words routes through the guarded
+    // blocked path instead of typing into the agent's menu.
+    Scene("session-diff-tell", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapText("No, tell it…") }),
+    Scene("session-diff-amend", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("Amend") }),
+    Scene("session-diff-steer-send", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue"); tapLabel("Send") }),
+    // A shell with no agent yet: both ledgers are empty, the steering console is still there.
+    Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
+    Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),
+    // Term opens the pane's live terminal in one tap (the shell pane renders one in previews), and
+    // stays selected: back from the terminal lands on Term's in-session home, not Chat.
+    Scene("session-term", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term") }),
+    Scene("session-term-home", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term"); tapLabel("Back") }),
+    // A task screen's Steps mode lists the thread's folded tool steps; the Assistant's chat has the
+    // same modes (Chat, Steps, Term) where its data backs them.
+    Scene("task-steps-mode", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapExact("Steps") }),
+    Scene("coordinator-steps", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { shepherdr() }, actions = { tapExact("Steps") }),
     // Chats you can skim: a settled turn opened from its "Worked for" header; a turn done with a failed test run on
     // the way, counted in red on its folded header; back after 44 minutes away, what happened since in three lines;
     // scrolled up while the agent wrote two more messages, the pill that counts them.
@@ -959,6 +1026,8 @@ PATCH
     // 3.1's chat conveniences: reactions and a reply's line, a held message's bar, a reaction given, a reply's line
     // pressed (it goes to what it answers, lit), and Find in chat with its count and lit matches.
     Scene("coordinator-v2-reactions", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }),
+    Scene("coordinator-v2-large", route = Routes.coordinator(DEVBOX, DemoV2.APP), widthDp = 360, fontScale = 2f, setup = { chatParity() }),
+    Scene("coordinator-v2-bubble-contrast", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatBubbleContrast() }),
     Scene("coordinator-v2-hold", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }, actions = { settle(); longPressText("The card stays put now") }),
     Scene("coordinator-v2-reacted", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }, actions = {
         settle(); longPressText("The card stays put now"); tapLabel("React ✅"); waitForRead(4)
@@ -1003,6 +1072,7 @@ PATCH
     Scene("board-v2", route = Routes.board(DEVBOX), setup = { v2() }),
     Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("Done · 2") }),
     Scene("task-v2-asks", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }),
+    Scene("task-v2-large", route = Routes.board(DEVBOX, "AND-21"), widthDp = 360, fontScale = 2f, setup = { v2() }),
     Scene("task-v2-answered", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Seen 2 min ago") }),
     Scene("task-v2-multi", route = Routes.board(DEVBOX, "AND-24"), setup = { v2() }, actions = { tapText("Key bar"); tapText("Alert rules") }),
     Scene("task-v2-ready", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }),
@@ -1023,47 +1093,47 @@ PATCH
     Scene("task-v2-steps", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Worked for") }),
     Scene("task-v2-reply", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { type("Make the limit 20 for the enterprise plan"); tapLabel("Send") }),
     // One not started yet has no chat: its details, with Close in ⋯ and nothing under the thumb.
-    // 3.1's task view tabs: the task's worktree's Files and Changes (a file opens full screen, where chosen lines go to
-    // the task's agent), its pull request with its checks, and a task whose folder is gone.
-    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Files") }),
-    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Changes") }),
+    // The task screen's modes: Changes as the Diff mode, and Files, its pull request with its checks,
+    // and its Browser kept in the ⋯ menu; a task whose folder is gone.
+    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Files") }),
+    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapExact("Diff") }),
     // Its pull request to review, read with gh on devbox: Approve, Request changes, Comment, checks, threads, the conversation.
-    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request") }),
-    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
+    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     Scene("task-v2-pr-resolved", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapText("limit_test.go:12")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapText("limit_test.go:12")
     }),
-    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request"); settle(); tapExact("Approve") }),
+    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Approve") }),
     Scene("task-v2-pr-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
     }),
     Scene("task-v2-pr-reply", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
     }),
     // Posted: the reply shows in its thread on the next read.
     Scene("task-v2-pr-replied", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
     }),
     // GitHub refuses it (its own pull request, a protected branch): the sheet stays, with what was written.
     Scene("task-v2-pr-refused", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github(); host(DEVBOX).github?.refuseReview = "Can not approve your own pull request" }, actions = {
-        tapText("Pull request"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
+        tapLabel("Details and more"); tapExact("Pull request"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
     }),
     // The person's own pull request: GitHub takes comments only, so there's no Approve.
-    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     // No gh on the machine: the board's own answer, and why there's no review.
-    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Pull request") }),
     Scene("shp-task-pr", route = Routes.board(DEVBOX, "APP-2"), setup = { shp(); github() }, actions = { tapText("Pull request") }),
     // Its Browser (3.1's, through the service's relay): AND-19's agent checking its dev server, live; a touch takes it
     // over (a touch on the page, at the top of the tab); AND-20's not open now, with Open browser; and a task on another machine, which can't be watched from here.
-    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser") }),
-    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser"); drag("The task's browser", 0.5f to 0.1f) }),
-    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Browser") }),
-    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapText("Browser") }),
+    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
+    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser"); drag("The task's browser", 0.5f to 0.1f) }),
+    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
+    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapLabel("Details and more"); tapExact("Browser") }),
     Scene(
         "task-v2-comment", route = Routes.codeFile(CodeSpot(DEVBOX, FakeCode.TASK, task = "AND-20", taskName = "AND-20"), CARD, line = 33), setup = { v2() },
         actions = { tapLabel("line 37"); tapLabel("line 38"); tapText("Comment"); type("Say when it was last answered, not when it was read.") },
     ),
-    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapText("Files") }),
+    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapLabel("Details and more"); tapExact("Files") }),
     Scene("task-v2-todo", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }),
     Scene("task-v2-todo-menu", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }, actions = { tapLabel("More") }),
     Scene("board-v2-add", route = Routes.board(DEVBOX), setup = { v2() }, actions = { tapLabel("Add a task") }),
@@ -1175,7 +1245,7 @@ PATCH
     // A space tapped in the sidebar shows in the Chat tab, also from a screen the tab had open (issue #101: the
     // terminal opened from herdr-android's chat stayed, though website was marked as picked).
     Scene("wide-pick", widthDp = 1280, heightDp = 800, setup = { home() }, actions = {
-        tapLabel("Chat"); tapText("Terminal"); tapText("website"); expectText("Rewrite the install page"); expectNoText("146×42")
+        tapLabel("Chat"); tapExact("Term"); tapText("website"); expectText("Rewrite the install page"); expectNoText("146×42")
     }),
     Scene("wide-machines", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { tapLabel("Chat") }),
     // Rotating across the line keeps what is open as it was: a chat with its key row shown, turned from a phone

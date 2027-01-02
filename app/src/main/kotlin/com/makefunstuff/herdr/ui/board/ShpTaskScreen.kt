@@ -56,18 +56,16 @@ import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.coordinator.ChatEmpty
 import com.makefunstuff.herdr.ui.coordinator.Working
 import com.makefunstuff.herdr.ui.design.ViewTabs
-import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.HerdrIcons
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.InfoLine
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SecondaryButton
-import com.makefunstuff.herdr.ui.design.StatusBadge
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -177,13 +175,16 @@ internal fun ShpTaskScreen(
         Scaffold(
             containerColor = c.ground,
             topBar = {
-                HerdrTopBar(
-                    t.title,
+                SessionHeader(
+                    title = t.title,
                     subtitle = listOfNotNull(t.name, space.ifEmpty { null }, state.machine.label).joinToString(" · "),
-                    onBack = onBack, backLabel = "Back to the board",
-                ) {
-                    BarIcon(HerdrIcons.Ellipsis, "Details and more", { sheet = ShpSheet.Menu })
-                }
+                    statusColor = t.status.color(),
+                    statusWord = t.status.label,
+                    onBack = onBack,
+                    backLabel = "Back to the board",
+                    onMore = { sheet = ShpSheet.Menu },
+                    moreLabel = "Details and more",
+                )
             },
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize().imePadding().navigationBarsPadding()) {
@@ -319,8 +320,8 @@ private fun ShpStrip(t: WorkTask, busy: String?, onMerge: () -> Unit) {
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.screen, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusBadge(t.status.label, t.status.color())
-            Column(Modifier.weight(1f).padding(start = Space.s)) {
+            // The status itself is in the header's dot and word, shown once.
+            Column(Modifier.weight(1f)) {
                 if (t.line.isNotEmpty()) Text(t.line, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (p != null || t.left != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (p != null) Progress(p, t.status.color(), Modifier.width(72.dp))

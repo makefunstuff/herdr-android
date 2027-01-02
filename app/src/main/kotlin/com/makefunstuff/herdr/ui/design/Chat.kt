@@ -66,6 +66,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -130,6 +131,7 @@ val ReplyBubbleShape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius
  * you are ([RecordingLevels]) and the left of the controls to the time and how to cancel
  * ([RecordingInfo]); Send then sends the recording, as letting go of the mic does. The draft stays as
  * it was. A refused microphone, or a recording that failed, says so over the card ([MicNotice]).
+ * [voiceLabel] widens the idle mic into a labeled pill (the steering console's "Hold to steer").
  */
 @Composable
 fun ChatComposer(
@@ -155,6 +157,7 @@ fun ChatComposer(
     completion: (@Composable (query: Completions.Query, accept: (String) -> Unit) -> Unit)? = null,
     voice: VoiceRecorder? = null,
     dictation: Dictation? = null,
+    voiceLabel: String? = null,
 ) {
     val c = Herdr.colors
     val view = LocalView.current
@@ -170,7 +173,9 @@ fun ChatComposer(
     val hearing = voiceState.hearing || dictating
     val canSend = enabled && !sending && !holdSend && !hearing && (draft.isNotBlank() || attached)
     val showStop = stop != null && draft.isBlank() && !attached && !sending && !hearing
-    val card = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
+    // The Decision Deck's unified pill composer: one rounded pill on the elevated surface,
+    // with the attach, input, voice and send tiles inside it.
+    val card = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.xl)
     val fade = Space.xxl
 
     fun send() {
@@ -320,30 +325,61 @@ fun ChatComposer(
                         },
                     )
                 }
+                val labeledMic = voice != null && voiceLabel != null && !dictating
+                if (labeledMic && status != null && !hearing) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.muted,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xxs, bottom = Space.xxs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (dictation != null && dictating) DictationInfo(dictation, dictState)
-                    else if (voice != null && hearing) RecordingInfo(voice, voiceState)
+                    else if (voice != null && hearing) {
+                        RecordingInfo(voice, voiceState, showHint = voiceLabel == null)
+                    }
                     else {
                         leading?.invoke(this)
-                        Spacer(Modifier.weight(1f))
+                        if (!labeledMic) Spacer(Modifier.weight(1f))
                     }
-                    if (status != null && !hearing) {
-                        Text(
-                            status,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f, fill = false).padding(horizontal = Space.s)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        )
+                    if (labeledMic) {
+                        // The labeled mic gets one flexible row, so Send stays flush right and
+                        // the pill gets all remaining width; status is on its own line above.
+                        Row(
+                            Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            // While it hears, the row is the recording's (its time and what letting go does).
+                            if (!hearing) trailing?.invoke(this)
+                            ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
+                        }
+                    } else {
+                        if (status != null && !hearing) {
+                            Text(
+                                status,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = c.muted,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(1f, fill = false).padding(horizontal = Space.s)
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                        // While it hears, the row is the recording's (its time and what letting go does).
+                        if (!hearing) trailing?.invoke(this)
+                        // Always in this place, so a finger holding it through every state keeps it.
+                        if (voice != null && !dictating) {
+                            ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
+                        }
                     }
-                    // While it hears, the row is the recording's (its time and what letting go does).
-                    if (!hearing) trailing?.invoke(this)
-                    // Always in this place, so a finger holding it through every state keeps it.
-                    if (voice != null && !dictating) ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null)
                     when {
                         dictState is Dictation.State.Writing -> ComposerAction(ComposerActionKind.Writing, "Writing it down…", enabled = false, onClick = {})
                         dictating -> ComposerAction(ComposerActionKind.Done, "Done: put it in the box", enabled = true, onClick = ::send)
@@ -367,30 +403,32 @@ private val ComposerTextStyle = TextStyle(fontFamily = Sans, fontSize = 16.sp, l
 private enum class ComposerActionKind { Send, Stop, Sending, Done, Writing }
 
 /**
- * The composer's one round button (`.composer-action`): a compact 32dp circle in a 48dp target, the
- * same place and size for Send, Stop and an in-flight send, so only the glyph changes.
+ * The composer's one round button (`.composer-action`): a compact circle in a 48dp target, the
+ * same place and size for Send, Stop and an in-flight send, so only the glyph changes. The Decision
+ * Deck uses circles for these tiles.
  */
 @Composable
 private fun ComposerAction(kind: ComposerActionKind, description: String, enabled: Boolean, onClick: () -> Unit) {
     val c = Herdr.colors
     val strong = kind == ComposerActionKind.Stop || kind == ComposerActionKind.Done || kind == ComposerActionKind.Writing
     val fill = if (strong) c.strong else c.primary
+    val circle = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.pill)
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.size(48.dp).clip(circle).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(32.dp)
-                // Send with nothing to send: the amber circle, faded (the web UI's disabled opacity).
+            Modifier.size(36.dp)
+                // Send with nothing to send: the vermilion circle, faded (the web UI's disabled opacity).
                 .alpha(if (kind == ComposerActionKind.Send && !enabled) 0.4f else 1f)
-                .background(fill, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)),
+                .background(fill, circle),
             contentAlignment = Alignment.Center,
         ) {
             when (kind) {
-                ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(16.dp))
+                ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(18.dp))
                 ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, androidx.compose.ui.graphics.RectangleShape))
-                ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(16.dp))
+                ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(18.dp))
                 ComposerActionKind.Writing -> CircularProgressIndicator(
                     Modifier.size(14.dp), color = c.ground, strokeWidth = 2.dp, trackColor = c.ground.copy(alpha = 0.25f),
                 )
@@ -404,14 +442,15 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
 
 /**
  * An icon button in the composer's row of controls (`.composer-controls .icon-button`): a 20dp
- * glyph in `--text-dim` in a 48dp round target, `--bg-hover` while pressed; `off` when disabled.
- * The attach button (Lucide `Plus`, "Attach files").
+ * glyph in `--text-dim` in a 48dp round target; `off` when disabled. The Decision Deck uses a
+ * circular tile for the attach button.
  */
 @Composable
 fun ComposerIconButton(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Herdr.colors
+    val circle = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.pill)
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
+        Modifier.size(48.dp).clip(circle)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,

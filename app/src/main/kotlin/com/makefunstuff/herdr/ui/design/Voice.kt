@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.design
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.animation.core.RepeatMode
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,10 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -54,6 +60,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.makefunstuff.herdr.core.chat.Dictation
@@ -72,22 +79,48 @@ val VoiceRecorder.State.hearing: Boolean get() = this is VoiceRecorder.State.Rec
  * sends. Where it [talks] (to type), a quick tap is that instead ([VoiceRecorder.tap]), and TalkBack
  * offers the hands-free voice message as an action. Idle it is a dim glyph like the attach button;
  * recording, a red circle that swells with your voice (a square in it while a tap's recording waits
- * for the next tap). One place for both, so a holding finger never loses it.
+ * for the next tap). One place for both, so a holding finger never loses it. [label] widens the idle
+ * mic into a labeled pill (the steering console's "Hold to steer"), with the same hold lifecycle.
  */
 @Composable
-fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false) {
+fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false, label: String? = null) {
     val c = Herdr.colors
     val view = LocalView.current
+    var rootX by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
     val rec = state as? VoiceRecorder.State.Recording
     val halo by animateDpAsState(if (rec != null) 32.dp + 14.dp * rec.level else 32.dp, tween(120), label = "halo")
+    val pill = RoundedCornerShape(Radius.pill)
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    // Size the labeled pill for its longest state at normal scale. Incoming constraints clamp it
+    // at large font scales without moving the pill under a holding finger.
+    val labeledWidth = remember(label, density, measurer, labelStyle) {
+        if (label == null) 0.dp else {
+            val textWidth = listOf(label, "Let go to cancel", "Slide to cancel", "Tap to send")
+                .maxOf { with(density) { measurer.measure(it, labelStyle).size.width.toDp() } }
+            textWidth + 48.dp + Space.xs + Space.s * 2
+        }
+    }
+    val labelText = when {
+        rec == null -> label
+        rec.cancelling -> "Let go to cancel"
+        rec.held -> "Slide to cancel"
+        else -> "Tap to send"
+    }
     val description = when {
+        rec?.cancelling == true -> "Recording, let go to cancel"
         rec != null && rec.held -> "Recording, let go to send"
         rec != null -> "Send voice message"
+        label != null -> label
         talks -> "Talk to type"
         else -> "Record a voice message"
     }
     Box(
-        Modifier.size(48.dp).clip(RectangleShape)
+        Modifier.then(
+            if (label != null) Modifier.heightIn(min = 48.dp).width(labeledWidth)
+            else Modifier.size(48.dp),
+        ).onGloballyPositioned { rootX = it.positionInRoot().x }.clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -95,6 +128,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     val down = awaitFirstDown()
                     down.consume()
                     view.confirmTap()
+                    val downRootX = rootX + down.position.x
                     recorder.down()
                     var upAt: Long? = null
                     while (true) {
@@ -105,32 +139,73 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                             change.consume()
                             break
                         }
-                        recorder.slide(cancel = change.position.x - down.position.x < -cancelAt)
+                        recorder.slide(cancel = (rootX + change.position.x) - downRootX < -cancelAt)
                         change.consume()
                     }
                     // A gesture taken away (another window) counts as a long hold: what was said goes.
                     recorder.up(heldFor = upAt?.let { it - down.uptimeMillis } ?: Long.MAX_VALUE)
                 }
             }
-            .semantics {
+            .semantics(mergeDescendants = label != null) {
                 role = Role.Button
                 contentDescription = description
-                if (state.hearing) stateDescription = "Recording"
+                if (state.hearing) {
+                    stateDescription = "Recording"
+                    liveRegion = LiveRegionMode.Polite
+                }
                 // TalkBack's double tap: a tap, which starts it and, the next time, sends it.
                 if (enabled) onClick(label = if (rec != null) "Send" else if (talks) "Talk to type" else "Record") { recorder.down(); recorder.up(0); true }
                 if (enabled && talks && rec == null) customActions = listOf(CustomAccessibilityAction("Record a voice message") { recorder.record(); true })
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (rec != null) {
+        if (label != null) {
+            // Labeled: the measured pill keeps its width in every state. The tile swaps between
+            // the mic and the same haloed recording circle as the unlabeled mic.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp)
+                    .background(if (rec == null) c.hover else c.red.copy(alpha = 0.12f), pill)
+                    .hairline(pill, if (rec == null) c.line else c.red)
+                    .padding(horizontal = Space.s),
+            ) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    if (rec != null) {
+                        Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
+                        Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
+                            if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
+                            else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
+                        }
+                    } else {
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                            Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.width(Space.xs))
+                Text(
+                    labelText.orEmpty(),
+                    style = labelStyle,
+                    color = if (rec?.cancelling == true) c.red else if (enabled) c.text else c.off,
+                    // At large font scales recording instructions wrap instead of losing their
+                    // meaning to an ellipsis; normal-scale labels still stay on one line.
+                    maxLines = if (rec != null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).clearAndSetSemantics {},
+                )
+            }
+        } else if (rec != null) {
             // How loud you are: a soft ring round the circle.
-            Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), RectangleShape))
-            Box(Modifier.size(32.dp).background(c.red, RectangleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
+            Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                 if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
                 else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
             }
         } else {
-            Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+            // Idle: a quiet hover tile with the mic glyph.
+            Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
+                Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -170,10 +245,11 @@ private const val LEVEL_BARS = 32
 /**
  * The left of the controls while it records: a pulsing red dot and how long you've spoken, then what
  * letting go does ("‹ Slide to cancel", "Let go to cancel" in red), or, for a tapped recording, an X
- * to cancel first. Ticks the [recorder] along ([VoiceRecorder.tick]).
+ * to cancel first. Ticks the [recorder] along ([VoiceRecorder.tick]). A labeled composer mic shows
+ * the same state in its pill, so [showHint] can leave that duplicate text out.
  */
 @Composable
-fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State) {
+fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State, showHint: Boolean = true) {
     val c = Herdr.colors
     val rec = state as? VoiceRecorder.State.Recording
     var now by remember { mutableLongStateOf(recorder.clock()) }
@@ -198,14 +274,18 @@ fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State) 
         rec.held -> "‹ Slide to cancel"
         else -> "Tap to send"
     }
-    if (hint != null) Text(
-        hint,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (rec?.cancelling == true) c.red else c.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).padding(horizontal = Space.m).semantics { liveRegion = LiveRegionMode.Polite },
-    ) else Spacer(Modifier.weight(1f))
+    if (showHint) {
+        if (hint != null) Text(
+            hint,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (rec?.cancelling == true) c.red else c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = Space.m).semantics { liveRegion = LiveRegionMode.Polite },
+        ) else Spacer(Modifier.weight(1f))
+    } else {
+        Spacer(Modifier.width(Space.s))
+    }
 }
 
 /**

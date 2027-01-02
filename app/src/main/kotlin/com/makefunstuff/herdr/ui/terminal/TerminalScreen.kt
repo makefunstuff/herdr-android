@@ -1,7 +1,8 @@
 package com.makefunstuff.herdr.ui.terminal
 
 import com.makefunstuff.herdr.ui.change.ChangeScreenRow
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.makefunstuff.herdr.core.terminal.LiveTerminal
 import com.makefunstuff.herdr.core.hc.HcTerminalStream
@@ -518,7 +519,14 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
             }
             val hc = Herdr.colors
             val termPalette = remember(hc) { hc.terminalPalette() }
-            Box(Modifier.weight(1f).fillMaxWidth().background(hc.panel)) {
+            // Decision Deck: the terminal sits in a rounded framed surface with a screen margin.
+            Surface(
+                color = Color(termPalette.background),
+                shape = RoundedCornerShape(Radius.l),
+                border = BorderStroke(1.dp, hc.line),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.xs),
+            ) {
+                Box(Modifier.fillMaxSize()) {
                 AndroidView(
                     factory = { ctx ->
                         TerminalView(ctx).also { v ->
@@ -545,7 +553,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                         v.keepScreenOn = bar.keepScreenOn
                         if (kotlin.math.abs(v.fontSizeSp - sizes.terminal) > 0.01f) v.setFontSizeSp(sizes.terminal)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(Space.xs),
                 )
                 // What classic herdr's version says about a pane that won't draw; herdr-core's terminals have none of it.
                 val herdr = state.herdr?.takeIf { core == null }
@@ -608,6 +616,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                     }
                 }
             }
+            } // close Surface
             if (asks != null && asks != putAway && !selecting) {
                 PasswordCard(
                     asks,

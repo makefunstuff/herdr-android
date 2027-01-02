@@ -1,6 +1,7 @@
 package com.makefunstuff.herdr.ui.agents
 
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.makefunstuff.herdr.ui.theme.Mono
 import com.makefunstuff.herdr.core.chat.VoiceNote
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,19 +66,21 @@ import com.makefunstuff.herdr.core.chat.ToolLine
 import com.makefunstuff.herdr.ui.code.AddedRemoved
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.makefunstuff.herdr.core.chat.SentMatch
 import com.makefunstuff.herdr.core.host.Images
 import com.makefunstuff.herdr.ui.images.MessageImages
 import com.makefunstuff.herdr.ui.common.CodeBlock
 import com.makefunstuff.herdr.ui.common.MarkdownText
 import com.makefunstuff.herdr.ui.common.StatusDot
-import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.KeyChip
 import com.makefunstuff.herdr.ui.design.QuietButton
+import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
+import androidx.compose.ui.semantics.Role
 
 /** What the chat list shows: transcript items cut into turns, each turn's work folded under one header. */
 sealed interface ChatRow {
@@ -332,13 +336,21 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
     // Pictures the agent keeps itself are counted under the words, not named in them as Claude Code's `[Image #1]`.
     val text = remember(item.text, item.images) { if (item.images > 0) SentMatch.withoutMarks(split.text) else split.text }
     val long = text.length > 600 || text.count { it == '\n' } > 12
+    val c = Herdr.colors
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
-        // Your turn: a neutral raised card (`.chat-turn-user`), never a wall of colour.
+        // Your turn: in dark, a warm elevated surface; in light, the ink surface with light text,
+        // with asymmetric corners (18dp top, 6dp bottom-right), as the Decision Deck's prototype.
+        val bubbleShape = RoundedCornerShape(
+            topStart = Radius.l, topEnd = Radius.l,
+            bottomStart = Radius.l, bottomEnd = 6.dp,
+        )
+        val bubbleColor = if (c.dark) c.hover else c.strong
+        val bubbleText = if (c.dark) c.text else c.card
         Surface(
-            color = Herdr.colors.card,
-            contentColor = Herdr.colors.text,
-            shape = BubbleShape,
-            border = if (Herdr.colors.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, Herdr.colors.bubbleBorder) else null,
+            color = bubbleColor,
+            contentColor = bubbleText,
+            shape = bubbleShape,
+            border = if (c.dark && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
             modifier = Modifier.alpha(if (pending) 0.6f else 1f).animateContentSize(),
         ) {
             Column(Modifier.padding(horizontal = Space.l, vertical = Space.m)) {
@@ -347,6 +359,7 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                     Text(
                         text,
                         style = MaterialTheme.typography.bodyLarge,
+                        color = bubbleText,
                         maxLines = if (long && !expanded) 10 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -355,7 +368,8 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                     Text(
                         if (item.images == 1) "1 image attached" else "${item.images} images attached",
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(top = 4.dp).alpha(0.7f),
+                        color = bubbleText.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 if (long) {
@@ -363,10 +377,11 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                         if (expanded) "Show less" else "Show more",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = bubbleText,
                         modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
                     )
                 }
-                if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+                if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, color = bubbleText.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -387,29 +402,79 @@ private fun NoticeLine(text: String) {
 }
 
 /**
- * A run of tool calls as the web UI's work block: quiet one-line rows on the prose edge (state,
- * verb, object), no card; a hairline under the run. Long runs show only their last few until opened.
+ * A run of tool calls as a rounded card with a header pill showing `● N steps · summary`, then the
+ * step rows inside. The header folds the rows away to keep the chat prose calm; settled groups
+ * start folded. The step rows render on the ground, not nested in a framed card.
  */
 @Composable
 private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) {
     var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
-    val hidden = if (showAll || tools.size <= 4) 0 else tools.size - 3
-    val line = Herdr.colors.line
-    Column(
-        Modifier.fillMaxWidth().animateContentSize().drawBehind {
-            drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 1.dp.toPx())
-        }.padding(bottom = Space.xs),
-    ) {
-        if (hidden > 0) {
+    val c = Herdr.colors
+    val pillShape = RoundedCornerShape(Radius.pill)
+    // Summarize the relevant step: a failed or running one first, else the latest.
+    val relevant = tools.firstOrNull { it.state == ToolState.Failed }
+        ?: tools.firstOrNull { it.state == ToolState.Running }
+        ?: tools.lastOrNull()
+        ?: tools.first()
+    val summary = lines[relevant.id]?.text
+        ?: relevant.summary.lineSequence().firstOrNull().orEmpty()
+    val stepWord = if (tools.size == 1) "1 step" else "${tools.size} steps"
+    val stateWord = when {
+        tools.any { it.state == ToolState.Failed } -> "failed"
+        tools.any { it.state == ToolState.Running } -> "running"
+        else -> "done"
+    }
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        // The header pill: a status dot, the step count and summary, and a chevron.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clip(pillShape)
+                .background(c.card)
+                .hairline(pillShape, c.line)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (showAll) "Fold the steps" else "Show the steps",
+                    onClick = { showAll = !showAll },
+                )
+                .padding(horizontal = Space.m, vertical = Space.s)
+                // The merged label text is the announcement; only the expanded state is added.
+                .semantics { stateDescription = if (showAll) "Expanded" else "Collapsed" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val stateColor = when {
+                tools.any { it.state == ToolState.Failed } -> c.red
+                tools.any { it.state == ToolState.Running } -> c.working
+                else -> c.done
+            }
+            Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
+            Spacer(Modifier.width(Space.s))
+            // The state word is visible, not only a colour dot: failed and running need you.
+            val label = buildList {
+                add(stepWord)
+                add(stateWord)
+                if (summary.isNotBlank()) add(summary)
+            }.joinToString(" · ")
             Text(
-                "▸ $hidden earlier actions",
-                style = MaterialTheme.typography.labelLarge,
-                color = Herdr.colors.muted,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RectangleShape).clickable { showAll = true }
-                    .padding(horizontal = Space.xs, vertical = Space.s),
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(Space.s))
+            Icon(
+                if (showAll) HerdrIcons.ChevronUp else HerdrIcons.ChevronDown,
+                null, Modifier.size(14.dp), tint = c.muted,
             )
         }
-        tools.drop(hidden).forEach { ToolRow(it, lines[it.id]) }
+        if (showAll) {
+            Spacer(Modifier.height(Space.xs))
+            // The step rows on the ground, each as its own quiet row (no nested framed card).
+            Column(Modifier.fillMaxWidth()) {
+                tools.forEach { tool -> ToolRow(tool, lines[tool.id]) }
+            }
+        }
     }
 }
 
@@ -481,7 +546,7 @@ private fun ToolStateIcon(state: ToolState) {
     }
 }
 
-private fun displayName(name: String): String = when (name.lowercase()) {
+internal fun displayName(name: String): String = when (name.lowercase()) {
     "bash", "shell", "exec_command", "exec" -> "Run"
     "read", "view" -> "Read"
     "edit", "multiedit", "apply_patch", "str_replace_based_edit_tool" -> "Edit"

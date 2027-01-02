@@ -1,9 +1,11 @@
 package com.makefunstuff.herdr.ui.coordinator
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +97,7 @@ import com.makefunstuff.herdr.ui.common.VoiceMessage
 import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
 import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.toast
-import com.makefunstuff.herdr.ui.design.BarIcon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.VoiceBar
 import com.makefunstuff.herdr.ui.design.VoiceBarActions
@@ -112,7 +114,9 @@ import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.MenuRow
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
@@ -136,6 +140,7 @@ import com.makefunstuff.herdr.ui.images.LocalChatImages
 import com.makefunstuff.herdr.ui.images.MessageImages
 import com.makefunstuff.herdr.ui.images.rememberImageTray
 import com.makefunstuff.herdr.ui.theme.Herdr
+import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -266,7 +271,8 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         }
     }
     val t = thread
-    val items = remember(t, outgoing, voice.notes) { t?.v2?.let { SpaceChat.items(t.space, it, outgoing, voice.notes, container.clock()) }.orEmpty() }
+    // With steps, a turn's tool steps show as one folded line each, and the Steps mode lists them.
+    val items = remember(t, outgoing, voice.notes) { t?.v2?.let { SpaceChat.items(t.space, it, outgoing, voice.notes, container.clock(), steps = true) }.orEmpty() }
 
     fun send(text: String, reply: V2ReplyQuote?) {
         val b = board ?: return
@@ -340,13 +346,17 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
     val pilot = rememberAutopilotFlip(board, space)
     // Its Assistant's terminal, one tap from the title as 3.1's task tabs are.
     val assistantTerminal = space?.let { TabMenus.assistantTerminal(state.view, it.id) }
+    // The session mode: the conversation, or its folded tool steps. Term opens the Assistant's
+    // terminal in one tap and is not a mode of its own, as the header's Terminal icon does.
+    var mode by rememberSaveable(machineId, space?.id) { mutableStateOf(SessionMode.Chat) }
+    BackHandler(enabled = mode != SessionMode.Chat) { mode = SessionMode.Chat }
     // What the bar's ⋯ holds: the chat's own actions, out of the title's way as in 3.1.
     var chatMenu by remember { mutableStateOf(false) }
     if (chatMenu) HerdrMenu(
         expanded = true, onDismissRequest = { chatMenu = false },
         title = space?.let(::spaceName) ?: "Assistant", subtitle = space?.where,
     ) {
-        MenuRow(ChatFind.PLACEHOLDER, HerdrIcons.Search, { chatMenu = false; find.open = true }, enabled = t != null)
+        MenuRow(ChatFind.PLACEHOLDER, HerdrIcons.Search, { chatMenu = false; mode = SessionMode.Chat; find.open = true }, enabled = t != null)
         MenuRow("Search everything", HerdrIcons.Search, { chatMenu = false; nav.navigate(Routes.search()) })
         if (overview?.artifacts != null && space != null) {
             MenuRow("Artifacts", HerdrIcons.LayoutDashboard, { chatMenu = false; nav.navigate(Routes.artifacts(machineId, space.id)) })
@@ -376,24 +386,47 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         containerColor = c.ground,
         topBar = {
             // Whose chat, as 3.1's phone header: the space's name, then who answers in it and where it works.
-            if (!typing) HerdrTopBar(
-                space?.let(::spaceName) ?: "Assistant",
+            if (!typing) Column {
+                SessionHeader(
+                title = space?.let(::spaceName) ?: "Assistant",
                 subtitle = ChatHeader.line("Assistant", space?.where, ChatHeader.machine(state.machine.label, machines.size)),
+                statusColor = if (state.online) Herdr.colors.done else Herdr.colors.idle,
+                statusWord = if (state.online) "Online" else "Offline",
                 onBack = { nav.popBackStack() },
-                onTitle = { nav.navigate(Routes.machine(machineId)) }, titleAction = "Open ${state.machine.label}'s spaces",
+                onTitle = { nav.navigate(Routes.machine(machineId)) },
+                titleAction = "Open ${state.machine.label}'s spaces",
+                onMore = { chatMenu = true },
+                moreLabel = "Chat actions",
                 actions = {
                     pilot.shown?.let { p -> AutopilotBarSwitch(p.on, enabled = state.online && board != null, onFlip = pilot.flip) }
-                    assistantTerminal?.let { pane ->
-                        BarIcon(HerdrIcons.SquareTerminal, "Terminal", { nav.navigate(Routes.terminal(machineId, pane)) })
-                    }
-                    BarIcon(HerdrIcons.Ellipsis, "Chat actions", { chatMenu = true })
                 },
-            )
+                )
+                // The session modes this chat's data backs: the conversation (Chat), its folded tool
+                // steps (Steps), and the Assistant's terminal (Term) when the space has one. A space's
+                // chat has no changes view, so there is no Diff here.
+                SessionModeBar(
+                    selected = mode,
+                    modes = buildList {
+                        add(SessionMode.Chat)
+                        add(SessionMode.Steps)
+                        if (assistantTerminal != null) add(SessionMode.Term)
+                    },
+                    onSelect = { m ->
+                        when (m) {
+                            SessionMode.Chat, SessionMode.Steps -> mode = m
+                            SessionMode.Term -> assistantTerminal?.let { pane -> nav.navigate(Routes.terminal(machineId, pane)) }
+                            SessionMode.Diff -> Unit // not offered on this screen
+                        }
+                    },
+                    modifier = Modifier.padding(vertical = Space.s),
+                )
+            }
         },
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
             pilot.shown?.takeIf { it.on && !typing }?.let { p -> AutopilotLine(p, onWrite = { nav.navigate(Routes.autopilot(machineId)) }) }
-            if (find.open) FindBar(find, earlier = t?.v2?.earlier?.takeIf { it }?.let {
+            // Find searches the chat's list, so it belongs to the Chat mode only.
+            if (find.open && mode == SessionMode.Chat) FindBar(find, earlier = t?.v2?.earlier?.takeIf { it }?.let {
                 {
                     scope.launch {
                         runCatching { board?.earlier(space?.id.orEmpty(), null) }.onFailure { find.loading = false; context.toast(it.message ?: "Couldn't read earlier") }
@@ -401,7 +434,10 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 }
             })
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
-            ChatSurface(
+            if (mode == SessionMode.Steps) SpaceStepsLedger(
+                items,
+                Modifier.weight(1f).fillMaxWidth(),
+            ) else ChatSurface(
                 Modifier.weight(1f).fillMaxWidth(),
                 textScale = sizes.chat,
                 composer = {
@@ -692,9 +728,9 @@ internal fun ChatItem(
 
 /** A turn's tool steps as one quiet line ("▸ Worked for 14m · 9 steps"); a tap shows the rows that say most. */
 @Composable
-private fun StepsLine(s: SpaceChatItem.Steps) {
+internal fun StepsLine(s: SpaceChatItem.Steps, initialOpen: Boolean = false) {
     val c = Herdr.colors
-    var open by rememberSaveable(s.id) { mutableStateOf(false) }
+    var open by rememberSaveable(s.id) { mutableStateOf(initialOpen) }
     val head = listOfNotNull(
         s.millis?.let { "Worked for " + SpaceChat.took(it) } ?: "Working",
         if (s.steps == 1) "1 step" else "${s.steps} steps",
@@ -704,7 +740,7 @@ private fun StepsLine(s: SpaceChatItem.Steps) {
         Modifier.fillMaxWidth().clickable(enabled = s.rows.isNotEmpty(), onClickLabel = if (open) "Fold the steps" else "Show the steps") { open = !open }
             .padding(horizontal = Space.xs, vertical = Space.xs),
     ) {
-        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (open) HerdrIcons.ChevronDown else HerdrIcons.ChevronRight, null, Modifier.size(14.dp), tint = c.faint)
             Spacer(Modifier.width(Space.xs))
             Text(head, style = MaterialTheme.typography.labelMedium, color = if (s.failed > 0) c.red else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -732,6 +768,7 @@ private fun Words(
 ) {
     val c = Herdr.colors
     val mine = w.you
+    val bubbleText = if (mine) (if (c.dark) c.text else c.card) else c.text
     val split = remember(w.text, mine) { if (mine) Images.split(w.text) else Images.Split(emptyList(), w.text) }
     val quote = V2ReplyQuote(id = w.id, who = if (mine) "you" else "agent", text = w.text.take(120))
     Row(
@@ -752,10 +789,13 @@ private fun Words(
                 }
             }
             Surface(
-                color = if (mine) c.card else Color.Transparent,
-                contentColor = c.text,
-                shape = BubbleShape,
-                border = if (mine && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
+                color = if (mine) (if (c.dark) c.hover else c.strong) else Color.Transparent,
+                contentColor = bubbleText,
+                shape = if (mine) RoundedCornerShape(
+                    topStart = Radius.l, topEnd = Radius.l,
+                    bottomStart = Radius.l, bottomEnd = 6.dp,
+                ) else BubbleShape,
+                border = if (mine && c.dark && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
                 modifier = Modifier.alpha(if (w.waiting) 0.72f else 1f).combinedClickable(
                     onClick = {}, onLongClick = when {
                         w.id.startsWith("cid:") -> null
@@ -767,7 +807,11 @@ private fun Words(
             ) {
                 Column(Modifier.padding(horizontal = if (mine) Space.l else Space.xs, vertical = if (mine) Space.m else Space.xs)) {
                     if (split.paths.isNotEmpty()) MessageImages(split.paths, Modifier.padding(bottom = if (split.text.isEmpty()) 0.dp else Space.s))
-                    if (split.text.isNotEmpty()) MarkdownText(split.text, style = MaterialTheme.typography.bodyLarge)
+                    if (split.text.isNotEmpty()) {
+                        if (mine) SelectionContainer {
+                            Text(split.text, style = MaterialTheme.typography.bodyLarge, color = bubbleText)
+                        } else MarkdownText(split.text, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
             ReactionPills(w, reactions, Modifier.padding(top = Space.xs, start = Space.xs, end = Space.xs))

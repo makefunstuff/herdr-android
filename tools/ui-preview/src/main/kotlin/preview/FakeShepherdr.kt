@@ -394,6 +394,7 @@ object DemoV2 {
         {"key":"p:$APP","cli":"claude","working":false,"top":true,"agent":{"kind":"claude","words":"Opus 5.5 · High","modelLabel":"Opus 5.5"},"messages":[
           {"id":"m1","who":"you","at":1,"text":"The Board card jumps when a machine reconnects, and the upload test is flaky again. Can you get agents on both?"},
           {"id":"m2","who":"agent","at":2,"text":"I added two tasks and started an agent on each:\n\n- **AND-13** Keep the Board card in place on reconnect\n- **AND-14** Fix the flaky upload test\n\nEach opens a pull request and waits for your Accept before merging."},
+          {"id":"act:app1","who":"agent","at":2,"activity":{"id":"app1","at":1793226890869,"end":1793228210869,"steps":7,"rows":[{"key":"r1","kind":"read","text":"Read BoardLists.kt and TasksScreen.kt"},{"key":"r2","kind":"edit","text":"Edited 2 files: BoardLists.kt, TasksScreen.kt"},{"key":"r3","kind":"test","text":"Ran tests: 96 passed"}]}},
           {"id":"tn:AND-14:started:3","who":"agent","at":3,"news":{"task":"AND-14","ref":"AND-14","mark":"started","what":"started","text":"Fix the flaky upload test"}},
           {"id":"ask:plan-and-14","who":"agent","at":4,"question":{"id":"plan-and-14","title":"Plan for AND-14","kind":"Plan","choices":[{"label":"Approve"},{"label":"Keep planning"}],"noteRequiredFor":1,"to":"p:$APP",
             "by":{"ref":"AND-14","title":"Fix the flaky upload test","chat":"AND-14/worker"},

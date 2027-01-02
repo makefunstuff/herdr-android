@@ -1,6 +1,6 @@
 package com.makefunstuff.herdr.ui.agents
 
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.Canvas
 import com.makefunstuff.herdr.core.chat.VoiceNotes
@@ -80,7 +80,7 @@ fun HeldList(
 ) {
     val c = Herdr.colors
     val ready = Held.ready(status)
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(Radius.m)
     Surface(
         color = c.card,
         border = androidx.compose.foundation.BorderStroke(1.dp, if (ready) c.accent else c.line),
@@ -127,7 +127,7 @@ fun HeldList(
                                 Text("Send now", color = if (!canSend) c.off else if (ready) c.accent else c.text)
                             }
                             Box(
-                                Modifier.size(48.dp).clip(RectangleShape).clickable(role = Role.Button, onClick = { onDiscard(m) })
+                                Modifier.size(48.dp).clip(RoundedCornerShape(Radius.m)).clickable(role = Role.Button, onClick = { onDiscard(m) })
                                     .semantics { contentDescription = "Discard" },
                                 contentAlignment = Alignment.Center,
                             ) { Icon(HerdrIcons.X, null, tint = c.muted, modifier = Modifier.size(18.dp)) }
@@ -141,7 +141,7 @@ fun HeldList(
 
 /** The quick replies over the composer, one tap each to send; the pencil at the end edits them. */
 @Composable
-fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?) {
+fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?, actionLabel: String = "Send") {
     val c = Herdr.colors
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -150,7 +150,7 @@ fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() 
     ) {
         replies.forEach { r ->
             Box(
-                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Send", onClick = { onReply(r) }),
+                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = actionLabel, onClick = { onReply(r) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -165,7 +165,7 @@ fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() 
             }
         }
         if (onEdit != null) Box(
-            Modifier.size(48.dp).clip(RectangleShape).clickable(role = Role.Button, onClick = onEdit)
+            Modifier.size(48.dp).clip(RoundedCornerShape(Radius.m)).clickable(role = Role.Button, onClick = onEdit)
                 .semantics { contentDescription = "Edit quick replies" },
             contentAlignment = Alignment.Center,
         ) { Icon(HerdrIcons.Pencil, null, tint = c.muted, modifier = Modifier.size(16.dp)) }
@@ -183,7 +183,7 @@ data class CompletionRow(val insert: String, val label: String, val detail: Stri
 @Composable
 fun CompletionMenu(title: String, rows: List<CompletionRow>, note: String?, onPick: (CompletionRow) -> Unit) {
     val c = Herdr.colors
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(Radius.l)
     Surface(
         color = c.card,
         border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
@@ -253,7 +253,7 @@ fun fileRows(files: List<String>): List<CompletionRow> = files.map { path ->
 @Composable
 fun ModelPillButton(pill: ModelPill, onClick: () -> Unit) {
     val c = Herdr.colors
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(Radius.pill)
     val percent = pill.percent
     val words = pill.title + (percent?.let { " · $it%" } ?: "")
     Box(

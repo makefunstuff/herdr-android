@@ -47,7 +47,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +85,7 @@ import com.makefunstuff.herdr.ui.common.rememberDraft
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.coordinator.ChatEmpty
 import com.makefunstuff.herdr.ui.coordinator.ChatItem
+import com.makefunstuff.herdr.ui.coordinator.SpaceStepsLedger
 import com.makefunstuff.herdr.ui.coordinator.Notice
 import com.makefunstuff.herdr.ui.coordinator.ReplyingTo
 import com.makefunstuff.herdr.ui.coordinator.WaitsForYou
@@ -96,9 +96,10 @@ import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.design.InfoLine
-import com.makefunstuff.herdr.ui.design.Led
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.NewLine
@@ -106,7 +107,6 @@ import com.makefunstuff.herdr.ui.design.NewestButton
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.RowDivider
-import com.makefunstuff.herdr.ui.design.StatusBadge
 import com.makefunstuff.herdr.ui.design.typingInShortWindow
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -325,16 +325,20 @@ internal fun TaskChatScreen(
             topBar = {
                 if (!typing) Column {
                     // Whose chat (3.1's): the task, then its agent, space, machine when there are several, branch.
-                    HerdrTopBar(
-                        // The task's own title first, as 3.1's phone shows it: its key and branch go under it.
-                        t.title,
+                    SessionHeader(
+                        title = t.title,
                         subtitle = ChatHeader.line(
                             t.name, kind.takeIf { t.agent.isNotEmpty() }, space, ChatHeader.machine(state.machine.label, machines.size),
                             details?.branch?.ifBlank { null } ?: ChatHeader.folder(worker?.cwd),
                         ).ifEmpty { null },
-                        onBack = onBack, backLabel = "Back to the board",
+                        statusColor = t.status.color(),
+                        statusWord = t.status.label,
+                        onBack = onBack,
+                        backLabel = "Back to the board",
                         onTitle = if (t.space.isNotEmpty()) ({ panes.open(nav, Routes.coordinator(machineId, t.space)) }) else null,
                         titleAction = "Open ${space.ifEmpty { "its space" }}'s Assistant",
+                        onMore = { sheet = TaskSheet.Menu },
+                        moreLabel = "Details and more",
                     ) {
                         if (t.chat.isNotEmpty() && t.status != WorkStatus.Done) BarIcon(
                             HerdrIcons.Phone, if (callHere && call.on) "End the call" else "Call ${t.name}",
@@ -345,14 +349,41 @@ internal fun TaskChatScreen(
                             enabled = state.online, selected = callHere && call.on,
                         )
                         if (view == TaskView.Chat && th != null && !find.open) BarIcon(HerdrIcons.Search, ChatFind.PLACEHOLDER, { find.open = true })
-                        BarIcon(HerdrIcons.Ellipsis, "Details and more", { sheet = TaskSheet.Menu })
                     }
                     TaskStrip(t, details, busy, onMerge, onPr = { picked = TaskView.PullRequest })
-                    TaskViewTabs(t, view, onView = { picked = it }, onTerminal = openTerminal)
+                    // The session modes this task's data backs: the thread (Chat), its changes (Diff),
+                    // its folded tool steps (Steps), and its agent's terminal (Term) when it has one.
+                    // Files, Pull request and Browser keep their place in the ⋯ menu.
+                    SessionModeBar(
+                        selected = when (view) {
+                            TaskView.Changes -> SessionMode.Diff
+                            TaskView.Steps -> SessionMode.Steps
+                            TaskView.Chat -> SessionMode.Chat
+                            else -> null
+                        },
+                        modes = buildList {
+                            add(SessionMode.Chat)
+                            add(SessionMode.Diff)
+                            add(SessionMode.Steps)
+                            if (openTerminal != null) add(SessionMode.Term)
+                        },
+                        onSelect = { mode ->
+                            when (mode) {
+                                SessionMode.Chat -> picked = TaskView.Chat
+                                SessionMode.Diff -> picked = TaskView.Changes
+                                SessionMode.Steps -> picked = TaskView.Steps
+                                SessionMode.Term -> openTerminal?.invoke()
+                            }
+                        },
+                        modifier = Modifier.padding(vertical = Space.s),
+                    )
                 }
             },
         ) { padding ->
-            if (view != TaskView.Chat) Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
+            if (view == TaskView.Steps) SpaceStepsLedger(
+                items,
+                Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding(),
+            ) else if (view != TaskView.Chat) Box(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
                 when (view) {
                     TaskView.Files, TaskView.Changes -> TaskCode(nav, session, machineId, t, view)
                     TaskView.Browser -> TaskBrowserView(session, t)
@@ -491,6 +522,11 @@ internal fun TaskChatScreen(
                     TabMenus.taskTerminal(state.view, t)?.let { pane ->
                         MenuRow("Terminal", HerdrIcons.SquareTerminal, { sheet = null; nav.navigate(Routes.terminal(machineId, pane)) })
                     }
+                    // Files, its pull request and its browser keep their tabs' place here, since the
+                    // bar under the header carries the session modes.
+                    MenuRow("Files", HerdrIcons.Folder, { sheet = null; picked = TaskView.Files })
+                    if (t.pr.isNotEmpty()) MenuRow("Pull request", HerdrIcons.GitPullRequest, { sheet = null; picked = TaskView.PullRequest })
+                    if (t.browser != null) MenuRow("Browser", HerdrIcons.Globe, { sheet = null; picked = TaskView.Browser })
                     if (!d?.summary.isNullOrEmpty()) MenuRow("What it did", HerdrIcons.FileText, { sheet = TaskSheet.Said })
                     if (!d?.brief.isNullOrEmpty()) MenuRow("Brief", HerdrIcons.FileText, { sheet = TaskSheet.Brief })
                     if (!d?.plan.isNullOrEmpty()) MenuRow("Plan", HerdrIcons.ListChecks, { sheet = TaskSheet.Plan })
@@ -521,25 +557,21 @@ private fun DetailPanel(title: String, onBack: () -> Unit, content: @Composable 
     BoardPanel(title, onDismiss = onBack, buttons = { PrimaryButton("Done", onClick = onBack) }) { content() }
 
 /**
- * Under the task chat's bar: its status, its pull request, what it last said of itself (a ready one's
- * checks and review, from its facts), and the one action it waits for, Merge, at the end.
+ * Under the task chat's bar: its pull request, what it last said of itself (a ready one's checks and
+ * review, from its facts), and the one action it waits for, Merge, at the end. The status itself is
+ * in the header's dot and word, shown once.
  */
 @Composable
 private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: () -> Unit, onPr: () -> Unit) {
     val c = Herdr.colors
+    val prNumber = prNumberOf(t.pr)
     val line = if (t.status == WorkStatus.Ready) d?.facts?.let(::factsLine).orEmpty().ifEmpty { t.line } else t.line
     Column(Modifier.fillMaxWidth().background(c.panel)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = Space.screen, end = Space.screen, top = Space.xs, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Its status once: a Ready one says it with its Accept button, so only its light shows; every
-            // other state keeps its word because nothing else on the strip says it.
-            if (t.status == WorkStatus.Ready) Led(
-                t.status.color(), Modifier.semantics { contentDescription = "Ready" },
-            ) else if (t.status != WorkStatus.Work) StatusBadge(t.status.label, t.status.color())
-            prNumberOf(t.pr)?.let { n ->
-                Spacer(Modifier.width(Space.s))
+            prNumber?.let { n ->
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(HerdrShapes.Pill).clickable(role = Role.Button, onClickLabel = "Open the pull request", onClick = onPr)
                         .padding(horizontal = Space.xs),
@@ -551,7 +583,7 @@ private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: 
             }
             Text(
                 line, style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = Space.s),
+                modifier = Modifier.weight(1f).padding(start = if (prNumber != null) Space.s else 0.dp),
             )
             if (t.status == WorkStatus.Ready) PrimaryButton(onClick = onMerge, enabled = busy == null, modifier = Modifier.padding(start = Space.s)) {
                 Icon(HerdrIcons.GitMerge, null, Modifier.size(18.dp))
