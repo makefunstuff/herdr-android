@@ -23,6 +23,14 @@ data class QuietHours(
 ) {
     val on: Boolean get() = followPhone || schedule
 
+    /** Quiet hours with quiet turned off, remembering which modes were on so [on] can restore them. */
+    fun off(): QuietHours = copy(followPhone = false, schedule = false)
+
+    /** Quiet hours turned back on: restore [previous]'s modes, or enable the schedule if none were on. */
+    fun on(previous: QuietHours?): QuietHours =
+        if (previous != null && previous.on) copy(followPhone = previous.followPhone, schedule = previous.schedule)
+        else copy(schedule = true)
+
     /** Whether the schedule makes [at] quiet. */
     fun scheduled(at: LocalDateTime): Boolean {
         if (!schedule || days.isEmpty()) return false

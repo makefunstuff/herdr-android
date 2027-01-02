@@ -81,6 +81,8 @@ fun QuietHoursScreen(nav: NavHostController) {
     fun change(f: (QuietHours) -> QuietHours) = container.push.change { it.copy(quiet = f(it.quiet)) }
     /** The time being picked: true the start, false the end. */
     var picking by remember { mutableStateOf<Boolean?>(null) }
+    /** The quiet hours before they were toggled off, so toggling on restores the previous modes. */
+    var savedQuiet by remember { mutableStateOf<QuietHours?>(null) }
 
     val c = Herdr.colors
     Scaffold(
@@ -107,8 +109,14 @@ fun QuietHoursScreen(nav: NavHostController) {
                         role = Role.Switch,
                         onValueChange = { on ->
                             change { quiet ->
-                                if (on) quiet.copy(schedule = true)
-                                else quiet.copy(schedule = false, followPhone = false)
+                                if (on) {
+                                    val restored = quiet.on(previous = savedQuiet)
+                                    savedQuiet = null
+                                    restored
+                                } else {
+                                    savedQuiet = quiet
+                                    quiet.off()
+                                }
                             }
                         },
                     ),

@@ -82,6 +82,8 @@ fun SettingsScreen(nav: NavHostController) {
     var dialog by remember { mutableStateOf<KeyDialog?>(null) }
     // The key is not the first thing to change on most visits: it rests at the foot, folded until asked for.
     var keyOpen by rememberSaveable { mutableStateOf(false) }
+    /** The quiet hours before they were toggled off, so toggling on restores the previous modes. */
+    var savedQuiet by remember { mutableStateOf<QuietHours?>(null) }
 
     val c = Herdr.colors
     Scaffold(
@@ -107,8 +109,14 @@ fun SettingsScreen(nav: NavHostController) {
                 onToggleQuiet = { on ->
                     container.push.change { push ->
                         val q = push.quiet
-                        if (on) push.copy(quiet = q.copy(schedule = true))
-                        else push.copy(quiet = q.copy(schedule = false, followPhone = false))
+                        if (on) {
+                            val restored = q.on(previous = savedQuiet)
+                            savedQuiet = null
+                            push.copy(quiet = restored)
+                        } else {
+                            savedQuiet = q
+                            push.copy(quiet = q.off())
+                        }
                     }
                 },
                 onAddMachine = { nav.navigate(Routes.edit()) },
