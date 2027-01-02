@@ -211,6 +211,12 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     var selectedHostId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     fun go(route: String) { onClose(); nav.navigate(route) }
+    // Clear host filter when the selected host disappears from the spaces list.
+    LaunchedEffect(spaces, selectedHostId) {
+        if (selectedHostId != null && spaces.none { it.first.machine.id == selectedHostId }) {
+            selectedHostId = null
+        }
+    }
     held?.let { (slot, machine) -> SpaceSheet(slot, machine, onDismiss = { held = null }) }
 
     // Only online, enabled hosts contribute spaces and counts.
@@ -243,7 +249,15 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             activeAgents = activeAgents,
             onlineHosts = onlineHosts,
             waitingCount = waiting,
-            onWaiting = { onClose(); nav.navigate(Routes.TASKS) },
+            onWaiting = {
+                onClose()
+                // Use popUpTo to avoid duplicate TASKS on the back stack.
+                nav.navigate(Routes.TASKS) {
+                    popUpTo(nav.graph.startDestinationId) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
             onSearch = { go(Routes.search()) },
         )
 
@@ -258,35 +272,14 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             onOpenMachine = { host -> go(Routes.machine(host.machine.id)) },
         )
 
-        // Live agent bento grid + spaces list.
+        // Live agent bento grid (primary layout, no flat space list duplicating content).
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
             contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
-            // All spaces list first, so every space stays reachable on short screens.
-            if (visible.isNotEmpty()) {
-                items(visible, key = { (_, slot) -> "space/${slot.key}" }) { (host, slot) ->
-                    SpaceRow(
-                        slot = slot,
-                        machineLabel = host.machine.label,
-                        on = slot.key == shown?.key,
-                        off = push.rules.notifyOf(slot.key) == Notify.Off,
-                        onHold = { held = slot to host.machine.label },
-                        onClick = { onPick(slot); onClose() },
-                    )
-                }
-            } else if (selectedHostId != null) {
-                item(key = "empty") {
-                    Text(
-                        "No spaces on this host", style = MaterialTheme.typography.bodyMedium, color = c.muted,
-                        modifier = Modifier.padding(Space.l),
-                    )
-                }
-            }
-
-            // Blocked hero cards.
+            // Blocked hero cards first.
             blocked.forEach { (host, slot) ->
                 item(key = "blocked/${slot.key}") {
                     BlockedHeroCard(
@@ -320,6 +313,39 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 }
             }
 
+            // Remaining spaces (not blocked/working/ready/questions) - compact list at the bottom.
+            val remaining = visible.filter { (_, slot) ->
+                slot.status == null && slot.agents.isEmpty() && slot.board?.needsYou != true && slot.board?.asks != true
+            }
+            if (remaining.isNotEmpty()) {
+                item(key = "remaining-header") {
+                    Text(
+                        "Other spaces · ${remaining.size}", style = MaterialTheme.typography.titleSmall, color = c.muted,
+                        modifier = Modifier.padding(top = Space.s, bottom = Space.xs).semantics { heading() },
+                    )
+                }
+                items(remaining, key = { (_, slot) -> "remaining/${slot.key}" }) { (host, slot) ->
+                    SpaceRow(
+                        slot = slot,
+                        machineLabel = host.machine.label,
+                        on = slot.key == shown?.key,
+                        off = push.rules.notifyOf(slot.key) == Notify.Off,
+                        onHold = { held = slot to host.machine.label },
+                        onClick = { onPick(slot); onClose() },
+                    )
+                }
+            }
+
+            // Empty state when host filter yields nothing.
+            if (visible.isEmpty() && selectedHostId != null) {
+                item(key = "empty") {
+                    Text(
+                        "No spaces on this host", style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                        modifier = Modifier.padding(Space.l),
+                    )
+                }
+            }
+
             // Idle spaces & offline hosts row.
             if (idle.isNotEmpty() || offlineHosts.isNotEmpty()) {
                 item(key = "idle-row") {
@@ -327,8 +353,8 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                         idleCount = idle.size,
                         offlineCount = offlineHosts.size,
                         onClick = {
-                            val target = offlineHosts.firstOrNull()?.first?.machine?.id
-                            if (target != null) go(Routes.machine(target)) else go(Routes.SETTINGS)
+                            // Route to Machines & Limits in Settings, which shows SSH hosts.
+                            go(Routes.SETTINGS)
                         },
                     )
                 }
@@ -378,7 +404,7 @@ private fun FleetPulseHeader(
                     shape = HerdrShapes.Pill,
                     color = c.primary,
                     contentColor = c.onPrimary,
-                    modifier = Modifier.heightIn(min = 44.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Row(
                         Modifier.padding(horizontal = Space.m),
@@ -426,7 +452,15 @@ private fun HostHealthBar(
                 else -> c.muted
             }
             Box(
-                Modifier.combinedClickable(onClick = { onHost(host) }, onLongClick = { onOpenMachine(host) })
+                Modifier.combinedClickable(
+                    onClick = {
+                        // Tap unselected chip = filter. Tap selected chip = open machine screen.
+                        if (selected) onOpenMachine(host) else onHost(host)
+                    },
+                    onLongClick = { onOpenMachine(host) },
+                    onClickLabel = if (selected) "Open ${host.machine.label}" else "Filter by ${host.machine.label}",
+                    onLongClickLabel = "Open ${host.machine.label}",
+                )
                     .clip(HerdrShapes.Tile)
                     .background(if (selected) c.selected else c.card)
                     .border(1.dp, if (selected) c.accent else c.lineStrong, HerdrShapes.Tile)
