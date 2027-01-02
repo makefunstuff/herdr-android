@@ -119,7 +119,6 @@ import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
 import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
-import com.makefunstuff.herdr.ui.common.StatusDot
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
 import com.makefunstuff.herdr.ui.manage.AgentActionsSheet

@@ -86,7 +86,7 @@ val VoiceRecorder.State.hearing: Boolean get() = this is VoiceRecorder.State.Rec
 fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false, label: String? = null) {
     val c = Herdr.colors
     val view = LocalView.current
-    var rootX by mutableFloatStateOf(0f)
+    var rootX by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val rec = state as? VoiceRecorder.State.Recording
     val halo by animateDpAsState(if (rec != null) 32.dp + 14.dp * rec.level else 32.dp, tween(120), label = "halo")

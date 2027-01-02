@@ -325,7 +325,8 @@ fun ChatComposer(
                         },
                     )
                 }
-                if (voiceLabel != null && status != null && !hearing) {
+                val labeledMic = voice != null && voiceLabel != null && !dictating
+                if (labeledMic && status != null && !hearing) {
                     Text(
                         status,
                         style = MaterialTheme.typography.labelMedium,
@@ -341,7 +342,6 @@ fun ChatComposer(
                     Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xxs, bottom = Space.xxs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val labeledMic = voice != null && voiceLabel != null && !dictating
                     if (dictation != null && dictating) DictationInfo(dictation, dictState)
                     else if (voice != null && hearing) {
                         RecordingInfo(voice, voiceState, showHint = voiceLabel == null)
@@ -350,7 +350,7 @@ fun ChatComposer(
                         leading?.invoke(this)
                         if (!labeledMic) Spacer(Modifier.weight(1f))
                     }
-                    if (voice != null && voiceLabel != null && !dictating) {
+                    if (labeledMic) {
                         // The labeled mic gets one flexible row, so Send stays flush right and
                         // the pill gets all remaining width; status is on its own line above.
                         Row(

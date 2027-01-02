@@ -97,7 +97,6 @@ import com.makefunstuff.herdr.ui.common.VoiceMessage
 import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
 import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.toast
-import com.makefunstuff.herdr.ui.design.BarIcon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.VoiceBar
