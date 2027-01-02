@@ -329,7 +329,12 @@ fun ChatComposer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (dictation != null && dictating) DictationInfo(dictation, dictState)
-                    else if (voice != null && hearing) RecordingInfo(voice, voiceState)
+                    else if (voice != null && hearing) {
+                        RecordingInfo(voice, voiceState, showHint = voiceLabel == null)
+                        // The labeled mic carries the state text itself; use the remaining space
+                        // between the timer and that pill instead of a second, truncated hint.
+                        if (voiceLabel != null) Spacer(Modifier.weight(1f))
+                    }
                     else {
                         leading?.invoke(this)
                         Spacer(Modifier.weight(1f))

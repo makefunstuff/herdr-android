@@ -80,7 +80,6 @@ import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 
 /** What the chat list shows: transcript items cut into turns, each turn's work folded under one header. */

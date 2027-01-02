@@ -101,7 +101,6 @@ import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.SessionMode
 import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.design.InfoLine
-import com.makefunstuff.herdr.ui.design.Led
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.NewLine
@@ -109,7 +108,6 @@ import com.makefunstuff.herdr.ui.design.NewestButton
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.RowDivider
-import com.makefunstuff.herdr.ui.design.StatusBadge
 import com.makefunstuff.herdr.ui.design.typingInShortWindow
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -560,8 +558,9 @@ private fun DetailPanel(title: String, onBack: () -> Unit, content: @Composable 
     BoardPanel(title, onDismiss = onBack, buttons = { PrimaryButton("Done", onClick = onBack) }) { content() }
 
 /**
- * Under the task chat's bar: its status, its pull request, what it last said of itself (a ready one's
- * checks and review, from its facts), and the one action it waits for, Merge, at the end.
+ * Under the task chat's bar: its pull request, what it last said of itself (a ready one's checks and
+ * review, from its facts), and the one action it waits for, Merge, at the end. The status itself is
+ * in the header's dot and word, shown once.
  */
 @Composable
 private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: () -> Unit, onPr: () -> Unit) {
@@ -572,11 +571,6 @@ private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: 
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = Space.screen, end = Space.screen, top = Space.xs, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Its status once: a Ready one says it with its Accept button, so only its light shows; every
-            // other state keeps its word because nothing else on the strip says it.
-            if (t.status == WorkStatus.Ready) Led(
-                t.status.color(), Modifier.semantics { contentDescription = "Ready" },
-            ) else if (t.status != WorkStatus.Work) StatusBadge(t.status.label, t.status.color())
             prNumberOf(t.pr)?.let { n ->
                 Spacer(Modifier.width(Space.s))
                 Row(

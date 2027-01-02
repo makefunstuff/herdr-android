@@ -66,7 +66,6 @@ import com.makefunstuff.herdr.ui.design.MenuRow
 import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SecondaryButton
-import com.makefunstuff.herdr.ui.design.StatusBadge
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -321,7 +320,7 @@ private fun ShpStrip(t: WorkTask, busy: String?, onMerge: () -> Unit) {
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.screen, vertical = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusBadge(t.status.label, t.status.color())
+            // The status itself is in the header's dot and word, shown once.
             Column(Modifier.weight(1f).padding(start = Space.s)) {
                 if (t.line.isNotEmpty()) Text(t.line, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (p != null || t.left != null) Row(verticalAlignment = Alignment.CenterVertically) {

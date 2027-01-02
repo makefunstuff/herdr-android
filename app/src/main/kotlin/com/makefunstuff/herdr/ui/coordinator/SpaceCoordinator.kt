@@ -97,6 +97,7 @@ import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
 import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.design.BarIcon
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.VoiceBar
 import com.makefunstuff.herdr.ui.design.VoiceBarActions
@@ -139,6 +140,7 @@ import com.makefunstuff.herdr.ui.images.LocalChatImages
 import com.makefunstuff.herdr.ui.images.MessageImages
 import com.makefunstuff.herdr.ui.images.rememberImageTray
 import com.makefunstuff.herdr.ui.theme.Herdr
+import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -354,7 +356,7 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         expanded = true, onDismissRequest = { chatMenu = false },
         title = space?.let(::spaceName) ?: "Assistant", subtitle = space?.where,
     ) {
-        MenuRow(ChatFind.PLACEHOLDER, HerdrIcons.Search, { chatMenu = false; find.open = true }, enabled = t != null)
+        MenuRow(ChatFind.PLACEHOLDER, HerdrIcons.Search, { chatMenu = false; mode = SessionMode.Chat; find.open = true }, enabled = t != null)
         MenuRow("Search everything", HerdrIcons.Search, { chatMenu = false; nav.navigate(Routes.search()) })
         if (overview?.artifacts != null && space != null) {
             MenuRow("Artifacts", HerdrIcons.LayoutDashboard, { chatMenu = false; nav.navigate(Routes.artifacts(machineId, space.id)) })
@@ -388,7 +390,7 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 SessionHeader(
                 title = space?.let(::spaceName) ?: "Assistant",
                 subtitle = ChatHeader.line("Assistant", space?.where, ChatHeader.machine(state.machine.label, machines.size)),
-                statusColor = if (state.online) Herdr.colors.done else Herdr.colors.off,
+                statusColor = if (state.online) Herdr.colors.done else Herdr.colors.idle,
                 statusWord = if (state.online) "Online" else "Offline",
                 onBack = { nav.popBackStack() },
                 onTitle = { nav.navigate(Routes.machine(machineId)) },
@@ -397,9 +399,6 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 moreLabel = "Chat actions",
                 actions = {
                     pilot.shown?.let { p -> AutopilotBarSwitch(p.on, enabled = state.online && board != null, onFlip = pilot.flip) }
-                    assistantTerminal?.let { pane ->
-                        BarIcon(HerdrIcons.SquareTerminal, "Terminal", { nav.navigate(Routes.terminal(machineId, pane)) })
-                    }
                 },
                 )
                 // The session modes this chat's data backs: the conversation (Chat), its folded tool
@@ -426,7 +425,8 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
     ) { padding ->
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
             pilot.shown?.takeIf { it.on && !typing }?.let { p -> AutopilotLine(p, onWrite = { nav.navigate(Routes.autopilot(machineId)) }) }
-            if (find.open) FindBar(find, earlier = t?.v2?.earlier?.takeIf { it }?.let {
+            // Find searches the chat's list, so it belongs to the Chat mode only.
+            if (find.open && mode == SessionMode.Chat) FindBar(find, earlier = t?.v2?.earlier?.takeIf { it }?.let {
                 {
                     scope.launch {
                         runCatching { board?.earlier(space?.id.orEmpty(), null) }.onFailure { find.loading = false; context.toast(it.message ?: "Couldn't read earlier") }
@@ -728,9 +728,9 @@ internal fun ChatItem(
 
 /** A turn's tool steps as one quiet line ("▸ Worked for 14m · 9 steps"); a tap shows the rows that say most. */
 @Composable
-internal fun StepsLine(s: SpaceChatItem.Steps) {
+internal fun StepsLine(s: SpaceChatItem.Steps, initialOpen: Boolean = false) {
     val c = Herdr.colors
-    var open by rememberSaveable(s.id) { mutableStateOf(false) }
+    var open by rememberSaveable(s.id) { mutableStateOf(initialOpen) }
     val head = listOfNotNull(
         s.millis?.let { "Worked for " + SpaceChat.took(it) } ?: "Working",
         if (s.steps == 1) "1 step" else "${s.steps} steps",
@@ -740,7 +740,7 @@ internal fun StepsLine(s: SpaceChatItem.Steps) {
         Modifier.fillMaxWidth().clickable(enabled = s.rows.isNotEmpty(), onClickLabel = if (open) "Fold the steps" else "Show the steps") { open = !open }
             .padding(horizontal = Space.xs, vertical = Space.xs),
     ) {
-        Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (open) HerdrIcons.ChevronDown else HerdrIcons.ChevronRight, null, Modifier.size(14.dp), tint = c.faint)
             Spacer(Modifier.width(Space.xs))
             Text(head, style = MaterialTheme.typography.labelMedium, color = if (s.failed > 0) c.red else c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -788,10 +788,13 @@ private fun Words(
                 }
             }
             Surface(
-                color = if (mine) c.card else Color.Transparent,
-                contentColor = c.text,
-                shape = BubbleShape,
-                border = if (mine && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
+                color = if (mine) (if (c.dark) c.hover else c.strong) else Color.Transparent,
+                contentColor = if (mine) (if (c.dark) c.text else c.card) else c.text,
+                shape = if (mine) RoundedCornerShape(
+                    topStart = Radius.l, topEnd = Radius.l,
+                    bottomStart = Radius.l, bottomEnd = 6.dp,
+                ) else BubbleShape,
+                border = if (mine && c.dark && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
                 modifier = Modifier.alpha(if (w.waiting) 0.72f else 1f).combinedClickable(
                     onClick = {}, onLongClick = when {
                         w.id.startsWith("cid:") -> null

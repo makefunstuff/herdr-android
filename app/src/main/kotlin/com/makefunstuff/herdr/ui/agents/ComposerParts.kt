@@ -1,7 +1,6 @@
 package com.makefunstuff.herdr.ui.agents
 
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.Canvas
 import com.makefunstuff.herdr.core.chat.VoiceNotes

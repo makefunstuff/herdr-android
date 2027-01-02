@@ -592,7 +592,13 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     title = heading,
                     subtitle = contextLine.ifEmpty { null },
                     statusColor = status.color(),
-                    statusWord = status.title(),
+                    statusWord = when {
+                        // A plain pane with no agent and no known state says nothing; an agent
+                        // with an unknown state shows its own label when it has one.
+                        agent == null && status == AgentStatus.Unknown -> null
+                        status == AgentStatus.Unknown -> agent?.statusLabel?.takeIf { it.isNotBlank() && it != "unknown" } ?: status.title()
+                        else -> status.title()
+                    },
                     onBack = if (inBubble) null else ({ nav.popBackStack() }),
                     onFleet = if (inBubble || inTab) null else ({
                         // Fleet opens the Spaces drawer; in a tab the header's own Spaces icon
@@ -612,10 +618,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     selected = sessionMode,
                     onSelect = { mode ->
                         sessionMode = mode
-                        // Term opens the pane's live terminal in one tap, the same way as the
-                        // screen's other terminal entries (in place on a wide window). The mode
+                        // Term opens the pane's live terminal in one tap, pushed over this screen
+                        // like the screen's other terminal entries, so Back returns here. The mode
                         // stays selected, so coming back lands on Term's in-session home.
-                        if (mode == SessionMode.Term) panes.open(nav, Routes.terminal(machineId, paneId))
+                        if (mode == SessionMode.Term) nav.navigate(Routes.terminal(machineId, paneId))
                     },
                     modifier = Modifier.padding(vertical = Space.s),
                 )

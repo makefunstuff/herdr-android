@@ -3,7 +3,6 @@ package com.makefunstuff.herdr.ui.terminal
 import com.makefunstuff.herdr.ui.change.ChangeScreenRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.RectangleShape
 
 import com.makefunstuff.herdr.core.terminal.LiveTerminal
 import com.makefunstuff.herdr.core.hc.HcTerminalStream

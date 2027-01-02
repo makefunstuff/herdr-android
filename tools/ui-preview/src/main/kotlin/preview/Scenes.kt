@@ -718,6 +718,17 @@ PATCH
     // above the steering console: steering chips that only fill the box, and the labeled
     // "Hold to steer" mic, all enabled while blocked.
     Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff") }),
+    // The labeled steering mic keeps its place and shows the recording state, with the same halo
+    // as the ordinary composer mic, while a question is waiting.
+    Scene("session-diff-voice-held", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f)
+    }),
+    Scene("session-diff-voice-tap", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); recordVoice("Hold to steer")
+    }),
+    Scene("session-diff-voice-cancel", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f, -2.5f to 0.6f)
+    }),
     // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
     Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),
     // Regression taps on the blocked Diff card: "No, tell it…" folds the card to its bar and

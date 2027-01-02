@@ -404,8 +404,8 @@ fun ComposeUiTest.hold(label: String, vararg points: Pair<Float, Float>) {
 }
 
 /** A voice message hands-free: TalkBack's "Record a voice message" on the composer's mic (a tap on it talks to type). */
-fun ComposeUiTest.recordVoice() {
-    val mic = node(hasContentDescription("Talk to type")).fetchSemanticsNode()
+fun ComposeUiTest.recordVoice(label: String = "Talk to type") {
+    val mic = node(hasContentDescription(label, substring = true)).fetchSemanticsNode()
     val action = mic.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.CustomActions) { null }.orEmpty()
         .firstOrNull { it.label == "Record a voice message" } ?: error("No “Record a voice message” on the mic")
     runOnUiThread { action.action() }

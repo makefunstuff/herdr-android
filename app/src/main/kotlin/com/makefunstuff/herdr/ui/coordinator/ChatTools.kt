@@ -344,7 +344,7 @@ fun SpaceStepsLedger(chat: List<SpaceChatItem>, modifier: Modifier = Modifier) {
             contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            items(steps, key = { it.id }) { StepsLine(it) }
+            items(steps, key = { it.id }) { StepsLine(it, initialOpen = true) }
         }
     }
 }

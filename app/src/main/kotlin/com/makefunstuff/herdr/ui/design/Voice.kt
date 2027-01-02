@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.makefunstuff.herdr.core.chat.Dictation
@@ -80,10 +82,29 @@ val VoiceRecorder.State.hearing: Boolean get() = this is VoiceRecorder.State.Rec
 fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false, label: String? = null) {
     val c = Herdr.colors
     val view = LocalView.current
+    val density = LocalDensity.current
     val rec = state as? VoiceRecorder.State.Recording
     val halo by animateDpAsState(if (rec != null) 32.dp + 14.dp * rec.level else 32.dp, tween(120), label = "halo")
     val pill = RoundedCornerShape(Radius.pill)
+    val labelStyle = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    // Size the labeled pill for its longest state, so recording words never truncate and the
+    // layout cannot move under a holding finger.
+    val labeledWidth = remember(label, density, measurer, labelStyle) {
+        if (label == null) 0.dp else {
+            val textWidth = listOf(label, "Let go to cancel", "Slide to cancel", "Tap to send")
+                .maxOf { with(density) { measurer.measure(it, labelStyle).size.width.toDp() } }
+            textWidth + 48.dp + Space.xs + Space.s * 2
+        }
+    }
+    val labelText = when {
+        rec == null -> label
+        rec.cancelling -> "Let go to cancel"
+        rec.held -> "Slide to cancel"
+        else -> "Tap to send"
+    }
     val description = when {
+        rec?.cancelling == true -> "Recording, let go to cancel"
         rec != null && rec.held -> "Recording, let go to send"
         rec != null -> "Send voice message"
         label != null -> label
@@ -91,7 +112,10 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         else -> "Record a voice message"
     }
     Box(
-        Modifier.then(if (label != null) Modifier.heightIn(min = 48.dp) else Modifier.size(48.dp)).clip(pill)
+        Modifier.then(
+            if (label != null) Modifier.heightIn(min = 48.dp).width(labeledWidth)
+            else Modifier.size(48.dp),
+        ).clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -127,12 +151,12 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         contentAlignment = Alignment.Center,
     ) {
         if (label != null) {
-            // Labeled: the pill keeps its width in every state (the tile swaps between the mic
-            // and the recording dot), so a holding finger's slide distance never sees a
-            // layout shift and cannot phantom-cancel the recording.
+            // Labeled: the measured pill keeps its width in every state. The tile swaps between
+            // the mic and the same haloed recording circle as the unlabeled mic.
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.s)) {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (rec != null) {
+                        Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
                         Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                             if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
                             else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
@@ -144,7 +168,14 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     }
                 }
                 Spacer(Modifier.width(Space.xs))
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) c.text else c.off)
+                Text(
+                    labelText.orEmpty(),
+                    style = labelStyle,
+                    color = if (rec?.cancelling == true) c.red else if (enabled) c.text else c.off,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         } else if (rec != null) {
             // How loud you are: a soft ring round the circle.
@@ -197,10 +228,11 @@ private const val LEVEL_BARS = 32
 /**
  * The left of the controls while it records: a pulsing red dot and how long you've spoken, then what
  * letting go does ("‹ Slide to cancel", "Let go to cancel" in red), or, for a tapped recording, an X
- * to cancel first. Ticks the [recorder] along ([VoiceRecorder.tick]).
+ * to cancel first. Ticks the [recorder] along ([VoiceRecorder.tick]). A labeled composer mic shows
+ * the same state in its pill, so [showHint] can leave that duplicate text out.
  */
 @Composable
-fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State) {
+fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State, showHint: Boolean = true) {
     val c = Herdr.colors
     val rec = state as? VoiceRecorder.State.Recording
     var now by remember { mutableLongStateOf(recorder.clock()) }
@@ -225,14 +257,16 @@ fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State) 
         rec.held -> "‹ Slide to cancel"
         else -> "Tap to send"
     }
-    if (hint != null) Text(
-        hint,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (rec?.cancelling == true) c.red else c.muted,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f).padding(horizontal = Space.m).semantics { liveRegion = LiveRegionMode.Polite },
-    ) else Spacer(Modifier.weight(1f))
+    if (showHint) {
+        if (hint != null) Text(
+            hint,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (rec?.cancelling == true) c.red else c.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = Space.m).semantics { liveRegion = LiveRegionMode.Polite },
+        ) else Spacer(Modifier.weight(1f))
+    }
 }
 
 /**
