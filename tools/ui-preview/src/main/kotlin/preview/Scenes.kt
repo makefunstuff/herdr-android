@@ -955,6 +955,37 @@ PATCH
         actions = { tapText("Start worktree immediately") },
     ),
 
+    // Dispatch interaction scenes (HERD-49 review-5 proof):
+    // - start-tray: a populated attachment tray with two screenshots waiting to upload.
+    // - start-dictate: the Dictate button starts dictation (microphone permission asked).
+    // - spaces-filter: tapping a host chip filters the drawer; tapping again clears the filter.
+    // - start-runner: runner chip selection and the startNow toggle state.
+    Scene(
+        "start-tray", route = Routes.start(DEVBOX, "Fix the login redirect"),
+        setup = {
+            home()
+            images["dispatch-$DEVBOX"] = listOf(
+                "login-redirect.png" to Demo.picture("board"),
+                "Screenshot_20261018_101230.png" to Demo.picture("board-light"),
+            )
+        },
+        actions = { tapExact("Agent now"); settle() },
+    ),
+    Scene(
+        "start-dictate", route = Routes.start(DEVBOX, "Add a last answered line"),
+        setup = { home() },
+        actions = { tapExact("Agent now"); settle(); tapLabel("Dictate") },
+    ),
+    Scene(
+        "spaces-filter", route = Routes.CHAT, setup = { real() },
+        actions = { settle(); tapLabel("Spaces"); settle(); tapText("devbox"); settle(); tapText("devbox") },
+    ),
+    Scene(
+        "start-runner", route = Routes.start(DEVBOX, "Run the flaky upload test"),
+        setup = { home() },
+        actions = { tapExact("Agent now"); settle() },
+    ),
+
     // On Shepherdr 3 each space has its own Assistant: herdr-android's chat with its tasks' news lines, a task's plan
     // headed by its task to approve, and a ready line with Accept; the home space's quiet one; one at work with your
     // message on its way and Shepherdr's working line; and a plan approved from here.
