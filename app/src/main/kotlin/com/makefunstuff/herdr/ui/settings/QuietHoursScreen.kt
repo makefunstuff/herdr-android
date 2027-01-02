@@ -99,9 +99,15 @@ fun QuietHoursScreen(nav: NavHostController) {
             )
 
             // Inline toggle card (Decision Deck Scope 3): quiet hours on/off at a glance.
+            // q.on = followPhone || schedule. Toggling off disables both; toggling on enables schedule.
             QuietCard(padded = true) {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { change { it.copy(schedule = !it.schedule) } },
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable {
+                        change { quiet ->
+                            if (quiet.on) quiet.copy(schedule = false, followPhone = false)
+                            else quiet.copy(schedule = true)
+                        }
+                    },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(HerdrIcons.Moon, null, tint = c.muted, modifier = Modifier.size(20.dp))

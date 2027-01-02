@@ -58,8 +58,11 @@ import com.makefunstuff.herdr.ui.board.ADD_THROUGH_COORDINATOR
 import com.makefunstuff.herdr.core.board.WorkSpace
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
+import com.makefunstuff.herdr.ui.common.rememberAttacher
+import com.makefunstuff.herdr.ui.common.rememberPhoneEars
 import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.design.BarIcon
+import com.makefunstuff.herdr.core.chat.Dictation
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.FieldLabel
 import com.makefunstuff.herdr.ui.design.HerdrChip
@@ -104,6 +107,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     var browsing by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var startNow by rememberSaveable { mutableStateOf(starts.startNow) }
+    // Runner: Claude, Codex, or Auto (let the machine decide).
+    var runner by rememberSaveable { mutableStateOf("Auto") }
 
     // Where each way can run: a board task on a machine with a board, an agent on any machine online.
     val online = hosts.filter { it.online && it.machine.enabled }
@@ -134,11 +139,30 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     }
     val agent = kind?.takeIf { kinds?.contains(it) == true } ?: mid?.let { starts.kinds[it] }?.takeIf { kinds?.contains(it) == true } ?: kinds?.firstOrNull()
 
+    // Screenshot attach: pick a screenshot, upload it, and name it in the brief.
+    val attach = session?.let { s ->
+        rememberAttacher(s, onAttached = { path ->
+            words = com.makefunstuff.herdr.core.host.Attachments.withMention(words, path)
+        })
+    }
+    // Dictate: talk to type into the brief field.
+    val phoneEars = rememberPhoneEars()
+    val dictation = remember(session, phoneEars) {
+        session?.let { s ->
+            Dictation(container.clock, scope) {
+                phoneEars.recogniser?.invoke()
+            }
+        }
+    }
+    var dictating by remember { mutableStateOf(false) }
+
     fun askCoordinator(s: HostSession, m: String, said: String, to: WorkSpace) {
         val (title, desc) = StartWork.task(said)
+        // When startNow is on, ask the coordinator to start the worktree immediately.
+        val brief = if (startNow) "$desc\n\nPlease start the worktree immediately." else desc
         busy = true
         scope.launch {
-            runCatching { s.awaitWorkBoard().addTask(to.id, title, desc) }
+            runCatching { s.awaitWorkBoard().addTask(to.id, title, brief) }
                 .onSuccess {
                     container.starts.started(m, null, board = true, startNow = startNow)
                     context.toast(it)
@@ -275,11 +299,38 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 Notice("None of the machines online has a work board. An agent now can start on any of them.")
             }
 
-            // Brief input field (no card wrapper to avoid double border).
-            HerdrField(
-                words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
-                placeholder = { Text("What should be done?") },
-            )
+            // Brief input field with attach and dictate buttons.
+            Row(verticalAlignment = Alignment.Top) {
+                HerdrField(
+                    words, { words = it }, modifier = Modifier.weight(1f).focusRequester(focus), minLines = 3,
+                    placeholder = { Text("What should be done?") },
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    // Screenshot attach button.
+                    BarIcon(
+                        HerdrIcons.Camera, "Attach screenshot",
+                        enabled = attach != null && !attach.uploading,
+                        onClick = { attach?.screenshot() },
+                    )
+                    // Dictate button.
+                    BarIcon(
+                        if (dictating) HerdrIcons.Square else HerdrIcons.Mic, 
+                        if (dictating) "Stop dictating" else "Dictate",
+                        enabled = dictation != null,
+                        onClick = {
+                            if (dictating) {
+                                dictation?.done()
+                                dictating = false
+                            } else {
+                                dictation?.start { said ->
+                                    words = if (words.isBlank()) said else "$words $said"
+                                }
+                                dictating = true
+                            }
+                        },
+                    )
+                }
+            }
 
             // How: board task vs agent now.
             FieldLabel("How")
@@ -289,6 +340,16 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 else "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk.",
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
             )
+
+            // Runner picker (agent mode only).
+            if (!board) {
+                FieldLabel("Runner")
+                SegmentedPills(
+                    listOf("Claude", "Codex", "Auto"),
+                    listOf("Claude", "Codex", "Auto").indexOf(runner).coerceAtLeast(0),
+                    { runner = listOf("Claude", "Codex", "Auto")[it] },
+                )
+            }
 
             // Space picker (board mode) or folder + agent picker (agent mode).
             if (host != null && v2) {
@@ -346,6 +407,8 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     )
                     HerdrSwitch(startNow)
                 }
+            } else if (board && host?.boardApi is com.makefunstuff.herdr.core.board.BoardApi.Shp) {
+                Notice("Immediate start isn't supported on simple-herdr-projects boards. The task is added to the board.", icon = HerdrIcons.Info)
             }
         }
 
@@ -422,4 +485,3 @@ private fun FolderBrowser(session: HostSession, start: String?, onDismiss: () ->
         }
     }
 }
-
