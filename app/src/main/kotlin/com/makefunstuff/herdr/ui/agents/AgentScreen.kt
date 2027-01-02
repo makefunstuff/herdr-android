@@ -1,5 +1,9 @@
 package com.makefunstuff.herdr.ui.agents
 
+import androidx.activity.compose.BackHandler
+import com.makefunstuff.herdr.core.chat.Dictation
+import com.makefunstuff.herdr.core.chat.VoiceRecorder
+import com.makefunstuff.herdr.core.code.FileDiff
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
@@ -26,20 +30,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import com.makefunstuff.herdr.ui.design.typingInShortWindow
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,6 +71,7 @@ import com.makefunstuff.herdr.Routes
 import com.makefunstuff.herdr.ui.code.CodeSpot
 import com.makefunstuff.herdr.bubble.BubbleChat
 import com.makefunstuff.herdr.bubble.LocalBubble
+import com.makefunstuff.herdr.ui.design.ComposerMic
 import com.makefunstuff.herdr.ui.common.rememberFloat
 import com.makefunstuff.herdr.core.api.AgentStatus
 import com.makefunstuff.herdr.core.chat.AgentChat
@@ -118,6 +135,7 @@ import com.makefunstuff.herdr.ui.spaces.TabMenuRows
 import com.makefunstuff.herdr.ui.spaces.rememberTabMenu
 import com.makefunstuff.herdr.core.board.TabMenus
 import com.makefunstuff.herdr.ui.theme.Herdr
+import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import com.makefunstuff.herdr.ui.theme.color
 import com.makefunstuff.herdr.ui.theme.title
@@ -545,6 +563,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
     // Diff and Steps render inline; Term navigates to the terminal and resets the mode on return.
     var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
+    BackHandler(enabled = sessionMode != SessionMode.Chat) {
+        sessionMode = SessionMode.Chat
+    }
     Scaffold(
         containerColor = Herdr.colors.ground,
         topBar = {
@@ -719,19 +740,62 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 NewestButton(stick, bottom)
             }
                 SessionMode.Diff -> {
-                    // Diff inspection view: show the agent's pending diff with a steer console.
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen)) {
-                        if (status == AgentStatus.Blocked) {
-                            Text("Diff inspection — pending changes available", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                    // Diff inspection: every file change the agent has made, with a steer console.
+                    val allDiffs = rows.flatMap { row ->
+                        when (row) {
+                            is ChatRow.Tools -> row.tools.flatMap { it.diffs }
+                            else -> emptyList()
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        if (allDiffs.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
+                                Text("No pending diff to inspect", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                            }
                         } else {
-                            Text("No pending diff to inspect", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                            LazyColumn(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
+                                verticalArrangement = Arrangement.spacedBy(Space.m),
+                            ) {
+                                items(allDiffs, key = { it.path }) { diff ->
+                                    EditDiff(diff, key = diff.path)
+                                }
+                            }
+                            // Voice-first steering console: type or hold mic to steer the next edit.
+                            SteeringConsole(
+                                onSend = ::send,
+                                sending = sending,
+                                voice = voice.recorder,
+                                dictation = voice.dictation,
+                            )
                         }
                     }
                 }
                 SessionMode.Steps -> {
-                    // Steps ledger view.
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen)) {
-                        Text("Steps ledger", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                    // Steps ledger: every tool call the agent has made, with its state.
+                    val allTools = rows.flatMap { row ->
+                        when (row) {
+                            is ChatRow.Tools -> row.tools
+                            else -> emptyList()
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth()) {
+                        if (allTools.isEmpty()) {
+                            Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
+                                Text("No steps yet", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                            }
+                        } else {
+                            LazyColumn(
+                                Modifier.weight(1f).fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
+                                verticalArrangement = Arrangement.spacedBy(Space.xs),
+                            ) {
+                                items(allTools, key = { it.id }) { tool ->
+                                    StepLedgerRow(tool)
+                                }
+                            }
+                        }
                     }
                 }
                 SessionMode.Term -> {
@@ -922,4 +986,109 @@ private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<
         fxSubs(s.agents, depth + 1, out)
     }
     return out
+}
+
+/**
+ * The Voice-First Steering Console: a rounded input where you type or hold the mic to steer the
+ * agent's next edit while inspecting a diff. As the Decision Deck's steer bar.
+ */
+@Composable
+private fun SteeringConsole(
+    onSend: (String) -> Unit,
+    sending: Boolean,
+    voice: VoiceRecorder?,
+    dictation: Dictation?,
+    modifier: Modifier = Modifier,
+) {
+    val c = Herdr.colors
+    var text by rememberSaveable { mutableStateOf("") }
+    Surface(
+        color = c.card,
+        shape = RoundedCornerShape(Radius.l),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.s),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = Space.m, end = Space.xs, top = Space.xs, bottom = Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("Steer the next edit…", style = MaterialTheme.typography.bodyMedium, color = c.muted) },
+                modifier = Modifier.weight(1f),
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.text),
+                maxLines = 3,
+            )
+            Spacer(Modifier.width(Space.xs))
+            if (voice != null) {
+                ComposerMic(voice, voice.state.collectAsState().value, enabled = !sending)
+            }
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(Radius.pill))
+                    .background(if (text.isBlank() || sending) c.faint else c.primary)
+                    .clickable(enabled = text.isNotBlank() && !sending, role = Role.Button) {
+                        onSend(text)
+                        text = ""
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    HerdrIcons.Send, null,
+                    tint = if (text.isBlank() || sending) c.muted else c.onPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+/** One step in the ledger: the tool's name, its state, and a one-line summary. */
+@Composable
+private fun StepLedgerRow(tool: ChatItem.Tool) {
+    val c = Herdr.colors
+    val stateColor = when (tool.state) {
+        com.makefunstuff.herdr.core.chat.ToolState.Failed -> c.red
+        com.makefunstuff.herdr.core.chat.ToolState.Running -> c.working
+        com.makefunstuff.herdr.core.chat.ToolState.Done -> c.done
+    }
+    val stateWord = when (tool.state) {
+        com.makefunstuff.herdr.core.chat.ToolState.Failed -> "failed"
+        com.makefunstuff.herdr.core.chat.ToolState.Running -> "running"
+        com.makefunstuff.herdr.core.chat.ToolState.Done -> "done"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(Radius.m))
+            .background(c.card)
+            .padding(horizontal = Space.m, vertical = Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
+        Spacer(Modifier.width(Space.s))
+        Column(Modifier.weight(1f)) {
+            Text(
+                tool.name,
+                style = MaterialTheme.typography.labelLarge,
+                color = c.strong,
+            )
+            Text(
+                tool.summary.lineSequence().firstOrNull().orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            stateWord,
+            style = MaterialTheme.typography.labelSmall,
+            color = stateColor,
+        )
+    }
 }
