@@ -786,21 +786,23 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     // "No, tell it…" option routes through refuseAndTell (the denial goes first,
                     // then the words as the next prompt); with no such option the words stay in
                     // the box — never typed into the agent's menu, where Enter would pick the
-                    // highlighted option by accident.
+                    // highlighted option by accident. The box clears only when nothing was typed
+                    // since the send, so later edits survive.
                     fun sendSteering(text: String) {
                         val trimmed = text.trim()
                         if (trimmed.isBlank()) return
+                        val clearIfUnchanged = { if (steeringDraft == text) steeringDraft = "" }
                         if (status == AgentStatus.Blocked) {
                             val asked = prompt
                             val tellIndex = asked?.options?.indices?.firstOrNull { asked.role(it) == OptionRole.TellInstead }
                             if (asked != null && tellIndex != null) {
                                 telling = Telling(asked, tellIndex)
-                                send(trimmed, onSent = { steeringDraft = "" })
+                                send(trimmed, onSent = clearIfUnchanged)
                             } else {
                                 context.toast("Answer the agent's question first. Your steering stays here.")
                             }
                         } else {
-                            send(trimmed, onSent = { steeringDraft = "" })
+                            send(trimmed, onSent = clearIfUnchanged)
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -827,15 +829,19 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                     prompt, state.screen, answering = answering,
                                     alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
                                     onPress = ::press,
+                                    runNow = true,
                                 )
                             }
-                            // Quick steering replies, for an empty box while no question waits.
-                            if (replies.on && replies.shown.isNotEmpty() && agent != null && steeringDraft.isEmpty() && status != AgentStatus.Blocked && !typing) {
-                                QuickReplyRow(replies.shown, onReply = ::sendSteering, onEdit = null)
+                            // Quick steering replies, even while a question waits: one tap puts the
+                            // words in the box — never sent straight into the agent's menu. Send
+                            // routes them through sendSteering's guarded path.
+                            if (replies.on && replies.shown.isNotEmpty() && agent != null && steeringDraft.isEmpty() && !typing) {
+                                QuickReplyRow(replies.shown, onReply = { steeringDraft = it }, onEdit = null)
                             }
                             // Voice-first steering console: reuse ChatComposer for the full
                             // voice/dictation lifecycle. Enabled while blocked too — sendSteering
-                            // routes the words safely instead of typing into the menu.
+                            // routes the words safely instead of typing into the menu. The mic is
+                            // labeled, so holding it to steer is discoverable.
                             ChatComposer(
                                 draft = steeringDraft,
                                 onDraft = { steeringDraft = it },
@@ -844,6 +850,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                 sending = sending,
                                 voice = voice.recorder,
                                 dictation = voice.dictation,
+                                voiceLabel = "Hold to steer",
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.s),
                             )
                         }
@@ -1102,9 +1109,9 @@ private fun StepLedgerRow(tool: ChatItem.Tool, line: ToolLine?) {
         val added = line?.added
         val removed = line?.removed
         if (added != null && removed != null) {
-            Spacer(Modifier.width(Space.s))
+            Spacer(Modifier.width(Space.m))
             AddedRemoved(added, removed)
-            Spacer(Modifier.width(Space.s))
+            Spacer(Modifier.width(Space.m))
         }
         Text(
             stateWord,

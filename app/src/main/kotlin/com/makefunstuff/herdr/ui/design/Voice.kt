@@ -73,10 +73,11 @@ val VoiceRecorder.State.hearing: Boolean get() = this is VoiceRecorder.State.Rec
  * sends. Where it [talks] (to type), a quick tap is that instead ([VoiceRecorder.tap]), and TalkBack
  * offers the hands-free voice message as an action. Idle it is a dim glyph like the attach button;
  * recording, a red circle that swells with your voice (a square in it while a tap's recording waits
- * for the next tap). One place for both, so a holding finger never loses it.
+ * for the next tap). One place for both, so a holding finger never loses it. [label] widens the idle
+ * mic into a labeled pill (the steering console's "Hold to steer"), with the same hold lifecycle.
  */
 @Composable
-fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false) {
+fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false, label: String? = null) {
     val c = Herdr.colors
     val view = LocalView.current
     val rec = state as? VoiceRecorder.State.Recording
@@ -85,11 +86,12 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
     val description = when {
         rec != null && rec.held -> "Recording, let go to send"
         rec != null -> "Send voice message"
+        label != null -> label
         talks -> "Talk to type"
         else -> "Record a voice message"
     }
     Box(
-        Modifier.size(48.dp).clip(pill)
+        Modifier.then(if (label != null && rec == null) Modifier.heightIn(min = 48.dp) else Modifier.size(48.dp)).clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -130,6 +132,15 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
             Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                 if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
                 else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
+            }
+        } else if (label != null) {
+            // Idle and labeled: the mic tile and its words in one wide pill.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.s)) {
+                Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
+                    Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(Space.xs))
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) c.text else c.off)
             }
         } else {
             // Idle: a quiet hover tile with the mic glyph.

@@ -96,6 +96,9 @@ fun PromptCard(
     onPress: (PromptPress) -> Unit,
     modifier: Modifier = Modifier,
     onInspectDiff: (() -> Unit)? = null,
+    /** Labels the direct one-time approval "Run now" (the steering console); the press path and
+     * its guards are unchanged. Only an unambiguous single-use Yes gets the Approval card. */
+    runNow: Boolean = false,
 ) {
     val c = Herdr.colors
     val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.l)
@@ -166,7 +169,7 @@ fun PromptCard(
                 Text(prompt.question, style = MaterialTheme.typography.bodyLarge, color = c.strong)
                 Details(prompt.details)
             }
-            if (approval(prompt)) Approval(prompt, answering, alwaysGuarded, onPress)
+            if (approval(prompt)) Approval(prompt, answering, alwaysGuarded, onPress, runNow)
             else Options(prompt, answering, onPress)
         }
     }
@@ -258,7 +261,7 @@ private fun Details(lines: List<String>) {
  * Cancel). Each is a 48dp button; long labels take two lines.
  */
 @Composable
-private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolean, onPress: (PromptPress) -> Unit) {
+private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolean, onPress: (PromptPress) -> Unit, runNow: Boolean = false) {
     val yes = p.directApproveIndex!!
     val always = p.options.indices.filter { it != yes && p.role(it) == OptionRole.Always }
     val rest = p.options.indices.filter { it != yes && it !in always }
@@ -266,7 +269,7 @@ private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolea
     Column(Modifier.padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.s)) {
         ButtonRow {
             PrimaryButton(onClick = { onPress(PromptPress.Option(yes)) }, modifier = Modifier.weight(1f), enabled = !answering, contentPadding = Tight) {
-                Icon(HerdrIcons.Check, null, Modifier.size(16.dp)); Label(p.shortLabel(yes))
+                Icon(HerdrIcons.Check, null, Modifier.size(16.dp)); Label(if (runNow) "Run now" else p.shortLabel(yes))
             }
             always.forEach { i ->
                 SecondaryButton(

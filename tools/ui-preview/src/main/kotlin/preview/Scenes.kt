@@ -715,8 +715,11 @@ PATCH
     Scene("session-diff", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Diff") }),
     Scene("session-steps", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Steps") }),
     // While the agent waits on a question, Diff keeps its card (Run now and the guarded choices)
-    // above the steering console, which stays enabled and routes its words safely.
-    Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), actions = { tapExact("Diff") }),
+    // above the steering console: steering chips that only fill the box, and the labeled
+    // "Hold to steer" mic, all enabled while blocked.
+    Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff") }),
+    // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
+    Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),
     // A shell with no agent yet: both ledgers are empty, the steering console is still there.
     Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
     Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),

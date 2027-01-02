@@ -130,6 +130,7 @@ val ReplyBubbleShape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius
  * you are ([RecordingLevels]) and the left of the controls to the time and how to cancel
  * ([RecordingInfo]); Send then sends the recording, as letting go of the mic does. The draft stays as
  * it was. A refused microphone, or a recording that failed, says so over the card ([MicNotice]).
+ * [voiceLabel] widens the idle mic into a labeled pill (the steering console's "Hold to steer").
  */
 @Composable
 fun ChatComposer(
@@ -155,6 +156,7 @@ fun ChatComposer(
     completion: (@Composable (query: Completions.Query, accept: (String) -> Unit) -> Unit)? = null,
     voice: VoiceRecorder? = null,
     dictation: Dictation? = null,
+    voiceLabel: String? = null,
 ) {
     val c = Herdr.colors
     val view = LocalView.current
@@ -345,7 +347,7 @@ fun ChatComposer(
                     // While it hears, the row is the recording's (its time and what letting go does).
                     if (!hearing) trailing?.invoke(this)
                     // Always in this place, so a finger holding it through every state keeps it.
-                    if (voice != null && !dictating) ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null)
+                    if (voice != null && !dictating) ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
                     when {
                         dictState is Dictation.State.Writing -> ComposerAction(ComposerActionKind.Writing, "Writing it down…", enabled = false, onClick = {})
                         dictating -> ComposerAction(ComposerActionKind.Done, "Done: put it in the box", enabled = true, onClick = ::send)
