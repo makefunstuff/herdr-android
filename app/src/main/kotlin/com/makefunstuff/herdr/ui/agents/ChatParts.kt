@@ -411,10 +411,19 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
     var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
     val c = Herdr.colors
     val pillShape = RoundedCornerShape(Radius.pill)
-    val firstTool = tools.first()
-    val summary = lines[firstTool.id]?.text
-        ?: firstTool.summary.lineSequence().firstOrNull().orEmpty()
+    // Summarize the relevant step: a failed or running one first, else the latest.
+    val relevant = tools.firstOrNull { it.state == ToolState.Failed }
+        ?: tools.firstOrNull { it.state == ToolState.Running }
+        ?: tools.lastOrNull()
+        ?: tools.first()
+    val summary = lines[relevant.id]?.text
+        ?: relevant.summary.lineSequence().firstOrNull().orEmpty()
     val stepWord = if (tools.size == 1) "1 step" else "${tools.size} steps"
+    val stateWord = when {
+        tools.any { it.state == ToolState.Failed } -> "failed"
+        tools.any { it.state == ToolState.Running } -> "running"
+        else -> "done"
+    }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         // The header pill: a status dot, the step count and summary, and a chevron.
         Row(
@@ -428,7 +437,7 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
                     onClick = { showAll = !showAll },
                 )
                 .padding(horizontal = Space.m, vertical = Space.s)
-                .semantics { contentDescription = "$stepWord: $summary" },
+                .semantics { contentDescription = "$stepWord $stateWord: $summary" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val stateColor = when {
