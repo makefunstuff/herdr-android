@@ -321,12 +321,15 @@ private fun LimitMeter(l: UsageLimit, now: Long, zone: ZoneId) {
     val reset = l.resets?.let { "resets ${UsageWords.at(it, now, zone)}" }
         ?: l.wasReset?.let { "reset at ${UsageWords.at(it, now, zone)}" }
         ?: if (l.window != null) "rolling" else null
+    val segments = 10
+    val clamped = l.percent.coerceIn(0.0, 100.0)
+    val filledSegments = (clamped / 100.0 * segments).toInt().coerceAtLeast(if (clamped > 0) 1 else 0)
     Column(Modifier.fillMaxWidth().padding(vertical = Space.xs).semantics(mergeDescendants = true) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(l.name, style = MaterialTheme.typography.bodySmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(Space.s))
             Text(
-                "${UsageRules.percent(l.percent)}%",
+                UsageRules.percent(l.percent),
                 style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1,
             )
         }
@@ -337,8 +340,13 @@ private fun LimitMeter(l: UsageLimit, now: Long, zone: ZoneId) {
                 modifier = Modifier.padding(bottom = 2.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)) {
-            Box(Modifier.fillMaxWidth((l.percent / 100).toFloat().coerceIn(0.01f, 1f)).height(6.dp).clip(HerdrShapes.Pill).background(color))
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(segments) { i ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(HerdrShapes.Pill)
+                        .background(if (i < filledSegments) color else c.hover)
+                )
+            }
         }
     }
 }

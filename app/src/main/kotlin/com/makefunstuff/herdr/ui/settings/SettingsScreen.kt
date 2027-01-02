@@ -46,6 +46,7 @@ import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
 import com.makefunstuff.herdr.core.push.QuietHours
 import com.makefunstuff.herdr.core.usage.UsageLimit
+import com.makefunstuff.herdr.core.usage.UsageReport
 import com.makefunstuff.herdr.core.usage.UsageRules
 import com.makefunstuff.herdr.data.IdentityStore
 import com.makefunstuff.herdr.data.UsageStore
@@ -94,6 +95,7 @@ fun SettingsScreen(nav: NavHostController) {
             MachinesLimitsSection(
                 hosts = hosts,
                 usageLatest = usageLatest,
+                usageStore = container.usage,
                 quiet = pushState.quiet,
                 notificationsOn = pushState.on,
                 onMachine = { nav.navigate(Routes.machine(it)) },
@@ -101,7 +103,11 @@ fun SettingsScreen(nav: NavHostController) {
                 onReconnect = { machineId -> container.hosts.session(machineId)?.retry() },
                 onQuietHours = { nav.navigate(Routes.QUIET) },
                 onToggleQuiet = { on ->
-                    container.push.change { it.copy(quiet = it.quiet.copy(schedule = on)) }
+                    container.push.change { push ->
+                        val q = push.quiet
+                        if (on) push.copy(quiet = q.copy(schedule = true))
+                        else push.copy(quiet = q.copy(schedule = false, followPhone = false))
+                    }
                 },
                 onAddMachine = { nav.navigate(Routes.edit()) },
             )
@@ -171,7 +177,6 @@ fun SettingsScreen(nav: NavHostController) {
                     )
                 }
             }
-            AddMachineButton(onClick = { nav.navigate(Routes.edit()) })
         }
     }
 
@@ -191,6 +196,7 @@ fun SettingsScreen(nav: NavHostController) {
 private fun MachinesLimitsSection(
     hosts: List<HostState>,
     usageLatest: Map<String, UsageStore.Entry>,
+    usageStore: UsageStore,
     quiet: QuietHours,
     notificationsOn: Boolean,
     onMachine: (String) -> Unit,
@@ -202,6 +208,7 @@ private fun MachinesLimitsSection(
 ) {
     val c = Herdr.colors
     val onlineCount = hosts.count { it.online }
+    val now = usageStore.nowSeconds()
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
         Text(
@@ -214,6 +221,7 @@ private fun MachinesLimitsSection(
         PlanUsageCard(
             hosts = hosts,
             usageLatest = usageLatest,
+            now = now,
             onUsage = onUsage,
         )
 
@@ -240,40 +248,35 @@ private fun MachinesLimitsSection(
 private fun PlanUsageCard(
     hosts: List<HostState>,
     usageLatest: Map<String, UsageStore.Entry>,
+    now: Long,
     onUsage: (String) -> Unit,
 ) {
     val c = Herdr.colors
-    val allLimits = usageLatest.values.flatMap { entry ->
+    // Collect all limits with their machine ID so we can open the correct machine's usage.
+    data class LimitWithOwner(val machineId: String, val providerName: String, val limit: UsageLimit)
+    val allLimits = usageLatest.entries.flatMap { (machineId, entry) ->
         entry.report.providers.flatMap { p ->
-            p.limits.map { limit -> Pair(p.short, limit) }
+            p.limits.map { limit -> LimitWithOwner(machineId, p.short, limit.at(now)) }
         }
-    }.sortedByDescending { it.second.percent }.take(3)
+    }.sortedByDescending { it.limit.percent }.take(3)
 
-    val tightestReset = allLimits.firstOrNull()?.second?.resets
-    val firstMachineId = hosts.firstOrNull()?.machine?.id
+    val tightestReset = allLimits.firstOrNull()?.limit?.resets
 
-    QuietCard(
-        padded = true,
-        onClick = firstMachineId?.let { { onUsage(it) } },
-        onClickLabel = "Open usage and limits",
-    ) {
+    QuietCard(padded = true) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.s))
                 Text("Plan usage", style = MaterialTheme.typography.titleMedium, color = c.strong, modifier = Modifier.weight(1f))
-                if (tightestReset != null) {
-                    val now = System.currentTimeMillis() / 1000
+                if (tightestReset != null && tightestReset > now) {
                     val remaining = tightestReset - now
-                    if (remaining > 0) {
-                        val hours = remaining / 3600
-                        val mins = (remaining % 3600) / 60
-                        Text(
-                            "Resets in ${hours}h ${mins}m",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                        )
-                    }
+                    val hours = remaining / 3600
+                    val mins = (remaining % 3600) / 60
+                    Text(
+                        "Resets in ${hours}h ${mins}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.muted,
+                    )
                 }
             }
             if (allLimits.isEmpty()) {
@@ -283,44 +286,62 @@ private fun PlanUsageCard(
                     color = c.muted,
                 )
             } else {
-                allLimits.forEach { (providerName, limit) ->
-                    SegmentedLimitMeter(providerName, limit)
-                }            }
+                allLimits.forEach { (machineId, providerName, limit) ->
+                    SegmentedLimitMeter(
+                        label = "$providerName · ${limit.name}",
+                        percent = limit.percent,
+                        onClick = { onUsage(machineId) },
+                    )
+                }
+            }
         }
     }
 }
 
-/** A segmented horizontal progress meter for one limit. */
+/** A segmented horizontal progress meter: 10 segments, filled proportionally to percent. */
 @Composable
-private fun SegmentedLimitMeter(providerName: String, limit: UsageLimit) {
+private fun SegmentedLimitMeter(
+    label: String,
+    percent: Double,
+    onClick: (() -> Unit)? = null,
+) {
     val c = Herdr.colors
-    val percent = limit.percent.coerceIn(0.0, 100.0)
-    val color = when (UsageRules.level(limit.percent)) {
+    val clamped = percent.coerceIn(0.0, 100.0)
+    val color = when (UsageRules.level(percent)) {
         100 -> c.red
         95, 80 -> c.notice
         else -> c.accent
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val segments = 10
+    val filledSegments = (clamped / 100.0 * segments).toInt().coerceAtLeast(if (clamped > 0) 1 else 0)
+
+    Column(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                providerName,
+                label,
                 style = MaterialTheme.typography.bodySmall,
                 color = c.text,
                 modifier = Modifier.weight(1f),
+                maxLines = 1,
             )
             Text(
-                "${UsageRules.percent(limit.percent)}%",
+                UsageRules.percent(percent),
                 style = MaterialTheme.typography.labelMedium,
                 color = color,
             )
         }
-        Box(
-            Modifier.fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)
-        ) {
-            Box(
-                Modifier.fillMaxWidth((percent / 100).toFloat().coerceAtLeast(0.01f))
-                    .height(6.dp).clip(HerdrShapes.Pill).background(color)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(segments) { i ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(HerdrShapes.Pill)
+                        .background(if (i < filledSegments) color else c.hover)
+                )
+            }
         }
     }
 }
@@ -460,14 +481,13 @@ private fun QuietHoursToggleCard(
                 }
                 HerdrSwitch(quiet.on)
             }
-            if (quiet.on) {
-                Text(
-                    "Only wake on approvals. Tap to adjust schedule.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.muted,
-                    modifier = Modifier.clickable(onClick = onOpenSettings),
-                )
-            }
+            // Always show a link to detailed settings, even when off.
+            Text(
+                "Tap to adjust schedule and rules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.muted,
+                modifier = Modifier.clickable(onClick = onOpenSettings),
+            )
         }
     }
 }

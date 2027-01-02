@@ -423,12 +423,14 @@ private fun LayoutMap(layout: TabLayout, snap: SessionSnapshot, modifier: Modifi
 @Composable
 private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.UsageReport, onOpenUsage: () -> Unit) {
     val c = Herdr.colors
+    val container = LocalContainer.current
+    val now = container.usage.nowSeconds()
     val allLimits = report.providers.flatMap { p ->
-        p.limits.map { limit -> Pair(p.short, limit) }
-    }.sortedByDescending { it.second.percent }.take(3)
+        p.limits.map { limit -> Triple(p.short, limit.name, limit.at(now)) }
+    }.sortedByDescending { it.third.percent }.take(3)
     if (allLimits.isEmpty()) return
 
-    val tightestReset = allLimits.firstOrNull()?.second?.resets
+    val tightestReset = allLimits.firstOrNull()?.third?.resets
 
     QuietCard(padded = true, onClick = onOpenUsage, onClickLabel = "Open usage and limits") {
         Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -436,30 +438,27 @@ private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.Usage
                 Icon(HerdrIcons.Gauge, null, tint = c.muted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Space.s))
                 Text("Plan usage", style = MaterialTheme.typography.titleMedium, color = c.strong, modifier = Modifier.weight(1f))
-                if (tightestReset != null) {
-                    val now = System.currentTimeMillis() / 1000
+                if (tightestReset != null && tightestReset > now) {
                     val remaining = tightestReset - now
-                    if (remaining > 0) {
-                        val hours = remaining / 3600
-                        val mins = (remaining % 3600) / 60
-                        Text(
-                            "Resets in ${hours}h ${mins}m",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                        )
-                    }
+                    val hours = remaining / 3600
+                    val mins = (remaining % 3600) / 60
+                    Text(
+                        "Resets in ${hours}h ${mins}m",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.muted,
+                    )
                 }
             }
-            allLimits.forEach { (providerName, limit) ->
-                MachineLimitMeter(providerName, limit)
+            allLimits.forEach { (providerName, limitName, limit) ->
+                MachineLimitMeter("$providerName · $limitName", limit)
             }
         }
     }
 }
 
-/** A segmented horizontal progress meter for one limit. */
+/** A segmented horizontal progress meter: 10 segments, filled proportionally to percent. */
 @Composable
-private fun MachineLimitMeter(providerName: String, limit: com.makefunstuff.herdr.core.usage.UsageLimit) {
+private fun MachineLimitMeter(label: String, limit: com.makefunstuff.herdr.core.usage.UsageLimit) {
     val c = Herdr.colors
     val percent = limit.percent.coerceIn(0.0, 100.0)
     val color = when (com.makefunstuff.herdr.core.usage.UsageRules.level(limit.percent)) {
@@ -467,27 +466,31 @@ private fun MachineLimitMeter(providerName: String, limit: com.makefunstuff.herd
         95, 80 -> c.notice
         else -> c.accent
     }
+    val segments = 10
+    val filledSegments = (percent / 100.0 * segments).toInt().coerceAtLeast(if (percent > 0) 1 else 0)
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                providerName,
+                label,
                 style = MaterialTheme.typography.bodySmall,
                 color = c.text,
                 modifier = Modifier.weight(1f),
+                maxLines = 1,
             )
             Text(
-                "${com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent)}%",
+                com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent),
                 style = MaterialTheme.typography.labelMedium,
                 color = color,
             )
         }
-        Box(
-            Modifier.fillMaxWidth().height(6.dp).clip(HerdrShapes.Pill).background(c.hover)
-        ) {
-            Box(
-                Modifier.fillMaxWidth((percent / 100).toFloat().coerceAtLeast(0.01f))
-                    .height(6.dp).clip(HerdrShapes.Pill).background(color)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            repeat(segments) { i ->
+                Box(
+                    Modifier.weight(1f).height(6.dp).clip(HerdrShapes.Pill)
+                        .background(if (i < filledSegments) color else c.hover)
+                )
+            }
         }
     }
 }
