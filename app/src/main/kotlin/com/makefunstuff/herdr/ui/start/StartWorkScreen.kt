@@ -11,19 +11,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -133,7 +125,6 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         clearTrays()
         if (nav.currentBackStackEntry?.destination?.route == Routes.START) nav.popBackStack()
     }
-    BackHandler { dismiss() }
 
     // Where each way can run: a board task on a machine with a board, an agent on any machine online.
     val online = hosts.filter { it.online && it.machine.enabled }
@@ -339,6 +330,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     }
 
     val focus = remember { FocusRequester() }
+    var focusRequested by rememberSaveable { mutableStateOf(false) }
     val c = Herdr.colors
     // The browser opens beside the folder chosen (in the folder it is in), else at home.
     val near = place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let { Folder(it.trimEnd('/'), emptyList()).parent }
@@ -348,7 +340,15 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             if (browsing) browsing = false else dismiss()
         },
         confirmDismiss = !busy && !browsing,
+        shouldDismissOnBackPress = false,
     ) label@ {
+        BackHandler {
+            when {
+                browsing -> browsing = false
+                busy -> { /* do nothing while sending */ }
+                else -> dismiss()
+            }
+        }
         if (browsing && session != null) {
             FolderBrowser(session, start = near, onDismiss = { browsing = false }) {
                 browsing = false
@@ -417,7 +417,12 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     placeholder = { Text("What should be done?") },
                     enabled = !fullyLocked,
                 )
-                LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
+                LaunchedEffect(Unit) {
+                    if (!focusRequested && text.isEmpty()) {
+                        focusRequested = true
+                        runCatching { focus.requestFocus() }
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     // Screenshot attach button with visible label.
                     Row(
@@ -642,10 +647,13 @@ private fun FolderBrowser(session: HostSession, start: String?, onDismiss: () ->
         val l = listing
         when {
             l == null -> LoadingState("Reading ${at ?: "the home folder"}")
-            l.isFailure -> ErrorMessage(l.exceptionOrNull()?.message ?: "The machine didn't answer")
+            l.isFailure -> ErrorMessage(
+                l.exceptionOrNull()?.message ?: "The machine didn't answer",
+                Modifier.padding(horizontal = Space.xl),
+            )
             f == null -> {
-                ErrorMessage("Couldn't open ${at ?: "the home folder"}")
-                if (at != null) QuietButton(onClick = { at = null }) { Text("Open the home folder") }
+                ErrorMessage("Couldn't open ${at ?: "the home folder"}", Modifier.padding(horizontal = Space.xl))
+                if (at != null) QuietButton(onClick = { at = null }, modifier = Modifier.padding(horizontal = Space.xl)) { Text("Open the home folder") }
             }
             else -> {
                 Text(f.path, style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted, modifier = Modifier.padding(horizontal = Space.xl))

@@ -57,6 +57,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -218,6 +219,7 @@ fun HerdrDialog(
 fun HerdrSheet(
     onDismissRequest: () -> Unit,
     confirmDismiss: Boolean = true,
+    shouldDismissOnBackPress: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val allow by androidx.compose.runtime.rememberUpdatedState(confirmDismiss)
@@ -235,6 +237,7 @@ fun HerdrSheet(
         contentColor = Herdr.colors.text,
         tonalElevation = 0.dp,
         scrimColor = Herdr.colors.scrim,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = shouldDismissOnBackPress),
         dragHandle = {
             // The sheet's top edge is its amber frame; the handle a short dim bar under it.
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

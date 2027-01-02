@@ -467,7 +467,7 @@ private fun HostRow(
             )
         }
         if (!host.online && host.machine.enabled) {
-            QuietButton(onClick = onReconnect, modifier = Modifier.heightIn(min = 36.dp)) {
+            QuietButton(onClick = onReconnect, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text("Reconnect", style = MaterialTheme.typography.labelMedium)
             }
         } else {
