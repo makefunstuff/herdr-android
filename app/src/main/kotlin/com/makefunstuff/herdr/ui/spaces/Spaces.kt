@@ -313,10 +313,13 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                 }
             }
 
-            // Remaining spaces (not blocked/working/ready/questions) - compact list at the bottom.
-            val remaining = visible.filter { (_, slot) ->
-                slot.status == null && slot.agents.isEmpty() && slot.board?.needsYou != true && slot.board?.asks != true
-            }
+            // Remaining spaces: all visible spaces not shown in blocked/working/ready/questions.
+            // Includes Done/Idle/Unknown agents and all ready/questions beyond the first.
+            val shownKeys = blocked.map { it.second.key }.toSet() +
+                working.map { it.second.key }.toSet() +
+                ready.take(1).map { it.second.key }.toSet() +
+                questions.take(1).map { it.second.key }.toSet()
+            val remaining = visible.filter { (_, slot) -> slot.key !in shownKeys }
             if (remaining.isNotEmpty()) {
                 item(key = "remaining-header") {
                     Text(

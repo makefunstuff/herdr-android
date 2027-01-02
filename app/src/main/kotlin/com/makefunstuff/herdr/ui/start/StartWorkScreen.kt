@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -64,6 +65,7 @@ import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.rememberAttacher
 import com.makefunstuff.herdr.ui.common.rememberPhoneEars
 import com.makefunstuff.herdr.ui.common.toast
+import com.makefunstuff.herdr.ui.images.rememberImageTray
 import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.FieldLabel
@@ -146,12 +148,19 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         else -> installedKinds.firstOrNull()
     }
 
-    // Screenshot attach: keyed by session machine id so switching hosts recreates it.
-    val attach = if (session != null) {
-        rememberAttacher(session, onAttached = { path ->
-            words = com.makefunstuff.herdr.core.host.Attachments.withMention(words, path)
-        })
+    // Screenshot attach: use rememberImageTray for proper upload handling, keyed by session machine id.
+    val draftKey = "dispatch-${mid ?: "none"}"
+    val attachState = if (session != null) {
+        key(session.machine.id) {
+            val tray = rememberImageTray(draftKey, session.machine.id, session, host?.online == true)
+            val attach = rememberAttacher(session, onAttached = { path ->
+                words = com.makefunstuff.herdr.core.host.Attachments.withMention(words, path)
+            }, onImage = tray::add)
+            Pair(attach, tray)
+        }
     } else null
+    val attach = attachState?.first
+    val tray = attachState?.second
     // Dictate: talk to type into the brief field. State derived from Dictation.state.
     val phoneEars = rememberPhoneEars()
     val dictation = if (session != null) {
@@ -165,13 +174,32 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val dictating = dictState is Dictation.State.Listening || dictState is Dictation.State.Writing
     val dictError = (dictState as? Dictation.State.Failed)?.message
 
-    // Dispose dictation on exit or host switch.
-    DisposableEffect(dictation) {
-        onDispose { dictation?.cancel() }
+    // Tick dictation while listening so timeout and errors transition out of Listening.
+    LaunchedEffect(dictation, dictState) {
+        if (dictState is Dictation.State.Listening) {
+            while (dictation?.state?.value is Dictation.State.Listening) {
+                dictation?.tick()
+                kotlinx.coroutines.delay(150)
+            }
+        }
     }
 
-    val uploading = attach?.uploading == true
-    val locked = busy || uploading || dictating
+    // Dispose dictation on exit or host switch; cancel on lifecycle stop.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(dictation, lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) dictation?.cancel()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            dictation?.cancel()
+        }
+    }
+
+    val uploading = attach?.uploading == true || tray?.uploading != null
+    // Locked while busy or uploading, but NOT while dictating (so the Stop button stays enabled).
+    val locked = busy || uploading
 
     fun askCoordinator(s: HostSession, m: String, said: String, to: WorkSpace) {
         val (title, desc) = StartWork.task(said)
@@ -337,7 +365,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         enabled = attach != null && !uploading && !locked,
                         onClick = { attach?.screenshot() },
                     )
-                    // Dictate button. State from Dictation.state.
+                    // Dictate button. State from Dictation.state. Stays enabled while Listening so Stop works.
                     BarIcon(
                         when (dictState) {
                             is Dictation.State.Listening, is Dictation.State.Writing -> HerdrIcons.Square
@@ -348,7 +376,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                             is Dictation.State.Writing -> "Writing…"
                             else -> "Dictate"
                         },
-                        enabled = dictation != null && !locked,
+                        enabled = dictation != null && !locked && dictState !is Dictation.State.Writing,
                         onClick = {
                             when (dictState) {
                                 is Dictation.State.Listening -> dictation?.done()
