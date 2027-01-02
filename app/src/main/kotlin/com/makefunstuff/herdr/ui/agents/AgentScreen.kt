@@ -3,7 +3,6 @@ package com.makefunstuff.herdr.ui.agents
 import androidx.activity.compose.BackHandler
 import com.makefunstuff.herdr.core.chat.Dictation
 import com.makefunstuff.herdr.core.chat.VoiceRecorder
-import com.makefunstuff.herdr.core.code.FileDiff
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.home.Home
 import com.makefunstuff.herdr.core.home.HomeAgent
@@ -54,6 +53,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -745,9 +746,13 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             }
                 SessionMode.Diff -> {
                     // Diff inspection: every file change the agent has made, with a steer console.
+                    // Pair each diff with a unique key (tool id + diff index) so editing the same
+                    // file twice doesn't collide in LazyColumn or EditDiff's rememberSaveable.
                     val allDiffs = rows.flatMap { row ->
                         when (row) {
-                            is ChatRow.Tools -> row.tools.flatMap { it.diffs }
+                            is ChatRow.Tools -> row.tools.flatMap { tool ->
+                                tool.diffs.mapIndexed { index, diff -> "${tool.id}/$index" to diff }
+                            }
                             else -> emptyList()
                         }
                     }
@@ -762,14 +767,17 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                 contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
                                 verticalArrangement = Arrangement.spacedBy(Space.m),
                             ) {
-                                items(allDiffs, key = { it.path }) { diff ->
-                                    EditDiff(diff, key = diff.path)
+                                items(allDiffs, key = { it.first }) { (key, diff) ->
+                                    EditDiff(diff, key = key)
                                 }
                             }
                             // Voice-first steering console: type or hold mic to steer the next edit.
+                            // Disabled while the agent is blocked on a permission prompt — typing
+                            // into an active menu could confirm the highlighted option by accident.
                             SteeringConsole(
                                 onSend = ::send,
                                 sending = sending,
+                                enabled = status != AgentStatus.Blocked,
                                 voice = voice.recorder,
                                 dictation = voice.dictation,
                             )
@@ -1000,6 +1008,7 @@ private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<
 private fun SteeringConsole(
     onSend: (String) -> Unit,
     sending: Boolean,
+    enabled: Boolean = true,
     voice: VoiceRecorder?,
     dictation: Dictation?,
     modifier: Modifier = Modifier,
@@ -1015,36 +1024,42 @@ private fun SteeringConsole(
             Modifier.fillMaxWidth().padding(start = Space.m, end = Space.xs, top = Space.xs, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            androidx.compose.material3.OutlinedTextField(
+            OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
+                enabled = enabled,
                 placeholder = { Text("Steer the next edit…", style = MaterialTheme.typography.bodyMedium, color = c.muted) },
                 modifier = Modifier.weight(1f),
-                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    disabledTextColor = c.off,
+                    disabledPlaceholderColor = c.off,
                 ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = c.text),
                 maxLines = 3,
             )
             Spacer(Modifier.width(Space.xs))
             if (voice != null) {
-                ComposerMic(voice, voice.state.collectAsState().value, enabled = !sending)
+                ComposerMic(voice, voice.state.collectAsState().value, enabled = enabled && !sending)
             }
+            val canSend = enabled && text.isNotBlank() && !sending
             Box(
                 Modifier.size(48.dp).clip(RoundedCornerShape(Radius.pill))
-                    .background(if (text.isBlank() || sending) c.faint else c.primary)
-                    .clickable(enabled = text.isNotBlank() && !sending, role = Role.Button) {
+                    .background(if (canSend) c.primary else c.hover)
+                    .clickable(enabled = canSend, role = Role.Button) {
                         onSend(text)
                         text = ""
-                    },
+                    }
+                    .semantics { contentDescription = "Send steering message" },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     HerdrIcons.Send, null,
-                    tint = if (text.isBlank() || sending) c.muted else c.onPrimary,
+                    tint = if (canSend) c.onPrimary else c.muted,
                     modifier = Modifier.size(20.dp),
                 )
             }
