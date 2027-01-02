@@ -96,7 +96,7 @@ import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.InfoLine
 import com.makefunstuff.herdr.ui.design.Led
 import com.makefunstuff.herdr.ui.design.LoadingState
@@ -325,16 +325,18 @@ internal fun TaskChatScreen(
             topBar = {
                 if (!typing) Column {
                     // Whose chat (3.1's): the task, then its agent, space, machine when there are several, branch.
-                    HerdrTopBar(
-                        // The task's own title first, as 3.1's phone shows it: its key and branch go under it.
-                        t.title,
+                    SessionHeader(
+                        title = t.title,
                         subtitle = ChatHeader.line(
                             t.name, kind.takeIf { t.agent.isNotEmpty() }, space, ChatHeader.machine(state.machine.label, machines.size),
                             details?.branch?.ifBlank { null } ?: ChatHeader.folder(worker?.cwd),
                         ).ifEmpty { null },
-                        onBack = onBack, backLabel = "Back to the board",
+                        statusColor = t.status.color(),
+                        onBack = onBack,
+                        backLabel = "Back to the board",
                         onTitle = if (t.space.isNotEmpty()) ({ panes.open(nav, Routes.coordinator(machineId, t.space)) }) else null,
                         titleAction = "Open ${space.ifEmpty { "its space" }}'s Assistant",
+                        onMore = { sheet = TaskSheet.Menu },
                     ) {
                         if (t.chat.isNotEmpty() && t.status != WorkStatus.Done) BarIcon(
                             HerdrIcons.Phone, if (callHere && call.on) "End the call" else "Call ${t.name}",
@@ -345,7 +347,6 @@ internal fun TaskChatScreen(
                             enabled = state.online, selected = callHere && call.on,
                         )
                         if (view == TaskView.Chat && th != null && !find.open) BarIcon(HerdrIcons.Search, ChatFind.PLACEHOLDER, { find.open = true })
-                        BarIcon(HerdrIcons.Ellipsis, "Details and more", { sheet = TaskSheet.Menu })
                     }
                     TaskStrip(t, details, busy, onMerge, onPr = { picked = TaskView.PullRequest })
                     TaskViewTabs(t, view, onView = { picked = it }, onTerminal = openTerminal)
