@@ -545,9 +545,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     }
     val liveHead = rows.any { it is ChatRow.Head && it.live != null }
     // Whether any tool call in the chat produced a file diff worth inspecting.
-    val hasDiffs = rows.any { row ->
-        row is ChatRow.Tools && row.tools.any { it.diffs.isNotEmpty() }
-    }
+    // All tool calls across every turn (including folded/settled ones) plus live fx tools.
+    // Reading from rows would miss tools in folded turns.
+    val allTools = turns.flatMap { it.work.filterIsInstance<ChatItem.Tool>() } + state.fxLive.filterIsInstance<ChatItem.Tool>()
+    val hasDiffs = allTools.any { it.diffs.isNotEmpty() }
     val typing = typingInShortWindow()
     // The newest turn's header says it works; with the strip hidden for the keyboard and no such header, a line under the chat does.
     val thinking = rows.any { it is ChatRow.Thinking || (it is ChatRow.Thought && it.live) }
@@ -748,13 +749,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     // Diff inspection: every file change the agent has made, with a steer console.
                     // Pair each diff with a unique key (tool id + diff index) so editing the same
                     // file twice doesn't collide in LazyColumn or EditDiff's rememberSaveable.
-                    val allDiffs = rows.flatMap { row ->
-                        when (row) {
-                            is ChatRow.Tools -> row.tools.flatMap { tool ->
-                                tool.diffs.mapIndexed { index, diff -> "${tool.id}/$index" to diff }
-                            }
-                            else -> emptyList()
-                        }
+                    val allDiffs = allTools.flatMap { tool ->
+                        tool.diffs.mapIndexed { index, diff -> "${tool.id}/$index" to diff }
                     }
                     Column(Modifier.weight(1f).fillMaxWidth()) {
                         if (allDiffs.isEmpty()) {
@@ -786,12 +782,6 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
                 SessionMode.Steps -> {
                     // Steps ledger: every tool call the agent has made, with its state.
-                    val allTools = rows.flatMap { row ->
-                        when (row) {
-                            is ChatRow.Tools -> row.tools
-                            else -> emptyList()
-                        }
-                    }
                     Column(Modifier.weight(1f).fillMaxWidth()) {
                         if (allTools.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
