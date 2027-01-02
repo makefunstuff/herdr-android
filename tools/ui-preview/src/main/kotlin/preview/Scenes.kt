@@ -949,6 +949,11 @@ PATCH
         "start-folders", route = Routes.start(text = "Look into the flaky upload test"), setup = { home() },
         actions = { tapExact("Agent now"); tapText("Browse"); settle(); tapExact("scratch") },
     ),
+    // Start worktree immediately toggle in Shepherdr board mode.
+    Scene(
+        "start-v2-toggle", route = Routes.start(text = "Add a “last answered 2 min ago” line to each machine card, and a test for it"), setup = { home(); v2() },
+        actions = { tapText("Start worktree immediately") },
+    ),
 
     // On Shepherdr 3 each space has its own Assistant: herdr-android's chat with its tasks' news lines, a task's plan
     // headed by its task to approve, and a ready line with Accept; the home space's quiet one; one at work with your
