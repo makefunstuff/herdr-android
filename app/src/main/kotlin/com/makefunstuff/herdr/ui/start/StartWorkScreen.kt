@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -409,7 +410,9 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         Modifier.clickable(
                             enabled = attach != null && !uploading && !fullyLocked,
                             onClick = { attach?.screenshot() },
-                        ).padding(horizontal = Space.xs, vertical = Space.xxs),
+                        )
+                        .semantics { contentDescription = "Attach screenshot" }
+                        .padding(horizontal = Space.xs, vertical = Space.xxs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(HerdrIcons.Camera, null, tint = if (attach != null && !uploading && !fullyLocked) c.text else c.faint, modifier = Modifier.size(16.dp))
@@ -434,7 +437,13 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                                     }
                                 }
                             },
-                        ).padding(horizontal = Space.xs, vertical = Space.xxs),
+                        )
+                        .semantics { contentDescription = when (dictState) {
+                            is Dictation.State.Listening -> "Stop dictating"
+                            is Dictation.State.Writing -> "Writing…"
+                            else -> "Dictate"
+                        } }
+                        .padding(horizontal = Space.xs, vertical = Space.xxs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
