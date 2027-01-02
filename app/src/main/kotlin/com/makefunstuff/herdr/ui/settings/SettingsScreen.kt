@@ -218,7 +218,7 @@ private fun MachinesLimitsSection(
 ) {
     val c = Herdr.colors
     val onlineCount = hosts.count { it.online }
-    val now = usageStore.nowSeconds()
+    val now by com.makefunstuff.herdr.ui.usage.rememberNow()
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
         Text(

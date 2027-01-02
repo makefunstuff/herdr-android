@@ -28,14 +28,15 @@ fun RememberHealthPolling(active: Boolean, machineIds: Set<String>) {
                 launch {
                     try {
                         while (true) {
-                            runCatching {
-                                val session = container.hosts.session(id) ?: return@launch
-                                val state = session.state.value
-                                if (!state.online || !state.machine.enabled) return@launch
-                                val conn = session.awaitConnection()
-                                container.health.add(id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
-                            }.onFailure { e ->
-                                if (e is CancellationException) throw e
+                            val session = container.hosts.session(id)
+                            val state = session?.state?.value
+                            if (session != null && state?.online == true && state.machine.enabled) {
+                                runCatching {
+                                    val conn = session.awaitConnection()
+                                    container.health.add(id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
+                                }.onFailure { e ->
+                                    if (e is CancellationException) throw e
+                                }
                             }
                             delay(30_000)
                         }

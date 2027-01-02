@@ -192,7 +192,7 @@ fun UsageScreen(nav: NavController, machineId: String) {
  * limit whose reset time passes while it is shown starts again from nothing.
  */
 @Composable
-private fun rememberNow(): androidx.compose.runtime.State<Long> {
+internal fun rememberNow(): androidx.compose.runtime.State<Long> {
     val store = LocalContainer.current.usage
     return androidx.compose.runtime.produceState(store.nowSeconds()) {
         while (true) {

@@ -128,9 +128,11 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val v2 = board && host?.onShepherdr == true
     val shpBoard = board && host?.boardApi is BoardApi.Shp
     val works = rememberWorkBoards()
-    val spaces by produceState(works[mid ?: ""]?.spaces, mid, v2) {
-        if (!v2 || session == null) return@produceState
-        if (value == null) value = runCatching { session.awaitWorkBoard().overview().spaces }.getOrNull()
+    val spaces by key(mid, v2) {
+        produceState(works[mid ?: ""]?.spaces, mid, v2) {
+            if (!v2 || session == null) return@produceState
+            if (value == null) value = runCatching { session.awaitWorkBoard().overview().spaces }.getOrNull()
+        }
     }
     var spaceId by rememberSaveable { mutableStateOf<String?>(null) }
     val space = spaces?.let { l -> l.firstOrNull { it.id == spaceId } ?: l.firstOrNull { !it.home } ?: l.firstOrNull() }
@@ -367,7 +369,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     able.forEach { h ->
                         HerdrChip(
                             selected = h.machine.id == mid,
-                            onClick = { if (!fullyLocked) { chosen = h.machine.id; folder = null; kind = null } },
+                            onClick = { if (!fullyLocked) { chosen = h.machine.id; folder = null; kind = null; spaceId = null } },
                             label = { Text(h.machine.label, maxLines = 1) },
                             enabled = !fullyLocked,
                         )
@@ -543,10 +545,11 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
 
         // Full-width vermilion CTA.
         Box(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m)) {
-            val ready = !fullyLocked && tray?.waiting != true && words.isNotBlank() && host != null && when {
-                v2 -> space != null
+            val hasImages = tray?.images?.isNotEmpty() == true
+            val ready = !fullyLocked && tray?.waiting != true && host != null && when {
+                v2 -> space != null && words.isNotBlank()
                 shpBoard -> false // ShpBoard dispatch is not supported
-                else -> place != null && agentKind != null
+                else -> (words.isNotBlank() || hasImages) && place != null && agentKind != null
             }
             val target = if (board) space?.name ?: host?.machine?.label ?: "space" else place?.let { StartWork.folderName(it) } ?: "folder"
             PrimaryButton(

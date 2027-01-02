@@ -673,7 +673,7 @@ private fun WorkingAgentTile(
             .background(c.card)
             .border(1.dp, c.line, HerdrShapes.Card),
     ) {
-        Column(Modifier.fillMaxHeight().padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        Column(Modifier.heightIn(min = 88.dp).padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Led(statusColor, size = 8.dp)
                 Spacer(Modifier.weight(1f))
@@ -686,7 +686,6 @@ private fun WorkingAgentTile(
                     Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(12.dp))
                 }
             }
-            Spacer(Modifier.weight(1f))
             Column {
                 Text(
                     slot.name, style = MaterialTheme.typography.titleMedium, color = c.strong,
@@ -719,7 +718,7 @@ private fun SummaryTiles(
             SummaryTile(
                 label = "${ready.size} READY", color = c.done,
                 title = ready.first().second.name,
-                detail = "PR ready · tap to review",
+                detail = "PR ready · open chat",
                 modifier = Modifier.weight(1f),
                 off = isOff(ready.first().second),
                 onClick = { onPick(ready.first()) },
@@ -763,7 +762,7 @@ private fun SummaryTile(
             .background(color.copy(alpha = if (c.dark) 0.08f else 0.06f))
             .border(1.dp, color.copy(alpha = 0.25f), HerdrShapes.Card),
     ) {
-        Column(Modifier.fillMaxHeight().padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        Column(Modifier.heightIn(min = 72.dp).padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = color)
                 if (off) {
@@ -771,9 +770,10 @@ private fun SummaryTile(
                     Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(12.dp))
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Text(title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

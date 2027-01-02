@@ -425,7 +425,7 @@ private fun LayoutMap(layout: TabLayout, snap: SessionSnapshot, modifier: Modifi
 private fun MachinePlanUsageCard(report: com.makefunstuff.herdr.core.usage.UsageReport, onOpenUsage: () -> Unit) {
     val c = Herdr.colors
     val container = LocalContainer.current
-    val now = container.usage.nowSeconds()
+    val now by com.makefunstuff.herdr.ui.usage.rememberNow()
     val allLimits = report.providers
         .filter { p -> p.error.isEmpty() }
         .flatMap { p ->
