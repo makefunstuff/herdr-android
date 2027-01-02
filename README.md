@@ -4,10 +4,10 @@ An Android app for people who run coding agents with [herdr](https://herdr.dev):
 
 <table>
   <tr>
-    <td align="center" width="25%"><img src="docs/screenshots/tasks.webp" alt="The Tasks list" width="200"><br><sub><b>Tasks</b>: what needs you, first</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/tasks.webp" alt="The Decision Stack: a permission card with answer buttons" width="200"><br><sub><b>Decision Stack</b>: what needs you, answer with a tap</sub></td>
     <td align="center" width="25%"><img src="docs/screenshots/assistant.webp" alt="A space's Assistant chat" width="200"><br><sub><b>Assistant</b>: a space's chat</sub></td>
-    <td align="center" width="25%"><img src="docs/screenshots/chat.webp" alt="An agent's chat" width="200"><br><sub><b>Agent chat</b>: its own transcript</sub></td>
-    <td align="center" width="25%"><img src="docs/screenshots/blocked.webp" alt="A blocked agent asking for approval" width="200"><br><sub><b>Needs you</b>: answer with a tap</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/chat.webp" alt="An agent session with Chat, Diff, Steps and Term modes" width="200"><br><sub><b>Agent session</b>: chat, diff, steps, terminal</sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/blocked.webp" alt="A blocked agent's diff with approval and steering" width="200"><br><sub><b>Needs you</b>: approve or steer</sub></td>
   </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/task.webp" alt="A task ready to accept" width="200"><br><sub><b>A task</b>: ready to accept</sub></td>
@@ -16,10 +16,10 @@ An Android app for people who run coding agents with [herdr](https://herdr.dev):
     <td align="center"><img src="docs/screenshots/doc.webp" alt="A herdr.doc investigation" width="200"><br><sub><b>Docs</b>: agents' write-ups</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/spaces.webp" alt="The spaces drawer" width="200"><br><sub><b>Spaces</b>: every machine's</sub></td>
-    <td align="center"><img src="docs/screenshots/machine.webp" alt="A machine's spaces" width="200"><br><sub><b>A machine</b>: health and panes</sub></td>
+    <td align="center"><img src="docs/screenshots/spaces.webp" alt="The Fleet Pulse drawer" width="200"><br><sub><b>Fleet Pulse</b>: every machine at a glance</sub></td>
+    <td align="center"><img src="docs/screenshots/machine.webp" alt="A machine's health, usage and spaces" width="200"><br><sub><b>A machine</b>: health, usage and panes</sub></td>
     <td align="center"><img src="docs/screenshots/terminal.webp" alt="Terminal" width="200"><br><sub><b>Terminal</b>: any pane</sub></td>
-    <td align="center"><img src="docs/screenshots/tasks-light.webp" alt="The Tasks list in light mode" width="200"><br><sub><b>Light mode</b></sub></td>
+    <td align="center"><img src="docs/screenshots/tasks-light.webp" alt="The Decision Stack in light mode" width="200"><br><sub><b>Light mode</b></sub></td>
   </tr>
 </table>
 

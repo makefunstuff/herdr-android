@@ -19,13 +19,13 @@ In CI the Android workflow's four `render (k/4)` jobs each render a quarter of t
 The README's gallery is these scenes, made smaller as WebP:
 
 ```sh
-./gradlew -p tools/ui-preview render -Ponly=agents-v2,chat-tab,chat,chat-blocked,task-v2-ready,task-v2-pr,task-v2-browser,doc,machines,machine,terminal
+./gradlew -p tools/ui-preview render -Ponly=agents,agents-light,chat-tab,chat,session-diff-blocked,task-v2-ready,task-v2-pr,task-v2-browser,doc,machines,machine,terminal
 cd tools/ui-preview/build/shots
-# the tall ones, cut to their first screen into a copy
-for s in agents-v2 agents-v2-light doc; do magick $s.png -gravity north -crop 824x1784+0+0 +repage $s-top.png; done
+# the tall one, cut to its first screen into a copy
+magick doc.png -gravity north -crop 824x1784+0+0 +repage doc-top.png
 shot() { magick "$1.png" -strip -resize 540x -quality 82 "../../../../docs/screenshots/$2.webp"; }
-shot agents-v2-top tasks; shot agents-v2-light-top tasks-light; shot chat-tab assistant; shot chat chat
-shot chat-blocked blocked; shot task-v2-ready task; shot task-v2-pr pull-request; shot task-v2-browser browser
+shot agents tasks; shot agents-light tasks-light; shot chat-tab assistant; shot chat chat
+shot session-diff-blocked blocked; shot task-v2-ready task; shot task-v2-pr pull-request; shot task-v2-browser browser
 shot doc-top doc; shot machines spaces; shot machine machine; shot terminal terminal
 ```
 
