@@ -3,7 +3,6 @@ package com.makefunstuff.herdr.ui.start
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -172,14 +170,6 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     } else null
     val attach = attachState?.first
     val tray = attachState?.second
-    // Clear the tray when the sheet is dismissed without sending, so abandoned
-    // screenshots don't reappear in a later, unrelated dispatch for this machine.
-    DisposableEffect(draftKey) {
-        onDispose {
-            val store = container.images
-            store.current(draftKey).forEach { store.remove(draftKey, it.id) }
-        }
-    }
     // Dictate: talk to type into the brief field. State derived from Dictation.state.
     // Dictation is keyed only on phoneEars (not session) so it survives host switches and
     // permission prompts; it is always created, never orphaned.
@@ -332,16 +322,11 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             .background(c.panel)
             .statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
-        // Drag handle + title. The handle dismisses on a downward drag.
+        // Drag handle + title.
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
-                    .clip(HerdrShapes.Pill).background(c.lineStrong)
-                    .pointerInput(Unit) {
-                        detectDragGestures { _, drag ->
-                            if (drag.y > 8f) nav.popBackStack()
-                        }
-                    },
+                    .clip(HerdrShapes.Pill).background(c.lineStrong),
             )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m),
