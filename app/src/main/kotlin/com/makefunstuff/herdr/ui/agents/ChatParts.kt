@@ -72,7 +72,6 @@ import com.makefunstuff.herdr.ui.images.MessageImages
 import com.makefunstuff.herdr.ui.common.CodeBlock
 import com.makefunstuff.herdr.ui.common.MarkdownText
 import com.makefunstuff.herdr.ui.common.StatusDot
-import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.KeyChip
 import com.makefunstuff.herdr.ui.design.QuietButton
@@ -82,6 +81,7 @@ import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 
 /** What the chat list shows: transcript items cut into turns, each turn's work folded under one header. */
 sealed interface ChatRow {
@@ -337,18 +337,21 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
     // Pictures the agent keeps itself are counted under the words, not named in them as Claude Code's `[Image #1]`.
     val text = remember(item.text, item.images) { if (item.images > 0) SentMatch.withoutMarks(split.text) else split.text }
     val long = text.length > 600 || text.count { it == '\n' } > 12
+    val c = Herdr.colors
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
-        // Your turn: a warm elevated surface with asymmetric corners (18dp top, 6dp bottom-right),
-        // as the Decision Deck's chat prototype.
+        // Your turn: in dark, a warm elevated surface; in light, the ink surface with light text,
+        // with asymmetric corners (18dp top, 6dp bottom-right), as the Decision Deck's prototype.
         val bubbleShape = RoundedCornerShape(
             topStart = Radius.l, topEnd = Radius.l,
-            bottomStart = Radius.l, bottomEnd = Radius.s,
+            bottomStart = Radius.l, bottomEnd = 6.dp,
         )
+        val bubbleColor = if (c.dark) c.hover else c.strong
+        val bubbleText = if (c.dark) c.text else c.card
         Surface(
-            color = Herdr.colors.hover,
-            contentColor = Herdr.colors.text,
+            color = bubbleColor,
+            contentColor = bubbleText,
             shape = bubbleShape,
-            border = if (Herdr.colors.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, Herdr.colors.bubbleBorder) else null,
+            border = if (c.dark && c.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, c.bubbleBorder) else null,
             modifier = Modifier.alpha(if (pending) 0.6f else 1f).animateContentSize(),
         ) {
             Column(Modifier.padding(horizontal = Space.l, vertical = Space.m)) {
@@ -357,6 +360,7 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                     Text(
                         text,
                         style = MaterialTheme.typography.bodyLarge,
+                        color = bubbleText,
                         maxLines = if (long && !expanded) 10 else Int.MAX_VALUE,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -365,7 +369,8 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                     Text(
                         if (item.images == 1) "1 image attached" else "${item.images} images attached",
                         style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(top = 4.dp).alpha(0.7f),
+                        color = bubbleText.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(top = 4.dp),
                     )
                 }
                 if (long) {
@@ -373,10 +378,11 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
                         if (expanded) "Show less" else "Show more",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
+                        color = bubbleText,
                         modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded },
                     )
                 }
-                if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 4.dp))
+                if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, color = bubbleText.copy(alpha = 0.7f), modifier = Modifier.padding(top = 4.dp))
             }
         }
     }
@@ -398,14 +404,14 @@ private fun NoticeLine(text: String) {
 
 /**
  * A run of tool calls as a rounded card with a header pill showing `● N steps · summary`, then the
- * step rows inside. The header can fold the rows away to keep the chat prose calm.
+ * step rows inside. The header folds the rows away to keep the chat prose calm; settled groups
+ * start folded. The step rows render on the ground, not nested in a framed card.
  */
 @Composable
 private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) {
-    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(true) }
+    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
     val c = Herdr.colors
     val pillShape = RoundedCornerShape(Radius.pill)
-    val cardShape = RoundedCornerShape(Radius.m)
     val firstTool = tools.first()
     val summary = lines[firstTool.id]?.text
         ?: firstTool.summary.lineSequence().firstOrNull().orEmpty()
@@ -413,10 +419,15 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         // The header pill: a status dot, the step count and summary, and a chevron.
         Row(
-            Modifier.clip(pillShape)
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clip(pillShape)
                 .background(c.card)
                 .hairline(pillShape, c.line)
-                .clickable { showAll = !showAll }
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (showAll) "Fold the steps" else "Show the steps",
+                    onClick = { showAll = !showAll },
+                )
                 .padding(horizontal = Space.m, vertical = Space.s)
                 .semantics { contentDescription = "$stepWord: $summary" },
             verticalAlignment = Alignment.CenterVertically,
@@ -429,7 +440,7 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
             Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
             Spacer(Modifier.width(Space.s))
             Text(
-                "$stepWord · ${summary.take(40)}",
+                "$stepWord · $summary",
                 style = MaterialTheme.typography.labelMedium,
                 color = c.text,
                 maxLines = 1,
@@ -444,11 +455,8 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
         }
         if (showAll) {
             Spacer(Modifier.height(Space.xs))
-            // The step rows inside a rounded card.
-            Column(
-                Modifier.fillMaxWidth().clip(cardShape).background(c.panel).hairline(cardShape, c.line)
-                    .padding(vertical = Space.xs),
-            ) {
+            // The step rows on the ground, each as its own quiet row (no nested framed card).
+            Column(Modifier.fillMaxWidth()) {
                 tools.forEach { tool -> ToolRow(tool, lines[tool.id]) }
             }
         }

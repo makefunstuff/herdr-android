@@ -58,6 +58,7 @@ import com.makefunstuff.herdr.ui.common.StatusDot
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SecondaryButton
+import com.makefunstuff.herdr.ui.design.DangerButton
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
@@ -108,10 +109,9 @@ fun PromptCard(
         Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             val tag = remember(prompt) { prompt?.let { PromptTag.of(it) } }
             // The WAITING · TAG header row, with the Inspect diff link on the right.
+            // The spinner shows beside the label while answering, never replacing it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (answering) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.muted)
-                } else if (tag != null) {
+                if (tag != null) {
                     Text(
                         "WAITING · ${tag.text.uppercase()}",
                         style = MaterialTheme.typography.labelSmall,
@@ -128,13 +128,17 @@ fun PromptCard(
                         color = c.red,
                     )
                 }
+                if (answering) {
+                    Spacer(Modifier.width(Space.s))
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.muted)
+                }
                 Spacer(Modifier.weight(1f))
                 if (onInspectDiff != null) {
                     Text(
                         "Inspect diff ›",
                         style = MaterialTheme.typography.labelMedium,
                         color = c.accent,
-                        modifier = Modifier.clickable { onInspectDiff() },
+                        modifier = Modifier.heightIn(min = 48.dp).clickable { onInspectDiff() },
                     )
                 }
             }
@@ -263,7 +267,7 @@ private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolea
             rest.forEach { i ->
                 when (p.role(i)) {
                     OptionRole.TellInstead -> add { Choice(p.shortLabel(i), HerdrIcons.Reply, answering) { onPress(PromptPress.Tell(i)) } }
-                    OptionRole.No -> add { Choice(p.shortLabel(i), HerdrIcons.CircleX, answering) { onPress(PromptPress.Option(i)) } }
+                    OptionRole.No -> add { DangerChoice(p.shortLabel(i), HerdrIcons.CircleX, answering) { onPress(PromptPress.Option(i)) } }
                     else -> add { Choice(p.shortLabel(i), null, answering) { onPress(PromptPress.Option(i)) } }
                 }
             }
@@ -415,6 +419,17 @@ private fun RowScope.Choice(label: String, icon: ImageVector?, answering: Boolea
         if (icon != null) Icon(icon, null, Modifier.size(16.dp))
         Label(label)
     }
+}
+
+/** A destructive choice (Deny): the danger surface and text, as the Decision Deck's Deny button. */
+@Composable
+private fun RowScope.DangerChoice(label: String, icon: ImageVector?, answering: Boolean, onClick: () -> Unit) {
+    DangerButton(
+        text = label,
+        modifier = Modifier.weight(1f),
+        enabled = !answering,
+        onClick = onClick,
+    )
 }
 
 /** A key the footer names: Amend (Tab) opens the reply after it; Cancel (Esc) and the others just press it. */

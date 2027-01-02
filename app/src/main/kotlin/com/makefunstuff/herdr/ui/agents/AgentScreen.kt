@@ -103,7 +103,6 @@ import com.makefunstuff.herdr.core.host.Attachments
 import com.makefunstuff.herdr.ui.common.rememberDraft
 import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.ui.design.HerdrIcons
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
@@ -545,6 +544,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
     val guardState by container.guard.state.collectAsStateWithLifecycle()
     // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
+    // Diff and Steps render inline; Term navigates to the terminal and resets the mode on return.
     var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
     Scaffold(
         containerColor = Herdr.colors.ground,
@@ -554,16 +554,30 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     title = heading,
                     subtitle = contextLine.ifEmpty { null },
                     statusColor = status.color(),
+                    statusWord = status.title(),
                     onBack = if (inBubble) null else ({ nav.popBackStack() }),
-                    onFleet = if (inBubble) null else ({ nav.navigate(Routes.TASKS) }),
-                )
+                    onFleet = if (inBubble) null else ({
+                        nav.navigate(Routes.TASKS) {
+                            popUpTo(nav.graph.startDestinationId) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }),
+                    onTitle = openPlace,
+                    titleAction = placeAction,
+                    onMore = if (inBubble) null else ({ menu = true }),
+                ) {
+                    if (!inBubble) QuietButton(onClick = { nav.navigate(Routes.terminal(machineId, paneId)) }) { Text("Terminal") }
+                }
                 SessionModeBar(
                     selected = sessionMode,
                     onSelect = { mode ->
-                        sessionMode = mode
                         when (mode) {
-                            SessionMode.Term -> nav.navigate(Routes.terminal(machineId, paneId))
-                            else -> {}
+                            SessionMode.Chat, SessionMode.Diff, SessionMode.Steps -> sessionMode = mode
+                            SessionMode.Term -> {
+                                sessionMode = SessionMode.Chat
+                                nav.navigate(Routes.terminal(machineId, paneId))
+                            }
                         }
                     },
                     modifier = Modifier.padding(bottom = Space.s),
@@ -573,37 +587,30 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     ) { padding ->
         // The top bar's inset comes from the scaffold; the bottom follows the keyboard or the nav bar.
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
-            if (!typing) {
-                // What the newest turn is at, and its time when no header in the chat says it: one Working line.
-                val running = state.turns.lastOrNull()?.takeIf { live == ChatRow.Live.Working && turns.lastOrNull()?.let { ChatTurns.mayBeRunning(it, machineNow) } != false }
-                StatusStrip(
-                    status, agent?.statusLabel,
-                    listOfNotNull(
-                        running?.at?.takeIf { !liveHead && it in 1 until machineNow }?.let { ChatTurns.duration(machineNow - it) },
-                        ChatTurns.doing(running) ?: activity,
-                    ).joinToString(" · ").ifEmpty { null },
-                    online = host.online,
-                )
+            // Only an offline banner here; the status itself is in the header's dot and word.
+            if (!typing && !host.online) {
+                StatusStrip(status, agent?.statusLabel, "offline", online = false)
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
             // fx's helpers, over the chat and clear of the composer: one chip each, the session's own first.
             if (state.fxOpen != null || state.subagents.isNotEmpty()) FxSubagents(state) { chat.openSubagent(it) }
-            ChatSurface(
-                Modifier.weight(1f).fillMaxWidth(),
-                textScale = sizes.chat,
-                composer = {
-                    ChatComposer(
-                        draft = draft,
-                        onDraft = { draft = it },
-                        placeholder = when {
-                            status == AgentStatus.Blocked && telling != null -> "Tell it what to do instead…"
-                            status == AgentStatus.Blocked && amending -> "Add to your answer…"
-                            status == AgentStatus.Blocked && prompt?.customIndex != null && !prompt.multiSelect -> "Type your own answer…"
-                            status == AgentStatus.Blocked -> "Type an answer…"
-                            agent != null -> "Message ${agent.name?.takeIf { it.isNotBlank() } ?: agent.displayName}"
-                            else -> "Type into the pane…"
-                        },
+            when (sessionMode) {
+                SessionMode.Chat -> ChatSurface(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    textScale = sizes.chat,
+                    composer = {
+                        ChatComposer(
+                            draft = draft,
+                            onDraft = { draft = it },
+                            placeholder = when {
+                                status == AgentStatus.Blocked && telling != null -> "Tell it what to do instead…"
+                                status == AgentStatus.Blocked && amending -> "Add to your answer…"
+                                status == AgentStatus.Blocked && prompt?.customIndex != null && !prompt.multiSelect -> "Type your own answer…"
+                                status == AgentStatus.Blocked -> "Type an answer…"
+                                agent != null -> "Message ${agent.name?.takeIf { it.isNotBlank() } ?: agent.displayName}"
+                                else -> "Type into the pane…"
+                            },
                         onSend = ::send,
                         sending = sending,
                         holdSend = attach.uploading || tray.waiting,
@@ -670,6 +677,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                             prompt, state.screen, answering = answering,
                                             alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
                                             onPress = ::press,
+                                            onInspectDiff = { sessionMode = SessionMode.Diff },
                                         )
                                     }
                                 }
@@ -712,6 +720,27 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     } }
                 }
                 NewestButton(stick, bottom)
+            }
+                SessionMode.Diff -> {
+                    // Diff inspection view: show the agent's pending diff with a steer console.
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen)) {
+                        if (status == AgentStatus.Blocked) {
+                            Text("Diff inspection — pending changes available", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                        } else {
+                            Text("No pending diff to inspect", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                        }
+                    }
+                }
+                SessionMode.Steps -> {
+                    // Steps ledger view.
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen)) {
+                        Text("Steps ledger", style = MaterialTheme.typography.bodyMedium, color = Herdr.colors.muted)
+                    }
+                }
+                SessionMode.Term -> {
+                    // Term navigates away; this branch is unreachable in practice.
+                    Box(Modifier.weight(1f).fillMaxWidth())
+                }
             }
         }
     }
