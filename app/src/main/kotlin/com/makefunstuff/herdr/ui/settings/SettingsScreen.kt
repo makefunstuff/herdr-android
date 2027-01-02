@@ -237,6 +237,7 @@ private fun MachinesLimitsSection(
         SshHostsCard(
             hosts = hosts,
             health = health,
+            now = now,
             onlineCount = onlineCount,
             onMachine = onMachine,
             onReconnect = onReconnect,
@@ -368,6 +369,7 @@ private fun SegmentedLimitMeter(
 private fun SshHostsCard(
     hosts: List<HostState>,
     health: Map<String, HealthSample>,
+    now: Long,
     onlineCount: Int,
     onMachine: (String) -> Unit,
     onReconnect: (String) -> Unit,
@@ -399,6 +401,7 @@ private fun SshHostsCard(
                     HostRow(
                         host = host,
                         sample = health[host.machine.id],
+                        now = now,
                         onClick = { onMachine(host.machine.id) },
                         onReconnect = { onReconnect(host.machine.id) },
                     )
@@ -416,6 +419,7 @@ private fun SshHostsCard(
 private fun HostRow(
     host: HostState,
     sample: HealthSample?,
+    now: Long,
     onClick: () -> Unit,
     onReconnect: () -> Unit,
 ) {
@@ -431,7 +435,6 @@ private fun HostRow(
         is HostStatus.Attention -> c.red
         HostStatus.Stopped -> c.off
     }
-    val now = container.clock()
 
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick)
@@ -452,7 +455,7 @@ private fun HostRow(
                     val load = sample?.let { (it.cpuBusy ?: it.loadPercent).coerceIn(0.0, 100.0) }
                     if (load != null) "Load ${load.toInt()}%" else host.machine.target
                 }
-                answeredAt != null -> "Last answered ${answeredAgo(now - answeredAt!!)}"
+                answeredAt != null -> "Last answered ${answeredAgo(now * 1000 - answeredAt!!)}"
                 else -> host.status.label()
             }
             Text(
@@ -543,7 +546,7 @@ private fun AddMachineButton(onClick: () -> Unit) {
             .clickable(onClick = onClick),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = Space.m),
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.m),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {

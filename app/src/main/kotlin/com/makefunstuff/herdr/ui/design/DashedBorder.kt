@@ -29,18 +29,21 @@ fun DashedBorderBox(
 ) {
     Box(modifier) {
         content()
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.matchParentSize()) {
             val radius = with(density) { shapeRadius.toPx() }
+            val strokePx = with(density) { strokeWidth.toPx() }
+            val inset = strokePx / 2f
             drawRoundRect(
                 color = color,
                 style = Stroke(
-                    width = with(density) { strokeWidth.toPx() },
+                    width = strokePx,
                     pathEffect = PathEffect.dashPathEffect(
                         floatArrayOf(with(density) { dash.toPx() }, with(density) { gap.toPx() })
                     ),
                 ),
-                size = size,
-                cornerRadius = CornerRadius(radius, radius),
+                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx),
+                cornerRadius = CornerRadius(radius - inset, radius - inset),
             )
         }
     }

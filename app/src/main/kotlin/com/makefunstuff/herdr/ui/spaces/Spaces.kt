@@ -350,7 +350,7 @@ fun SpacesDrawer(
             if (remaining.isNotEmpty()) {
                 item(key = "remaining-header") {
                     Text(
-                        "Other spaces · ${remaining.size}", style = MaterialTheme.typography.titleSmall, color = c.muted,
+                        "Spaces · ${remaining.size}", style = MaterialTheme.typography.titleSmall, color = c.muted,
                         modifier = Modifier.padding(top = Space.s, bottom = Space.xs).semantics { heading() },
                     )
                 }
@@ -674,8 +674,9 @@ private fun WorkingAgentTile(
             .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
             .background(c.card)
             .border(1.dp, c.line, HerdrShapes.Card),
+        propagateMinConstraints = true,
     ) {
-        Column(Modifier.heightIn(min = 88.dp).padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Led(statusColor, size = 8.dp)
                 Spacer(Modifier.weight(1f))
@@ -763,8 +764,9 @@ private fun SummaryTile(
             .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
             .background(color.copy(alpha = if (c.dark) 0.08f else 0.06f))
             .border(1.dp, color.copy(alpha = 0.25f), HerdrShapes.Card),
+        propagateMinConstraints = true,
     ) {
-        Column(Modifier.heightIn(min = 72.dp).padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = color)
                 if (off) {
