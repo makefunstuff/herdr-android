@@ -112,7 +112,7 @@ import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.MenuRow
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
@@ -376,17 +376,19 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
         containerColor = c.ground,
         topBar = {
             // Whose chat, as 3.1's phone header: the space's name, then who answers in it and where it works.
-            if (!typing) HerdrTopBar(
-                space?.let(::spaceName) ?: "Assistant",
+            if (!typing) SessionHeader(
+                title = space?.let(::spaceName) ?: "Assistant",
                 subtitle = ChatHeader.line("Assistant", space?.where, ChatHeader.machine(state.machine.label, machines.size)),
+                statusColor = if (state.online) Herdr.colors.done else Herdr.colors.off,
                 onBack = { nav.popBackStack() },
-                onTitle = { nav.navigate(Routes.machine(machineId)) }, titleAction = "Open ${state.machine.label}'s spaces",
+                onTitle = { nav.navigate(Routes.machine(machineId)) },
+                titleAction = "Open ${state.machine.label}'s spaces",
+                onMore = { chatMenu = true },
                 actions = {
                     pilot.shown?.let { p -> AutopilotBarSwitch(p.on, enabled = state.online && board != null, onFlip = pilot.flip) }
                     assistantTerminal?.let { pane ->
                         BarIcon(HerdrIcons.SquareTerminal, "Terminal", { nav.navigate(Routes.terminal(machineId, pane)) })
                     }
-                    BarIcon(HerdrIcons.Ellipsis, "Chat actions", { chatMenu = true })
                 },
             )
         },
