@@ -116,7 +116,8 @@ private fun SceneData.chatParity(between: Int = 0) {
     v2.chats = v2.chats + (key to JsonObject(c + ("messages" to JsonArray(msgs + talk + reply))))
 }
 
-/** A user bubble with Markdown that must remain readable on the light bubble's dark ground. */
+/** Markdown source in a user bubble, rendered as selectable plain text like ChatParts.UserBubble;
+ * both theme grounds must keep that text readable. */
 private fun SceneData.chatBubbleContrast() {
     shepherdr()
     val v2 = host(DEVBOX).shepherdr!!
@@ -747,6 +748,15 @@ PATCH
     Scene("session-diff-voice-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = { tapExact("Diff") }),
     Scene("session-diff-voice-held-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
         tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f)
+    }),
+    Scene("session-diff-voice-tap-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); recordVoice("Hold to steer")
+    }),
+    Scene("session-diff-voice-cancel-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f, -2.5f to 0.6f)
+    }),
+    Scene("session-diff-steer-send-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); tapExact("continue"); tapLabel("Send")
     }),
     // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
     Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),

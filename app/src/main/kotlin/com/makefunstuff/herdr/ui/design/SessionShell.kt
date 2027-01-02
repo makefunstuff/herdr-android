@@ -193,17 +193,19 @@ fun SessionHeader(
                             color = statusColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
                         )
                     }
                     if (subtitle != null) {
+                        if (statusWord != null) {
+                            Text("·", style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(horizontal = Space.xs))
+                        }
                         Text(
                             subtitle,
                             style = MaterialTheme.typography.labelMedium,
                             color = c.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(start = if (statusWord != null) Space.xs else 0.dp),
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

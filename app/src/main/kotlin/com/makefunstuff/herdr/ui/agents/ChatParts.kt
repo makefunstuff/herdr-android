@@ -462,6 +462,7 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(Space.s))
             Icon(
                 if (showAll) HerdrIcons.ChevronUp else HerdrIcons.ChevronDown,
                 null, Modifier.size(14.dp), tint = c.muted,

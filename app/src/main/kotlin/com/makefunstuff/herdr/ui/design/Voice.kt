@@ -178,9 +178,9 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     labelText.orEmpty(),
                     style = labelStyle,
                     color = if (rec?.cancelling == true) c.red else if (enabled) c.text else c.off,
-                    // At large font scales the cancel instruction wraps instead of losing its
+                    // At large font scales recording instructions wrap instead of losing their
                     // meaning to an ellipsis; normal-scale labels still stay on one line.
-                    maxLines = if (rec?.cancelling == true || rec?.held == true) 2 else 1,
+                    maxLines = if (rec != null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
@@ -274,6 +274,8 @@ fun RowScope.RecordingInfo(recorder: VoiceRecorder, state: VoiceRecorder.State, 
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = Space.m).semantics { liveRegion = LiveRegionMode.Polite },
         ) else Spacer(Modifier.weight(1f))
+    } else {
+        Spacer(Modifier.width(Space.s))
     }
 }
 

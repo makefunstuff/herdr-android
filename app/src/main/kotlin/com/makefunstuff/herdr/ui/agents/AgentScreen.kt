@@ -876,6 +876,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                             PromptCard(
                                                 prompt, state.screen, answering = answering,
                                                 alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
+                                                modifier = Modifier.weight(1f, fill = false),
                                                 onPress = ::press,
                                                 runNow = true,
                                             )
