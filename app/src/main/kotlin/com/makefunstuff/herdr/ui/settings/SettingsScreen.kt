@@ -26,7 +26,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,15 +40,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.delay
 import com.makefunstuff.herdr.BuildConfig
 import com.makefunstuff.herdr.Routes
-import com.makefunstuff.herdr.core.health.HealthClient
 import com.makefunstuff.herdr.core.health.HealthSample
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
@@ -66,6 +60,7 @@ import com.makefunstuff.herdr.ui.usage.limitColor
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.health.RememberHealthPolling
 import com.makefunstuff.herdr.ui.design.HerdrSwitch
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.LoadingState
@@ -87,23 +82,10 @@ fun SettingsScreen(nav: NavHostController) {
     val usageLatest by container.usage.latest.collectAsStateWithLifecycle()
     val pushState by container.push.state.collectAsStateWithLifecycle()
     val health by container.health.latest.collectAsStateWithLifecycle()
-    val owner = LocalLifecycleOwner.current
     // Take a quick health look for every online enabled host while Settings is shown,
     // so the SSH Hosts rows show live load.
-    LaunchedEffect(hosts) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                hosts.filter { it.online && it.machine.enabled }.forEach { host ->
-                    runCatching {
-                        val session = container.hosts.session(host.machine.id) ?: return@forEach
-                        val conn = session.awaitConnection()
-                        container.health.add(host.machine.id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
-                    }
-                }
-                delay(30_000)
-            }
-        }
-    }
+    val onlineIds = remember(hosts) { hosts.filter { it.online && it.machine.enabled }.map { it.machine.id }.toSet() }
+    RememberHealthPolling(active = true, machineIds = onlineIds)
     var dialog by remember { mutableStateOf<KeyDialog?>(null) }
     // The key is not the first thing to change on most visits: it rests at the foot, folded until asked for.
     var keyOpen by rememberSaveable { mutableStateOf(false) }

@@ -48,12 +48,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -71,7 +67,6 @@ import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.board.WorkTab
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.hc.HcStart
-import com.makefunstuff.herdr.core.health.HealthClient
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.push.Notify
 import com.makefunstuff.herdr.ui.agents.AgentScreen
@@ -86,6 +81,7 @@ import com.makefunstuff.herdr.ui.design.CircuitBackdrop
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrMenu
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.health.RememberHealthPolling
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.Led
 import com.makefunstuff.herdr.ui.design.ListRow
@@ -205,7 +201,13 @@ fun shownSpace(spaces: List<Pair<HostState, List<SpaceSlot>>>, chosen: String?):
  * Long-press on any space opens its Notify sheet.
  */
 @Composable
-fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun SpacesDrawer(
+    nav: NavController,
+    onPick: (SpaceSlot) -> Unit,
+    onClose: () -> Unit,
+    active: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
     val c = Herdr.colors
     val container = LocalContainer.current
     val panes = com.makefunstuff.herdr.LocalPanes.current
@@ -215,23 +217,10 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     val shown = shownSpace(spaces, choice.key)
     val push by container.push.state.collectAsStateWithLifecycle()
     val health by container.health.latest.collectAsStateWithLifecycle()
-    val owner = LocalLifecycleOwner.current
-    // Take a quick health look for every online enabled host while the drawer is shown,
+    // Take a quick health look for every online enabled host while the drawer is active,
     // so the Host Health Bar chips show live load instead of "—".
-    LaunchedEffect(spaces) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                spaces.filter { it.first.online && it.first.machine.enabled }.forEach { (host, _) ->
-                    runCatching {
-                        val session = container.hosts.session(host.machine.id) ?: return@forEach
-                        val conn = session.awaitConnection()
-                        container.health.add(host.machine.id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
-                    }
-                }
-                delay(30_000)
-            }
-        }
-    }
+    val onlineIds = remember(spaces) { spaces.filter { it.first.online && it.first.machine.enabled }.map { it.first.machine.id }.toSet() }
+    RememberHealthPolling(active = active, machineIds = onlineIds)
     var held by remember { mutableStateOf<Pair<SpaceSlot, String>?>(null) }
     var selectedHostId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()

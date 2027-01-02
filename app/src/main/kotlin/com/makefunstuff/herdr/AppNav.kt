@@ -324,6 +324,7 @@ private fun AppNav(nav: NavHostController, startSpace: String? = null) {
                     drawerContent = {
                         SpacesDrawer(
                             nav, onPick = ::pick, onClose = { scope.launch { drawer.close() } },
+                            active = drawer.isOpen || drawer.targetValue == DrawerValue.Open,
                             modifier = Modifier.width(300.dp).drawBehind {
                                 drawLine(lineColor, Offset(size.width - 0.5f, 0f), Offset(size.width - 0.5f, size.height), 1.dp.toPx())
                             },

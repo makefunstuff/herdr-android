@@ -113,4 +113,76 @@ class QuietTest {
         val mixed = QuietSummary.of(listOf(alert(Alert.Kind.Finished, "api finished"), alert(Alert.Kind.NeedsYou, "AND-7 ready to approve", pane = "")))
         assertEquals("2 notifications from quiet hours", mixed.title)
     }
+
+    // --- on()/off() mode persistence ---
+
+    @Test
+    fun offOnPreservesPhoneOnly() {
+        val phoneOnly = QuietHours(followPhone = true, schedule = false)
+        val off = phoneOnly.off()
+        assertFalse(off.on)
+        assertEquals(true, off.savedFollowPhone)
+        assertEquals(false, off.savedSchedule)
+        val restored = off.on()
+        assertTrue(restored.followPhone)
+        assertFalse(restored.schedule)
+        assertNull(restored.savedFollowPhone)
+        assertNull(restored.savedSchedule)
+    }
+
+    @Test
+    fun offOnPreservesScheduleOnly() {
+        val scheduleOnly = QuietHours(followPhone = false, schedule = true)
+        val off = scheduleOnly.off()
+        assertFalse(off.on)
+        val restored = off.on()
+        assertFalse(restored.followPhone)
+        assertTrue(restored.schedule)
+    }
+
+    @Test
+    fun offOnPreservesBoth() {
+        val both = QuietHours(followPhone = true, schedule = true)
+        val off = both.off()
+        assertFalse(off.on)
+        val restored = off.on()
+        assertTrue(restored.followPhone)
+        assertTrue(restored.schedule)
+    }
+
+    @Test
+    fun onWithNothingSavedEnablesSchedule() {
+        val neverSet = QuietHours(followPhone = false, schedule = false)
+        val restored = neverSet.on()
+        assertFalse(restored.followPhone)
+        assertTrue(restored.schedule)
+    }
+
+    @Test
+    fun detailEditClearsSavedModes() {
+        // Simulate: phone-only on, card turned off, then a detail switch changed by hand.
+        val phoneOnly = QuietHours(followPhone = true, schedule = false)
+        val off = phoneOnly.off()
+        assertEquals(true, off.savedFollowPhone)
+        // User manually turns the schedule switch on then off (as the UI does with plain copy).
+        val detailEdited = off.copy(schedule = true, savedFollowPhone = null, savedSchedule = null)
+        assertNull(detailEdited.savedFollowPhone)
+        assertNull(detailEdited.savedSchedule)
+        // Toggling the card on now should enable schedule (the last detail used), not restore phone-only.
+        val restored = detailEdited.on()
+        assertFalse(restored.followPhone)
+        assertTrue(restored.schedule)
+    }
+
+    @Test
+    fun offWhenAlreadyOffSavesNothingUseful() {
+        val alreadyOff = QuietHours(followPhone = false, schedule = false)
+        val off = alreadyOff.off()
+        assertEquals(false, off.savedFollowPhone)
+        assertEquals(false, off.savedSchedule)
+        // on() with both saved as false should still enable schedule (nothing was actually on).
+        val restored = off.on()
+        assertFalse(restored.followPhone)
+        assertTrue(restored.schedule)
+    }
 }

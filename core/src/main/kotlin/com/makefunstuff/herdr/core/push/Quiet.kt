@@ -34,11 +34,11 @@ data class QuietHours(
         savedSchedule = schedule,
     )
 
-    /** Quiet hours turned back on: restore the modes [off] saved, or enable the schedule if none were saved. */
+    /** Quiet hours turned back on: restore the modes [off] saved, or enable the schedule if none were on. */
     fun on(): QuietHours {
-        val hadSaved = savedFollowPhone != null || savedSchedule != null
+        val hadSavedOn = savedFollowPhone == true || savedSchedule == true
         val restoreFollow = savedFollowPhone ?: false
-        val restoreSchedule = if (hadSaved) (savedSchedule ?: false) else true
+        val restoreSchedule = if (hadSavedOn) (savedSchedule ?: false) else true
         return copy(
             followPhone = restoreFollow,
             schedule = restoreSchedule,

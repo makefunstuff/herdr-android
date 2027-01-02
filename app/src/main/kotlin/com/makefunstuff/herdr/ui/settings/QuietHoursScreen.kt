@@ -141,14 +141,14 @@ fun QuietHoursScreen(nav: NavHostController) {
                         "During Bedtime, Driving and Do Not Disturb",
                         detail = "While the phone is in Do Not Disturb or a mode that turns it on, such as Bedtime or Driving, or in car mode with Android Auto.",
                         checked = q.followPhone,
-                    ) { on -> change { it.copy(followPhone = on) } }
+                    ) { on -> change { it.copy(followPhone = on, savedFollowPhone = null, savedSchedule = null) } }
                     RowDivider(inset = 0.dp)
                     SwitchRow(
                         "On a schedule",
                         detail = if (q.schedule) q.scheduleLabel else "Every night, or on the days you choose.",
                         checked = q.schedule,
-                    ) { on -> change { it.copy(schedule = on) } }
-                    if (q.schedule) Schedule(q, onPick = { picking = it }, onDays = { days -> change { it.copy(days = days) } })
+                    ) { on -> change { it.copy(schedule = on, savedFollowPhone = null, savedSchedule = null) } }
+                    if (q.schedule) Schedule(q, onPick = { picking = it }, onDays = { days -> change { it.copy(days = days, savedFollowPhone = null, savedSchedule = null) } })
                 }
             }
 
@@ -171,7 +171,7 @@ fun QuietHoursScreen(nav: NavHostController) {
         TimeSheet(
             title = if (start) "Quiet from" else "Quiet until",
             minutes = if (start) q.start else q.end,
-            onPick = { m -> change { if (start) it.copy(start = m) else it.copy(end = m) } },
+            onPick = { m -> change { if (start) it.copy(start = m, savedFollowPhone = null, savedSchedule = null) else it.copy(end = m, savedFollowPhone = null, savedSchedule = null) } },
             onDismiss = { picking = null },
         )
     }
