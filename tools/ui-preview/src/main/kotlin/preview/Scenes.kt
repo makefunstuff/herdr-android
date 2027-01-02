@@ -711,6 +711,9 @@ PATCH
     Scene("chat-edit-long", route = Routes.agent(DEVBOX, APP_AGENT), setup = {
         host(DEVBOX).transcripts = host(DEVBOX).transcripts + (Demo.APP_SESSION to Demo.appTranscriptWrite())
     }, actions = { tapText("step"); settle(); tapExact("Write") }),
+    // The 4-mode session switcher: Diff inspection with the steering console, and the Steps ledger.
+    Scene("session-diff", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapText("step"); settle(); tapExact("Diff") }),
+    Scene("session-steps", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapText("step"); settle(); tapExact("Steps") }),
     // Chats you can skim: a settled turn opened from its "Worked for" header; a turn done with a failed test run on
     // the way, counted in red on its folded header; back after 44 minutes away, what happened since in three lines;
     // scrolled up while the agent wrote two more messages, the pill that counts them.
