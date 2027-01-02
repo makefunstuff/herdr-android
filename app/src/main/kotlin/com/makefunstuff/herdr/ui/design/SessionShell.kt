@@ -164,7 +164,7 @@ fun SessionHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.size(7.dp).background(statusColor, RoundedCornerShape(Radius.pill))
-                        .semantics { contentDescription = statusWord ?: "Status" },
+                        .semantics { if (statusWord != null) contentDescription = statusWord },
                 )
                 Spacer(Modifier.width(7.dp))
                 Text(

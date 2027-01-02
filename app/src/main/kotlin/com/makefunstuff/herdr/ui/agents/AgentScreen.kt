@@ -603,7 +603,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                             }
                         }
                     },
-                    modifier = Modifier.padding(bottom = Space.s),
+                    modifier = Modifier.padding(vertical = Space.s),
                 )
             }
         },

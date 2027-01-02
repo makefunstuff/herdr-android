@@ -380,6 +380,7 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 title = space?.let(::spaceName) ?: "Assistant",
                 subtitle = ChatHeader.line("Assistant", space?.where, ChatHeader.machine(state.machine.label, machines.size)),
                 statusColor = if (state.online) Herdr.colors.done else Herdr.colors.off,
+                statusWord = if (state.online) "Online" else "Offline",
                 onBack = { nav.popBackStack() },
                 onTitle = { nav.navigate(Routes.machine(machineId)) },
                 titleAction = "Open ${state.machine.label}'s spaces",

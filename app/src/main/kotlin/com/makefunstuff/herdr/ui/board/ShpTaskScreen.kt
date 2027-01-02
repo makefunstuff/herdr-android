@@ -180,6 +180,7 @@ internal fun ShpTaskScreen(
                     title = t.title,
                     subtitle = listOfNotNull(t.name, space.ifEmpty { null }, state.machine.label).joinToString(" · "),
                     statusColor = t.status.color(),
+                    statusWord = t.status.label,
                     onBack = onBack,
                     backLabel = "Back to the board",
                     onMore = { sheet = ShpSheet.Menu },

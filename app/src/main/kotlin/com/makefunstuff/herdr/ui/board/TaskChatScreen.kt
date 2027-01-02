@@ -332,6 +332,7 @@ internal fun TaskChatScreen(
                             details?.branch?.ifBlank { null } ?: ChatHeader.folder(worker?.cwd),
                         ).ifEmpty { null },
                         statusColor = t.status.color(),
+                        statusWord = t.status.label,
                         onBack = onBack,
                         backLabel = "Back to the board",
                         onTitle = if (t.space.isNotEmpty()) ({ panes.open(nav, Routes.coordinator(machineId, t.space)) }) else null,

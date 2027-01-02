@@ -129,7 +129,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
             Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
             Box(Modifier.size(32.dp).background(c.red, pill), contentAlignment = Alignment.Center) {
                 if (rec.held) Icon(HerdrIcons.Mic, null, tint = c.ground, modifier = Modifier.size(16.dp))
-                else Box(Modifier.size(10.dp).background(c.ground, pill))
+                else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
             }
         } else {
             // Idle: a quiet hover tile with the mic glyph.
