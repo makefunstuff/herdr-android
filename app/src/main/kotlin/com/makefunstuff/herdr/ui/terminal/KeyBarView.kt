@@ -1,5 +1,6 @@
 package com.makefunstuff.herdr.ui.terminal
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.RectangleShape
 
 import androidx.compose.foundation.background
@@ -143,11 +144,12 @@ private fun KeyCap(
 private fun KeyFace(label: String, armed: Boolean, locked: Boolean, highlighted: Boolean, content: (@Composable () -> Unit)? = null) {
     val c = Herdr.colors
     val on = armed || locked
+    val keyShape = RoundedCornerShape(Radius.s)
     Box(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clip(RectangleShape)
+            .clip(keyShape)
             .background(
                 when {
                     locked -> c.tint(c.accent)
@@ -156,7 +158,7 @@ private fun KeyFace(label: String, armed: Boolean, locked: Boolean, highlighted:
                     else -> Color.Transparent
                 },
             )
-            .border(1.dp, if (on) c.accent else c.line, RectangleShape),
+            .border(1.dp, if (on) c.accent else c.line, keyShape),
         contentAlignment = Alignment.Center,
     ) {
         if (content != null) content() else Text(
