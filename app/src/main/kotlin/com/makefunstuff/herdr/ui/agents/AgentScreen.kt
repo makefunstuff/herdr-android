@@ -88,6 +88,7 @@ import com.makefunstuff.herdr.core.chat.AgentCommand
 import com.makefunstuff.herdr.core.chat.AgentCommands
 import com.makefunstuff.herdr.core.chat.Completions
 import com.makefunstuff.herdr.core.chat.Held
+import com.makefunstuff.herdr.core.chat.ToolState
 import com.makefunstuff.herdr.core.chat.VoiceNotes
 import com.makefunstuff.herdr.ui.common.LocalVoiceMessages
 import com.makefunstuff.herdr.ui.common.rememberVoiceMessages
@@ -112,6 +113,9 @@ import com.makefunstuff.herdr.ui.design.ComposerIconButton
 import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.SessionMode
 import com.makefunstuff.herdr.ui.design.SessionModeBar
+import com.makefunstuff.herdr.ui.design.LocalBarDrawer
+import com.makefunstuff.herdr.ui.design.LocalInTab
+import com.makefunstuff.herdr.ui.code.AddedRemoved
 import com.makefunstuff.herdr.ui.common.rememberAttacher
 import com.makefunstuff.herdr.ui.images.AttachMenu
 import com.makefunstuff.herdr.ui.images.ChatImages
@@ -212,6 +216,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val bubbleChat = remember(machineId, paneId) { BubbleChat.Agent(machineId, paneId) }
     val float = rememberFloat(bubbleChat, heading, host.machine.label)
     val inBubble = LocalBubble.current != null
+    // The Spaces drawer and whether this screen sits in a tab strip (where its menu icon shows).
+    val barDrawer = LocalBarDrawer.current
+    val inTab = LocalInTab.current
 
     // The chat is open: its notification has done its job.
     LaunchedEffect(machineId, paneId) { container.inbox.dismiss(Alerts.agentTag(machineId, paneId)) }
@@ -377,8 +384,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         }
     }
 
-    /** Sends what is typed, or a quick [reply] (the draft and its pictures stay as they are). */
-    fun send(reply: String? = null) {
+    /** Sends what is typed, or a quick [reply] (the draft and its pictures stay as they are).
+     * [onSent] runs only when the send succeeded, so a composer can clear its own draft then. */
+    fun send(reply: String? = null, onSent: (() -> Unit)? = null) {
         val typed = reply ?: draft
         val pictures = if (reply == null) tray.images else emptyList()
         // The pictures are named in front of what you typed.
@@ -407,6 +415,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 // Held, it goes only as a prompt ([sendHeld]).
                 container.drafts.clearFollowUp(chatKey)
             }
+            onSent?.invoke()
             return
         }
         sending = true
@@ -437,6 +446,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 }
                 telling = null
                 amending = false
+                onSent?.invoke()
             }.onFailure {
                 if (!blocked || tell != null) chat.dropPending(text)
                 context.toast(it.message ?: "Couldn't send")
@@ -548,9 +558,15 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val liveHead = rows.any { it is ChatRow.Head && it.live != null }
     // Whether any tool call in the chat produced a file diff worth inspecting.
     // All tool calls across every turn (including folded/settled ones) plus live fx tools.
-    // Reading from rows would miss tools in folded turns.
+    // Reading from rows would miss tools in folded turns. A tool can appear in both the turns
+    // and the live fx, so every list derived from these keeps its position in the key.
     val allTools = turns.flatMap { it.work.filterIsInstance<ChatItem.Tool>() } + state.fxLive.filterIsInstance<ChatItem.Tool>()
-    val hasDiffs = allTools.any { it.diffs.isNotEmpty() }
+    // Each tool's resolved line: repo-relative paths from the steps, and no diff for a failed
+    // edit (it changed nothing). The raw call diffs are absolute and can outlive a failure.
+    val toolLines = allTools.map { tool -> tool to ChatTurns.line(tool, steps) }
+    val hasDiffs = toolLines.any { (tool, line) ->
+        tool.state != ToolState.Failed && steps.of(tool.id).none { it.failed } && line.diffs.isNotEmpty()
+    }
     val typing = typingInShortWindow()
     // The newest turn's header says it works; with the strip hidden for the keyboard and no such header, a line under the chat does.
     val thinking = rows.any { it is ChatRow.Thinking || (it is ChatRow.Thought && it.live) }
@@ -586,8 +602,11 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     statusColor = status.color(),
                     statusWord = status.title(),
                     onBack = if (inBubble) null else ({ nav.popBackStack() }),
-                    onFleet = if (inBubble) null else ({
-                        nav.navigate(Routes.TASKS) {
+                    onFleet = if (inBubble || inTab) null else ({
+                        // Fleet opens the Spaces drawer; in a tab the header's own Spaces icon
+                        // is already there. Without a drawer, fall back to the tasks screen.
+                        val open = barDrawer
+                        if (open != null) open() else nav.navigate(Routes.TASKS) {
                             popUpTo(nav.graph.startDestinationId) { saveState = true }
                             launchSingleTop = true
                             restoreState = true
@@ -751,10 +770,38 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             }
                 SessionMode.Diff -> {
                     // Diff inspection: every file change the agent has made, with a steer console.
-                    // Pair each diff with a unique key (tool id + diff index) so editing the same
-                    // file twice doesn't collide in LazyColumn or EditDiff's rememberSaveable.
-                    val allDiffs = allTools.flatMap { tool ->
-                        tool.diffs.mapIndexed { index, diff -> "${tool.id}/$index" to diff }
+                    // The diffs are the resolved ones (ChatTurns.line): repo-relative paths, and a
+                    // failed edit changed nothing so it shows none. Each pair gets a unique key
+                    // (tool id + both positions) so the same file edited twice, or a tool listed in
+                    // both the turns and the live fx, can't collide in LazyColumn or EditDiff.
+                    val allDiffs = buildList {
+                        toolLines.forEachIndexed { toolIndex, (tool, line) ->
+                            val failed = tool.state == ToolState.Failed || steps.of(tool.id).any { it.failed }
+                            if (!failed) line.diffs.forEachIndexed { diffIndex, diff ->
+                                add("${tool.id}/$toolIndex/$diffIndex" to diff)
+                            }
+                        }
+                    }
+                    // Sends steering words safely. While the agent is blocked on a question, a
+                    // "No, tell it…" option routes through refuseAndTell (the denial goes first,
+                    // then the words as the next prompt); with no such option the words stay in
+                    // the box — never typed into the agent's menu, where Enter would pick the
+                    // highlighted option by accident.
+                    fun sendSteering(text: String) {
+                        val trimmed = text.trim()
+                        if (trimmed.isBlank()) return
+                        if (status == AgentStatus.Blocked) {
+                            val asked = prompt
+                            val tellIndex = asked?.options?.indices?.firstOrNull { asked.role(it) == OptionRole.TellInstead }
+                            if (asked != null && tellIndex != null) {
+                                telling = Telling(asked, tellIndex)
+                                send(trimmed, onSent = { steeringDraft = "" })
+                            } else {
+                                context.toast("Answer the agent's question first. Your steering stays here.")
+                            }
+                        } else {
+                            send(trimmed, onSent = { steeringDraft = "" })
+                        }
                     }
                     Column(Modifier.weight(1f).fillMaxWidth()) {
                         if (allDiffs.isEmpty()) {
@@ -771,22 +818,29 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                     EditDiff(diff, key = key)
                                 }
                             }
+                        }
+                        Column(Modifier.fillMaxWidth()) {
+                            // While the agent waits on a question, its card stays here: Run now
+                            // and the other choices go through press() with their guards intact.
+                            if (status == AgentStatus.Blocked) {
+                                PromptCard(
+                                    prompt, state.screen, answering = answering,
+                                    alwaysGuarded = guardState.asks(Guarded.AlwaysAllow) && container.guard.unlock.canAsk(),
+                                    onPress = ::press,
+                                )
+                            }
+                            // Quick steering replies, for an empty box while no question waits.
+                            if (replies.on && replies.shown.isNotEmpty() && agent != null && steeringDraft.isEmpty() && status != AgentStatus.Blocked && !typing) {
+                                QuickReplyRow(replies.shown, onReply = ::sendSteering, onEdit = null)
+                            }
                             // Voice-first steering console: reuse ChatComposer for the full
-                            // voice/dictation lifecycle. Disabled while the agent is blocked on
-                            // a permission prompt — typing into an active menu could confirm
-                            // the highlighted option by accident.
+                            // voice/dictation lifecycle. Enabled while blocked too — sendSteering
+                            // routes the words safely instead of typing into the menu.
                             ChatComposer(
                                 draft = steeringDraft,
                                 onDraft = { steeringDraft = it },
-                                placeholder = "Steer the next edit…",
-                                onSend = {
-                                    val text = steeringDraft.trim()
-                                    if (text.isNotBlank()) {
-                                        send(text)
-                                        steeringDraft = ""
-                                    }
-                                },
-                                enabled = status != AgentStatus.Blocked,
+                                placeholder = if (status == AgentStatus.Blocked) "Answer, or steer what happens next…" else "Steer the next edit…",
+                                onSend = { sendSteering(steeringDraft) },
                                 sending = sending,
                                 voice = voice.recorder,
                                 dictation = voice.dictation,
@@ -796,7 +850,9 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     }
                 }
                 SessionMode.Steps -> {
-                    // Steps ledger: every tool call the agent has made, with its state.
+                    // Steps ledger: every tool call the agent has made, with its state. The key
+                    // carries the position, so a tool listed in both the turns and the live fx
+                    // can't collide.
                     Column(Modifier.weight(1f).fillMaxWidth()) {
                         if (allTools.isEmpty()) {
                             Box(Modifier.weight(1f).fillMaxWidth().padding(Space.screen), contentAlignment = Alignment.Center) {
@@ -808,8 +864,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                 contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.s),
                                 verticalArrangement = Arrangement.spacedBy(Space.xs),
                             ) {
-                                items(allTools, key = { it.id }) { tool ->
-                                    StepLedgerRow(tool, ChatTurns.line(tool, steps))
+                                items(toolLines.mapIndexed { i, pair -> "${pair.first.id}#$i" to pair }, key = { it.first }) { (_, pair) ->
+                                    StepLedgerRow(pair.first, pair.second)
                                 }
                             }
                         }
@@ -1007,17 +1063,17 @@ private fun fxSubs(list: List<FxSessions.Sub>, depth: Int = 0, out: MutableList<
 
 /** One step in the ledger: the tool's name, its state, and a one-line summary. */
 @Composable
-private fun StepLedgerRow(tool: ChatItem.Tool, line: com.makefunstuff.herdr.core.chat.ToolLine?) {
+private fun StepLedgerRow(tool: ChatItem.Tool, line: ToolLine?) {
     val c = Herdr.colors
     val stateColor = when (tool.state) {
-        com.makefunstuff.herdr.core.chat.ToolState.Failed -> c.red
-        com.makefunstuff.herdr.core.chat.ToolState.Running -> c.working
-        com.makefunstuff.herdr.core.chat.ToolState.Done -> c.done
+        ToolState.Failed -> c.red
+        ToolState.Running -> c.working
+        ToolState.Done -> c.done
     }
     val stateWord = when (tool.state) {
-        com.makefunstuff.herdr.core.chat.ToolState.Failed -> "failed"
-        com.makefunstuff.herdr.core.chat.ToolState.Running -> "running"
-        com.makefunstuff.herdr.core.chat.ToolState.Done -> "done"
+        ToolState.Failed -> "failed"
+        ToolState.Running -> "running"
+        ToolState.Done -> "done"
     }
     Row(
         Modifier.fillMaxWidth()
@@ -1042,6 +1098,13 @@ private fun StepLedgerRow(tool: ChatItem.Tool, line: com.makefunstuff.herdr.core
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        val added = line?.added
+        val removed = line?.removed
+        if (added != null && removed != null) {
+            Spacer(Modifier.width(Space.s))
+            AddedRemoved(added, removed)
+            Spacer(Modifier.width(Space.s))
         }
         Text(
             stateWord,

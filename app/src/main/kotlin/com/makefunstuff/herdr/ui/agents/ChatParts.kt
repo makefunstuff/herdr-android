@@ -447,8 +447,14 @@ private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) 
             }
             Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
             Spacer(Modifier.width(Space.s))
+            // The state word is visible, not only a colour dot: failed and running need you.
+            val label = buildList {
+                add(stepWord)
+                add(stateWord)
+                if (summary.isNotBlank()) add(summary)
+            }.joinToString(" · ")
             Text(
-                "$stepWord · $summary",
+                label,
                 style = MaterialTheme.typography.labelMedium,
                 color = c.text,
                 maxLines = 1,

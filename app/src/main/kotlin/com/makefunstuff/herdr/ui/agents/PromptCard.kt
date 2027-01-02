@@ -111,32 +111,41 @@ fun PromptCard(
             // The WAITING · TAG header row, with the Inspect diff link on the right.
             // The spinner shows beside the label while answering, never replacing it.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tag != null) {
-                    Text(
-                        "WAITING · ${tag.text.uppercase()}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when (tag.risk) {
-                            PromptTag.Risk.Danger -> c.red
-                            PromptTag.Risk.Caution -> c.notice
-                            PromptTag.Risk.Plain -> c.accent
-                        },
-                    )
-                } else {
-                    Text(
-                        "WAITING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = c.red,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (tag != null) {
+                        Text(
+                            "WAITING · ${tag.text.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = when (tag.risk) {
+                                PromptTag.Risk.Danger -> c.red
+                                PromptTag.Risk.Caution -> c.notice
+                                PromptTag.Risk.Plain -> c.accent
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    } else {
+                        Text(
+                            "WAITING",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = c.red,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    // The spinner shows beside the label while answering, never replacing it.
+                    if (answering) {
+                        Spacer(Modifier.width(Space.s))
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.muted)
+                    }
                 }
-                if (answering) {
-                    Spacer(Modifier.width(Space.s))
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = c.muted)
-                }
-                Spacer(Modifier.weight(1f))
                 if (onInspectDiff != null) {
                     Box(
                         Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
-                            .clickable(role = Role.Button, onClick = onInspectDiff),
+                            .clickable(role = Role.Button, onClick = onInspectDiff)
+                            .padding(horizontal = Space.s),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

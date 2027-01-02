@@ -129,7 +129,9 @@ fun SessionHeader(
                 drawLine(c.lineStrong, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx())
             }
             .statusBarsPadding()
-            .padding(horizontal = Space.screen, vertical = Space.s),
+            // Space.screen only at a free edge; next to an icon (back, drawer, Fleet, more) Space.xs.
+            .padding(start = if (onBack == null && drawer == null) Space.screen else Space.xs, end = Space.xs)
+            .padding(vertical = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (drawer != null) {
@@ -173,7 +175,20 @@ fun SessionHeader(
                     color = c.strong,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    // The status word stays visible beside it, so the title yields first.
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                // The status is a word as well as a colour, never colour alone.
+                if (statusWord != null) {
+                    Spacer(Modifier.width(Space.xs))
+                    Text(
+                        statusWord,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (subtitle != null) {
                 Text(

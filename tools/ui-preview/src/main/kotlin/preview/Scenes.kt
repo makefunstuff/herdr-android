@@ -714,6 +714,12 @@ PATCH
     // The 4-mode session switcher: Diff inspection with the steering console, and the Steps ledger.
     Scene("session-diff", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Diff") }),
     Scene("session-steps", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Steps") }),
+    // While the agent waits on a question, Diff keeps its card (Run now and the guarded choices)
+    // above the steering console, which stays enabled and routes its words safely.
+    Scene("session-diff-blocked", route = Routes.agent(DEVBOX, API_AGENT), actions = { tapExact("Diff") }),
+    // A shell with no agent yet: both ledgers are empty, the steering console is still there.
+    Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
+    Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),
     // Chats you can skim: a settled turn opened from its "Worked for" header; a turn done with a failed test run on
     // the way, counted in red on its folded header; back after 44 minutes away, what happened since in three lines;
     // scrolled up while the agent wrote two more messages, the pill that counts them.
