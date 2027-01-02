@@ -96,6 +96,7 @@ import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.ComposerIconButton
+import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.SessionMode
 import com.makefunstuff.herdr.ui.design.SessionModeBar
@@ -575,7 +576,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
     val guardState by container.guard.state.collectAsStateWithLifecycle()
     // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
-    // Diff and Steps render inline; Term navigates to the terminal and resets the mode on return.
+    // Every mode renders in-session; Term's home deep-links to the full terminal screen.
     var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
     // Steering draft for the Diff mode's composer (reuses ChatComposer's voice/dictation lifecycle).
     var steeringDraft by rememberSaveable(machineId, paneId) { mutableStateOf("") }
@@ -608,15 +609,7 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 )
                 SessionModeBar(
                     selected = sessionMode,
-                    onSelect = { mode ->
-                        when (mode) {
-                            SessionMode.Chat, SessionMode.Diff, SessionMode.Steps -> sessionMode = mode
-                            SessionMode.Term -> {
-                                sessionMode = SessionMode.Chat
-                                nav.navigate(Routes.terminal(machineId, paneId))
-                            }
-                        }
-                    },
+                    onSelect = { sessionMode = it },
                     modifier = Modifier.padding(vertical = Space.s),
                 )
             }
@@ -911,8 +904,23 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                     }
                 }
                 SessionMode.Term -> {
-                    // Term navigates away; this branch is unreachable in practice.
-                    Box(Modifier.weight(1f).fillMaxWidth())
+                    // In-session terminal home; the full terminal screen (key bar, scrollback find,
+                    // text selection) is one tap away. Embedding the terminal inline would need
+                    // TerminalScreen's stream/grid/key lifecycle extracted — out of this phase.
+                    val dir = (pane?.foregroundCwd ?: pane?.cwd)?.ifBlank { null }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        EmptyState(
+                            title = "Terminal · ${pane?.displayName ?: paneId}",
+                            body = buildString {
+                                append("The full terminal screen has the key bar, scrollback find and text selection.")
+                                if (dir != null) append("\n\nWorking directory: $dir")
+                            },
+                            icon = HerdrIcons.Terminal,
+                            action = {
+                                PrimaryButton("Open terminal", onClick = { nav.navigate(Routes.terminal(machineId, paneId)) })
+                            },
+                        )
+                    }
                 }
             }
         }

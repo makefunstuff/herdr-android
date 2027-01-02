@@ -730,6 +730,10 @@ PATCH
     // A shell with no agent yet: both ledgers are empty, the steering console is still there.
     Scene("session-diff-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Diff") }),
     Scene("session-steps-empty", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Steps") }),
+    // Term is an in-session mode too: its home names the pane and deep-links to the full terminal
+    // screen (key bar, scrollback find, text selection), which the shell pane renders in previews.
+    Scene("session-term", route = Routes.agent(DEVBOX, APP_AGENT), actions = { tapExact("Term") }),
+    Scene("session-term-open", route = Routes.agent(DEVBOX, APP_SHELL), actions = { tapExact("Term"); tapExact("Open terminal") }),
     // Chats you can skim: a settled turn opened from its "Worked for" header; a turn done with a failed test run on
     // the way, counted in red on its folded header; back after 44 minutes away, what happened since in three lines;
     // scrolled up while the agent wrote two more messages, the pill that counts them.
