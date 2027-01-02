@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -66,7 +67,6 @@ import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
 import com.makefunstuff.herdr.ui.design.HerdrSwitch
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.ListRow
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.Notice
@@ -215,11 +215,10 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
-    // Dispatch sheet: a bottom-weighted rounded panel with a drag handle, target space chips,
-    // a brief card with attach/dictate, an agent runner picker, a start-immediately toggle,
-    // and a full-width vermilion CTA.
+    // Dispatch sheet: a bottom-weighted rounded panel with a drag handle, machine/space chips,
+    // a brief card, mode picker, and a full-width vermilion CTA.
     Column(
-        Modifier.fillMaxSize().background(c.ground).imePadding().navigationBarsPadding(),
+        Modifier.fillMaxSize().background(c.ground).statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
         // Drag handle + title.
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
@@ -237,7 +236,12 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        "shp · worktree", style = CodeStyle, color = c.muted,
+                        when {
+                            board && v2 -> "Board task · Shepherdr"
+                            board -> "Board task"
+                            else -> "Agent now"
+                        },
+                        style = CodeStyle, color = c.muted,
                     )
                 }
                 BarIcon(HerdrIcons.X, "Close", { nav.popBackStack() })
@@ -255,9 +259,9 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.screen),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            // Target space picker chips.
+            // Machine picker chips.
             if (able.isNotEmpty()) {
-                Text("Target space", style = MaterialTheme.typography.titleSmall, color = c.muted)
+                Text("Machine", style = MaterialTheme.typography.titleSmall, color = c.muted)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                     able.forEach { h ->
                         HerdrChip(
@@ -267,31 +271,16 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     }
                 }
             }
+            if (able.isEmpty()) {
+                Notice("None of the machines online has a work board. An agent now can start on any of them.")
+            }
 
-            // Brief input card with attach + dictate.
+            // Brief input card.
             QuietCard(padded = true) {
-                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    HerdrField(
-                        words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
-                        placeholder = { Text("What should be done?") },
-                    )
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        QuietButton(onClick = { /* attach screenshot */ }) {
-                            Icon(HerdrIcons.Plus, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(Space.xs))
-                            Text("Screenshot", style = MaterialTheme.typography.labelMedium)
-                        }
-                        QuietButton(onClick = { /* dictate */ }) {
-                            Icon(HerdrIcons.Mic, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(Space.xs))
-                            Text("Dictate", style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
-                }
+                HerdrField(
+                    words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
+                    placeholder = { Text("What should be done?") },
+                )
             }
 
             // How: board task vs agent now.
@@ -344,32 +333,31 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 }
             }
 
-            // Start worktree immediately toggle.
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .clip(HerdrShapes.Tile).background(c.card)
-                    .clickable { startNow = !startNow }
-                    .padding(horizontal = Space.m),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Start worktree immediately", style = MaterialTheme.typography.bodyMedium,
-                    color = c.text, modifier = Modifier.weight(1f),
-                )
-                HerdrSwitch(startNow)
+            // Start worktree immediately toggle (board mode only).
+            if (board) {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .clip(HerdrShapes.Tile).background(c.card)
+                        .clickable { startNow = !startNow }
+                        .padding(horizontal = Space.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Start worktree immediately", style = MaterialTheme.typography.bodyMedium,
+                        color = c.text, modifier = Modifier.weight(1f),
+                    )
+                    HerdrSwitch(startNow)
+                }
             }
         }
 
         // Full-width vermilion CTA.
         Box(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m)) {
             val ready = !busy && words.isNotBlank() && host != null && (if (board) v2 && space != null else place != null && agent != null)
-            val target = space?.name ?: host?.machine?.label ?: "space"
+            val target = if (board) space?.name ?: host?.machine?.label ?: "space" else place?.let { StartWork.folderName(it) } ?: "folder"
             PrimaryButton(
                 when {
-                    busy && v2 -> "Sending…"
-                    v2 -> "Dispatch to $target"
-                    busy -> "Starting…"
-                    board -> "Dispatch to $target"
+                    busy -> "Sending…"
                     else -> "Dispatch to $target"
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, onClick = ::go,

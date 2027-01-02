@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -191,9 +192,8 @@ fun shownSpace(spaces: List<Pair<HostState, List<SpaceSlot>>>, chosen: String?):
 
 /**
  * The Live Fleet Pulse drawer: a header ("Fleet Pulse", the fleet summary, a vermilion waiting pill),
- * a host health bar (each machine as a chip with its status light and load), and a live agent bento
- * grid (blocked hero cards, working agent tiles, ready/questions summaries, idle spaces, and a
- * dispatch CTA). A long press on a space still opens its Notify sheet.
+ * a host health bar (each machine as a filter chip), and the spaces list with a dispatch CTA.
+ * A long press on a space opens its Notify sheet.
  */
 @Composable
 fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -205,14 +205,23 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     val push by container.push.state.collectAsStateWithLifecycle()
     val health by container.health.latest.collectAsStateWithLifecycle()
     var held by remember { mutableStateOf<Pair<SpaceSlot, String>?>(null) }
+    var selectedHostId by remember { mutableStateOf<String?>(null) }
+    val listState = rememberLazyListState()
     fun go(route: String) { onClose(); nav.navigate(route) }
     held?.let { (slot, machine) -> SpaceSheet(slot, machine, onDismiss = { held = null }) }
 
-    // Fleet summary: every space's agents, online hosts, and what needs you.
-    val allSlots = spaces.flatMap { it.second }
-    val activeAgents = allSlots.sumOf { it.agents.size }
+    // Pair each slot with its host label for display.
+    val slotted = spaces.flatMap { (host, slots) -> slots.map { host to it } }
+    val visible = slotted.filter { selectedHostId == null || it.first.machine.id == selectedHostId }
+
+    // Fleet summary: working + blocked agents only, online hosts, waiting decisions.
+    val activeAgents = slotted.sumOf { (_, slot) ->
+        slot.agents.count { it.agentStatus == AgentStatus.Working || it.agentStatus == AgentStatus.Blocked }
+    }
     val onlineHosts = spaces.count { it.first.online }
-    val waiting = allSlots.count { it.status == AgentStatus.Blocked || it.board?.needsYou == true }
+    val waiting = slotted.count { (_, slot) ->
+        slot.agents.any { it.agentStatus == AgentStatus.Blocked } || slot.board?.asks == true
+    }
 
     Column(modifier.fillMaxHeight().background(c.panel).statusBarsPadding().navigationBarsPadding()) {
         // Header: Fleet Pulse title, fleet summary, waiting pill, search.
@@ -220,84 +229,43 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             activeAgents = activeAgents,
             onlineHosts = onlineHosts,
             waitingCount = waiting,
-            onWaiting = { go(Routes.TASKS) },
+            onWaiting = { onClose(); nav.navigate(Routes.TASKS) },
             onSearch = { go(Routes.search()) },
         )
 
-        // Host health bar: each machine as a chip with its status light and load.
-        HostHealthBar(spaces = spaces, health = health, onHost = { host -> go(Routes.machine(host.machine.id)) })
+        // Host health bar: filter chips with status light and load.
+        HostHealthBar(
+            spaces = spaces,
+            health = health,
+            selectedHostId = selectedHostId,
+            onHost = { host -> selectedHostId = if (selectedHostId == host.machine.id) null else host.machine.id },
+        )
 
-        // Live agent bento grid.
+        // Spaces list.
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Space.l, vertical = Space.s),
-            verticalArrangement = Arrangement.spacedBy(Space.s),
+            state = listState,
+            contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.s),
+            verticalArrangement = Arrangement.spacedBy(Space.xxs),
         ) {
-            // Blocked hero cards: full-width, red-tinted, tap to approve in the stack.
-            val blocked = allSlots.filter { it.status == AgentStatus.Blocked || it.board?.needsYou == true }
-            blocked.forEach { slot ->
-                item(key = "blocked/${slot.key}") {
-                    BlockedHeroCard(slot, onClick = { onPick(slot); onClose() })
-                }
+            items(visible, key = { (host, slot) -> "space/${slot.key}" }) { (host, slot) ->
+                SpaceRow(
+                    slot = slot,
+                    machineLabel = host.machine.label,
+                    on = slot.key == shown?.key,
+                    off = push.rules.notifyOf(slot.key) == Notify.Off,
+                    onHold = { held = slot to host.machine.label },
+                    onClick = { onPick(slot); onClose() },
+                )
             }
-
-            // Working agents: 2-column tiles.
-            val working = allSlots.flatMap { slot ->
-                slot.agents.filter { it.agentStatus == AgentStatus.Working }.map { slot to it }
-            }
-            if (working.isNotEmpty()) {
-                item(key = "working-header") {
+            if (visible.isEmpty()) {
+                item(key = "empty") {
                     Text(
-                        "Working", style = MaterialTheme.typography.titleSmall, color = c.muted,
-                        modifier = Modifier.padding(top = Space.s, bottom = Space.xs).semantics { heading() },
-                    )
-                }
-                item(key = "working-grid") {
-                    WorkingAgentGrid(working = working, onPick = { (slot, _) -> onPick(slot); onClose() })
-                }
-            }
-
-            // Ready & questions summary tiles.
-            val ready = allSlots.filter { it.board?.needsYou == true && it.board?.asks != true }
-            val questions = allSlots.filter { it.board?.asks == true || it.agents.any { a -> a.agentStatus == AgentStatus.Blocked } }
-            if (ready.isNotEmpty() || questions.isNotEmpty()) {
-                item(key = "summary-grid") {
-                    SummaryTiles(ready = ready, questions = questions, onPick = { slot -> onPick(slot); onClose() })
-                }
-            }
-
-            // Idle spaces & SSH hosts row.
-            val idle = allSlots.filter { it.status == null && it.agents.isEmpty() }
-            val offlineHosts = spaces.filter { !it.first.online }
-            if (idle.isNotEmpty() || offlineHosts.isNotEmpty()) {
-                item(key = "idle-row") {
-                    IdleSpacesRow(
-                        idleCount = idle.size,
-                        offlineCount = offlineHosts.size,
-                        onClick = { go(Routes.machine(spaces.firstOrNull { !it.first.online }?.first?.machine?.id ?: "")) },
+                        "No spaces here", style = MaterialTheme.typography.bodyMedium, color = c.muted,
+                        modifier = Modifier.padding(Space.l),
                     )
                 }
             }
-
-            // All spaces (for picking a specific one).
-            if (allSlots.isNotEmpty()) {
-                item(key = "spaces-header") {
-                    Text(
-                        "All spaces", style = MaterialTheme.typography.titleSmall, color = c.muted,
-                        modifier = Modifier.padding(top = Space.m, bottom = Space.xs).semantics { heading() },
-                    )
-                }
-                items(allSlots, key = { "space/${it.key}" }) { slot ->
-                    SpaceRow(
-                        slot = slot,
-                        on = slot.key == shown?.key,
-                        off = push.rules.notifyOf(slot.key) == Notify.Off,
-                        onHold = { held = slot to spaces.first { it.second.contains(slot) }.first.machine.label },
-                        onClick = { onPick(slot); onClose() },
-                    )
-                }
-            }
-
             // Dispatch CTA.
             item(key = "dispatch-cta") {
                 DispatchCta(onClick = { go(Routes.start()) })
@@ -305,7 +273,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
         }
 
         // Foot: Settings and Add machine.
-        androidx.compose.foundation.layout.Row(
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = Space.xs, vertical = Space.xs),
         ) {
             FootButton(HerdrIcons.Settings, "Settings", Modifier.weight(1f)) { go(Routes.SETTINGS) }
@@ -337,19 +305,18 @@ private fun FleetPulseHeader(
                 )
             }
             if (waitingCount > 0) {
-                androidx.compose.material3.Surface(
+                Surface(
                     onClick = onWaiting,
                     shape = HerdrShapes.Pill,
                     color = c.primary,
                     contentColor = c.onPrimary,
+                    modifier = Modifier.heightIn(min = 44.dp),
                 ) {
                     Row(
-                        Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                        Modifier.padding(horizontal = Space.m),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            "$waitingCount waiting", style = MaterialTheme.typography.labelMedium,
-                        )
+                        Text("$waitingCount waiting", style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.width(Space.xxs))
                         Icon(HerdrIcons.ChevronRight, null, modifier = Modifier.size(14.dp))
                     }
@@ -361,21 +328,24 @@ private fun FleetPulseHeader(
     }
 }
 
-/** The host health bar: each machine as a chip with its status light and load percentage. */
+/** The host health bar: filter chips with status light, load, and selection highlight. */
 @Composable
 private fun HostHealthBar(
     spaces: List<Pair<HostState, List<SpaceSlot>>>,
     health: Map<String, com.makefunstuff.herdr.core.health.HealthSample>,
+    selectedHostId: String?,
     onHost: (HostState) -> Unit,
 ) {
     val c = Herdr.colors
-    androidx.compose.foundation.lazy.LazyRow(
-        Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs),
+    LazyRow(
+        Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        items(spaces.size) { i ->
+        items(spaces.size, key = { spaces[it].first.machine.id }) { i ->
             val (host, _) = spaces[i]
             val online = host.online
+            val selected = selectedHostId == host.machine.id
             val sample = health[host.machine.id]
             val load = sample?.let { (it.cpuBusy ?: it.loadPercent).coerceIn(0.0, 100.0) }
             val dotColor = if (online) c.done else c.off
@@ -385,11 +355,11 @@ private fun HostHealthBar(
                 load != null && load >= 60 -> c.working
                 else -> c.muted
             }
-            androidx.compose.material3.Surface(
+            Surface(
                 onClick = { onHost(host) },
                 shape = HerdrShapes.Tile,
-                color = c.card,
-                border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
+                color = if (selected) c.selected else c.card,
+                border = BorderStroke(1.dp, if (selected) c.accent else c.line),
             ) {
                 Column(Modifier.padding(horizontal = Space.s, vertical = Space.xs)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -410,210 +380,12 @@ private fun HostHealthBar(
     }
 }
 
-/** A full-width blocked hero card: the space name, a BLOCKED badge, the command, and a hint. */
-@Composable
-private fun BlockedHeroCard(slot: SpaceSlot, onClick: () -> Unit) {
-    val c = Herdr.colors
-    val lead = slot.lead
-    val command = lead?.subtitle ?: lead?.cwd?.substringAfterLast('/') ?: "Needs your attention"
-    androidx.compose.material3.Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Card,
-        color = c.dangerFill,
-        border = androidx.compose.foundation.BorderStroke(1.dp, c.red.copy(alpha = 0.35f)),
-    ) {
-        Column(Modifier.padding(Space.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    slot.name, style = MaterialTheme.typography.titleMedium, color = c.strong,
-                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.width(Space.s))
-                androidx.compose.material3.Surface(
-                    shape = HerdrShapes.Pill, color = c.red.copy(alpha = 0.16f),
-                ) {
-                    Text(
-                        "BLOCKED", style = MaterialTheme.typography.labelSmall, color = c.red,
-                        modifier = Modifier.padding(horizontal = Space.s, vertical = 2.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(Space.xxs))
-            Text(
-                "$command", style = CodeStyle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(Space.xxs))
-            Text(
-                listOfNotNull(lead?.agent, slot.machineId).joinToString(" · ") + " · Tap to approve",
-                style = MaterialTheme.typography.bodySmall, color = c.muted,
-            )
-        }
-    }
-}
-
-/** A 2-column grid of working agent tiles. */
-@Composable
-private fun WorkingAgentGrid(
-    working: List<Pair<SpaceSlot, AgentInfo>>,
-    onPick: (Pair<SpaceSlot, AgentInfo>) -> Unit,
-) {
-    val c = Herdr.colors
-    androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
-        working.chunked(2).forEach { row ->
-            androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                row.forEach { (slot, agent) ->
-                    WorkingAgentTile(
-                        slot = slot, agent = agent,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onPick(slot to agent) },
-                    )
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-/** One working agent tile: status dot, elapsed time, space name, active file/command, agent type. */
-@Composable
-private fun WorkingAgentTile(
-    slot: SpaceSlot,
-    agent: AgentInfo,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val c = Herdr.colors
-    val statusColor = agent.agentStatus.color()
-    val file = agent.cwd?.substringAfterLast('/') ?: agent.subtitle ?: "Working…"
-    androidx.compose.material3.Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Card,
-        color = c.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
-        modifier = modifier.heightIn(min = 120.dp),
-    ) {
-        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Led(statusColor, size = 8.dp)
-                Spacer(Modifier.weight(1f))
-                Text(
-                    agent.agentStatus.title().lowercase(), style = MaterialTheme.typography.labelSmall,
-                    color = statusColor,
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Column {
-                Text(
-                    slot.name, style = MaterialTheme.typography.titleMedium, color = c.strong,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    file, style = CodeStyle, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                listOfNotNull(agent.agent, slot.machineId).joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = c.text,
-            )
-        }
-    }
-}
-
-/** Ready PR & Questions summary tiles in a 2-column row. */
-@Composable
-private fun SummaryTiles(
-    ready: List<SpaceSlot>,
-    questions: List<SpaceSlot>,
-    onPick: (SpaceSlot) -> Unit,
-) {
-    val c = Herdr.colors
-    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-        if (ready.isNotEmpty()) {
-            SummaryTile(
-                label = "${ready.size} READY", color = c.done,
-                title = ready.first().name,
-                detail = "PR ready · tap to review",
-                modifier = Modifier.weight(1f),
-                onClick = { onPick(ready.first()) },
-            )
-        }
-        if (questions.isNotEmpty()) {
-            SummaryTile(
-                label = "${questions.size} QUESTION${if (questions.size == 1) "" else "S"}", color = c.working,
-                title = questions.first().name,
-                detail = "Waiting for your input",
-                modifier = Modifier.weight(1f),
-                onClick = { onPick(questions.first()) },
-            )
-        }
-        if (ready.isEmpty() || questions.isEmpty()) Spacer(Modifier.weight(1f))
-    }
-}
-
-/** One summary tile (ready or questions). */
-@Composable
-private fun SummaryTile(
-    label: String,
-    color: androidx.compose.ui.graphics.Color,
-    title: String,
-    detail: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val c = Herdr.colors
-    androidx.compose.material3.Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Card,
-        color = color.copy(alpha = if (c.dark) 0.08f else 0.06f),
-        border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = 0.25f)),
-        modifier = modifier.heightIn(min = 100.dp),
-    ) {
-        Column(Modifier.padding(Space.m), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = color)
-            Spacer(Modifier.weight(1f))
-            Text(title, style = MaterialTheme.typography.titleMedium, color = c.strong, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** A compact row for idle spaces and offline SSH hosts. */
-@Composable
-private fun IdleSpacesRow(idleCount: Int, offlineCount: Int, onClick: () -> Unit) {
-    val c = Herdr.colors
-    androidx.compose.material3.Surface(
-        onClick = onClick,
-        shape = HerdrShapes.Tile,
-        color = c.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, c.line),
-    ) {
-        Row(
-            Modifier.padding(horizontal = Space.m, vertical = Space.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Idle spaces & SSH hosts", style = MaterialTheme.typography.bodyMedium,
-                    color = c.text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                )
-                Text(
-                    buildList {
-                        if (idleCount > 0) add("$idleCount idle")
-                        if (offlineCount > 0) add("$offlineCount offline")
-                    }.joinToString(" · "),
-                    style = CodeStyle, color = c.muted,
-                )
-            }
-            Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(16.dp))
-        }
-    }
-}
-
-/** A single space row (for the "All spaces" section). */
+/** A single space row with long-press for Notify. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SpaceRow(
     slot: SpaceSlot,
+    machineLabel: String,
     on: Boolean,
     off: Boolean,
     onHold: () -> Unit,
@@ -627,7 +399,7 @@ private fun SpaceRow(
             .combinedClickable(onClickLabel = "Show its chat", onLongClickLabel = "Notify", onLongClick = onHold, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 selected = on
-                contentDescription = listOfNotNull(slot.name, status?.let { it.name.lowercase() }, "notify off".takeIf { off }).joinToString(", ")
+                contentDescription = listOfNotNull(slot.name, machineLabel, status?.let { it.name.lowercase() }, "notify off".takeIf { off }).joinToString(", ")
             }
             .padding(horizontal = Space.s),
         verticalAlignment = Alignment.CenterVertically,
@@ -648,15 +420,15 @@ private fun SpaceRow(
     }
 }
 
-/** The dashed dispatch CTA at the bottom of the grid. */
+/** The dispatch CTA at the bottom of the list. */
 @Composable
 private fun DispatchCta(onClick: () -> Unit) {
     val c = Herdr.colors
-    androidx.compose.material3.Surface(
+    Surface(
         onClick = onClick,
         shape = HerdrShapes.Tile,
         color = c.card,
-        border = androidx.compose.foundation.BorderStroke(1.dp, c.lineStrong),
+        modifier = Modifier.fillMaxWidth().padding(top = Space.s),
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Space.m),
@@ -665,9 +437,7 @@ private fun DispatchCta(onClick: () -> Unit) {
         ) {
             Icon(HerdrIcons.Plus, null, tint = c.text, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(Space.s))
-            Text(
-                "Dispatch new agent task", style = MaterialTheme.typography.labelLarge, color = c.text,
-            )
+            Text("Dispatch new agent task", style = MaterialTheme.typography.labelLarge, color = c.text)
         }
     }
 }
