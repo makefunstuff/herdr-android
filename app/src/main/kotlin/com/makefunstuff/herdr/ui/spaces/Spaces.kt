@@ -236,8 +236,10 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     // Waiting: blocked agents, assistant questions, secret asks, and Need/Ready board tasks.
     val waiting = rememberNeedsYou().size
 
-    // Bento grid data.
-    val blocked = visible.filter { (_, slot) -> slot.agents.any { it.agentStatus == AgentStatus.Blocked } }
+    // Bento grid data. Blocked and working are per-agent so each card opens its own agent chat.
+    val blocked = visible.flatMap { (host, slot) ->
+        slot.agents.filter { it.agentStatus == AgentStatus.Blocked }.map { Triple(host, slot, it) }
+    }
     val working = visible.flatMap { (host, slot) ->
         slot.agents.filter { it.agentStatus == AgentStatus.Working }.map { Triple(host, slot, it) }
     }
@@ -291,12 +293,12 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
             // Permanent top anchor so LazyListState stays anchored at the top as cards load.
             item(key = "top") { Spacer(Modifier.height(0.dp)) }
             // Blocked hero cards first.
-            blocked.forEach { (host, slot) ->
-                item(key = "blocked/${slot.key}") {
+            blocked.forEach { (host, slot, agent) ->
+                item(key = "blocked/${slot.key}/${agent.paneId}") {
                     BlockedHeroCard(
-                        slot = slot, machineLabel = host.machine.label,
+                        slot = slot, agent = agent, machineLabel = host.machine.label,
                         off = push.rules.notifyOf(slot.key) == Notify.Off,
-                        onClick = { onPick(slot); onClose() },
+                        onClick = { go(Routes.agent(host.machine.id, agent.paneId)) },
                         onHold = { held = slot to host.machine.label },
                     )
                 }
@@ -314,7 +316,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                     WorkingAgentGrid(
                         working = working,
                         isOff = { slot -> push.rules.notifyOf(slot.key) == Notify.Off },
-                        onPick = { (_, slot, _) -> onPick(slot); onClose() },
+                        onPick = { (host, _, agent) -> go(Routes.agent(host.machine.id, agent.paneId)) },
                         onHold = { (host, slot, _) -> held = slot to host.machine.label },
                     )
                 }
@@ -574,14 +576,14 @@ private fun DispatchCta(onClick: () -> Unit) {
 @Composable
 private fun BlockedHeroCard(
     slot: SpaceSlot,
+    agent: AgentInfo,
     machineLabel: String,
     off: Boolean = false,
     onClick: () -> Unit,
     onHold: () -> Unit,
 ) {
     val c = Herdr.colors
-    val lead = slot.lead
-    val command = lead?.subtitle ?: lead?.cwd?.substringAfterLast('/') ?: "Needs your attention"
+    val command = agent.subtitle ?: agent.cwd?.substringAfterLast('/') ?: "Needs your attention"
     Box(
         Modifier.clip(HerdrShapes.Card)
             .combinedClickable(onClick = onClick, onLongClick = onHold, onLongClickLabel = "Notify")
@@ -610,7 +612,7 @@ private fun BlockedHeroCard(
             Text(command, style = CodeStyle, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(Space.xxs))
             Text(
-                listOfNotNull(lead?.agent, machineLabel).joinToString(" · ") + " · Tap to approve",
+                listOfNotNull(agent.agent, machineLabel).joinToString(" · ") + " · Tap to approve",
                 style = MaterialTheme.typography.bodySmall, color = c.muted,
             )
         }
