@@ -1,22 +1,28 @@
 package com.makefunstuff.herdr.ui.start
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -50,11 +58,14 @@ import com.makefunstuff.herdr.core.board.WorkSpace
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.toast
+import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ErrorMessage
 import com.makefunstuff.herdr.ui.design.FieldLabel
 import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
+import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.HerdrSwitch
 import com.makefunstuff.herdr.ui.design.HerdrTopBar
 import com.makefunstuff.herdr.ui.design.ListRow
 import com.makefunstuff.herdr.ui.design.LoadingState
@@ -64,6 +75,7 @@ import com.makefunstuff.herdr.ui.design.QuietButton
 import com.makefunstuff.herdr.ui.design.QuietCard
 import com.makefunstuff.herdr.ui.design.RowDivider
 import com.makefunstuff.herdr.ui.design.SegmentedPills
+import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
 import kotlinx.coroutines.flow.first
@@ -91,6 +103,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     var kind by rememberSaveable { mutableStateOf<String?>(null) }
     var browsing by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var startNow by rememberSaveable { mutableStateOf(starts.startNow) }
 
     // Where each way can run: a board task on a machine with a board, an agent on any machine online.
     val online = hosts.filter { it.online && it.machine.enabled }
@@ -127,7 +140,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         scope.launch {
             runCatching { s.awaitWorkBoard().addTask(to.id, title, desc) }
                 .onSuccess {
-                    container.starts.started(m, null, board = true, startNow = starts.startNow)
+                    container.starts.started(m, null, board = true, startNow = startNow)
                     context.toast(it)
                     nav.popBackStack()
                     panes.openBoard(nav, m)
@@ -155,7 +168,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     // A Windows machine (Git Bash) runs hc's lines with cmd.exe: asked once, as the health page asks.
                     val windows = runCatching { HcStart.windows(s.awaitConnection(10_000).run("uname -s", timeoutSeconds = 10).stdout) }.getOrDefault(false)
                     val pane = HcStart.launch(client, place, dir, StartWork.STARTABLE[k] ?: k, name, windows)
-                    container.starts.started(m, dir, board = false, startNow = starts.startNow, kind = k)
+                    container.starts.started(m, dir, board = false, startNow = startNow, kind = k)
                     // The chat opens now, the sentence held above its box (to send or discard by hand meanwhile). It goes
                     // in once the agent says it waits, on the app's scope so leaving the chat doesn't lose it, and only
                     // while it is still held there; else it stays held, and a toast says why.
@@ -183,7 +196,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             }
                 .onSuccess { pane ->
                     // herdr-core's start was recorded as soon as it ran.
-                    if (classic) container.starts.started(m, dir, board = false, startNow = starts.startNow, kind = k)
+                    if (classic) container.starts.started(m, dir, board = false, startNow = startNow, kind = k)
                     nav.popBackStack()
                     panes.open(nav, Routes.agent(m, pane))
                 }
@@ -202,93 +215,165 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = c.ground,
-        topBar = { HerdrTopBar("Start work", subtitle = "Say what you want, then where it runs", onBack = { nav.popBackStack() }) },
-    ) { padding ->
+    // Dispatch sheet: a bottom-weighted rounded panel with a drag handle, target space chips,
+    // a brief card with attach/dictate, an agent runner picker, a start-immediately toggle,
+    // and a full-width vermilion CTA.
+    Column(
+        Modifier.fillMaxSize().background(c.ground).imePadding().navigationBarsPadding(),
+    ) {
+        // Drag handle + title.
+        Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
+            Box(
+                Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
+                    .clip(HerdrShapes.Pill).background(c.hover),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Dispatch task", style = MaterialTheme.typography.headlineMedium, color = c.strong,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        "shp · worktree", style = CodeStyle, color = c.muted,
+                    )
+                }
+                BarIcon(HerdrIcons.X, "Close", { nav.popBackStack() })
+            }
+        }
         if (online.isEmpty()) {
             EmptyState(
                 if (hosts.isEmpty()) "No machines yet" else "No machine online",
                 if (hosts.isEmpty()) "Add a machine that runs herdr, and work can start there from here." else "Work starts once one of your machines answers.",
                 icon = HerdrIcons.Monitor,
             )
-            return@Scaffold
+            return
         }
-        Column(Modifier.padding(padding).fillMaxSize().imePadding()) {
-            Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.screen, vertical = Space.m),
-                verticalArrangement = Arrangement.spacedBy(Space.m),
-            ) {
-                HerdrField(
-                    words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
-                    placeholder = { Text("What should be done? “Add a last-answered line to each machine card, with a test”") },
-                )
-                FieldLabel("How")
-                SegmentedPills(listOf("Board task", "Agent now"), if (board) 0 else 1, { board = it == 0; folder = null })
-                Text(
-                    if (board) ADD_THROUGH_COORDINATOR
-                    else "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk.",
-                    style = MaterialTheme.typography.bodySmall, color = c.muted,
-                )
-                FieldLabel("Where")
-                if (able.isEmpty()) Notice("None of the machines online has a work board. An agent now can start on any of them.")
-                else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    able.forEach { h -> HerdrChip(h.machine.label, selected = h.machine.id == mid, onClick = { chosen = h.machine.id; folder = null; kind = null }) }
-                }
-                if (host != null && v2) {
-                    Text("Space", style = MaterialTheme.typography.bodyMedium, color = c.muted)
-                    val l = spaces
-                    if (l == null) LoadingState("Reading ${host.machine.label}'s spaces")
-                    else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        l.forEach { sp ->
-                            HerdrChip(
-                                selected = sp.id == space?.id, onClick = { spaceId = sp.id },
-                                label = { Text(sp.name, maxLines = 1) },
-                                leadingIcon = { Icon(HerdrIcons.MessagesSquare, null, Modifier.size(16.dp)) },
-                            )
-                        }
-                    }
-                } else if (host != null && !board) {
-                    Text("Recent folders", style = MaterialTheme.typography.bodyMedium, color = c.muted)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        places.forEach { p ->
-                            HerdrChip(
-                                selected = p == place, onClick = { folder = p },
-                                label = { Text(StartWork.folderName(p), maxLines = 1) },
-                                leadingIcon = { Icon(HerdrIcons.FolderGit2, null, Modifier.size(16.dp)) },
-                            )
-                        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.screen),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            // Target space picker chips.
+            if (able.isNotEmpty()) {
+                Text("Target space", style = MaterialTheme.typography.titleSmall, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    able.forEach { h ->
                         HerdrChip(
-                            selected = false, onClick = { browsing = true },
-                            label = { Text("Browse…") },
-                            leadingIcon = { Icon(HerdrIcons.FolderOpen, null, Modifier.size(16.dp)) },
+                            h.machine.label, selected = h.machine.id == mid,
+                            onClick = { chosen = h.machine.id; folder = null; kind = null },
                         )
                     }
-                    place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
-                    }
-                    FieldLabel("Agent")
-                    val list = kinds
-                    if (list == null) LoadingState("Asking ${host.machine.label} which agents it has")
-                    else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                        list.forEach { k -> HerdrChip(k, selected = k == agent, onClick = { kind = k }) }
+                }
+            }
+
+            // Brief input card with attach + dictate.
+            QuietCard(padded = true) {
+                Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    HerdrField(
+                        words, { words = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus), minLines = 3,
+                        placeholder = { Text("What should be done?") },
+                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        QuietButton(onClick = { /* attach screenshot */ }) {
+                            Icon(HerdrIcons.Plus, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Screenshot", style = MaterialTheme.typography.labelMedium)
+                        }
+                        QuietButton(onClick = { /* dictate */ }) {
+                            Icon(HerdrIcons.Mic, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(Space.xs))
+                            Text("Dictate", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m).navigationBarsPadding()) {
-                val ready = !busy && words.isNotBlank() && host != null && (if (board) v2 && space != null else place != null && agent != null)
-                PrimaryButton(
-                    when {
-                        busy && v2 -> "Sending…"
-                        v2 -> "Send to the Assistant"
-                        busy -> "Starting…"
-                        board -> "Send to the Assistant"
-                        else -> "Start ${agent ?: "the agent"}"
-                    },
-                    modifier = Modifier.fillMaxWidth(), enabled = ready, onClick = ::go,
-                )
+
+            // How: board task vs agent now.
+            FieldLabel("How")
+            SegmentedPills(listOf("Board task", "Agent now"), if (board) 0 else 1, { board = it == 0; folder = null })
+            Text(
+                if (board) ADD_THROUGH_COORDINATOR
+                else "Starts an agent in the folder now and gives it what you said. It asks before it acts, as it does at the desk.",
+                style = MaterialTheme.typography.bodySmall, color = c.muted,
+            )
+
+            // Space picker (board mode) or folder + agent picker (agent mode).
+            if (host != null && v2) {
+                Text("Space", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                val l = spaces
+                if (l == null) LoadingState("Reading ${host.machine.label}'s spaces")
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    l.forEach { sp ->
+                        HerdrChip(
+                            selected = sp.id == space?.id, onClick = { spaceId = sp.id },
+                            label = { Text(sp.name, maxLines = 1) },
+                            leadingIcon = { Icon(HerdrIcons.MessagesSquare, null, Modifier.size(16.dp)) },
+                        )
+                    }
+                }
+            } else if (host != null && !board) {
+                Text("Recent folders", style = MaterialTheme.typography.bodyMedium, color = c.muted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    places.forEach { p ->
+                        HerdrChip(
+                            selected = p == place, onClick = { folder = p },
+                            label = { Text(StartWork.folderName(p), maxLines = 1) },
+                            leadingIcon = { Icon(HerdrIcons.FolderGit2, null, Modifier.size(16.dp)) },
+                        )
+                    }
+                    HerdrChip(
+                        selected = false, onClick = { browsing = true },
+                        label = { Text("Browse…") },
+                        leadingIcon = { Icon(HerdrIcons.FolderOpen, null, Modifier.size(16.dp)) },
+                    )
+                }
+                place?.takeIf { it.startsWith("/") || it.startsWith("~") }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = c.muted, maxLines = 1)
+                }
+                FieldLabel("Agent")
+                val list = kinds
+                if (list == null) LoadingState("Asking ${host.machine.label} which agents it has")
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    list.forEach { k -> HerdrChip(k, selected = k == agent, onClick = { kind = k }) }
+                }
             }
+
+            // Start worktree immediately toggle.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .clip(HerdrShapes.Tile).background(c.card)
+                    .clickable { startNow = !startNow }
+                    .padding(horizontal = Space.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Start worktree immediately", style = MaterialTheme.typography.bodyMedium,
+                    color = c.text, modifier = Modifier.weight(1f),
+                )
+                HerdrSwitch(startNow)
+            }
+        }
+
+        // Full-width vermilion CTA.
+        Box(Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m)) {
+            val ready = !busy && words.isNotBlank() && host != null && (if (board) v2 && space != null else place != null && agent != null)
+            val target = space?.name ?: host?.machine?.label ?: "space"
+            PrimaryButton(
+                when {
+                    busy && v2 -> "Sending…"
+                    v2 -> "Dispatch to $target"
+                    busy -> "Starting…"
+                    board -> "Dispatch to $target"
+                    else -> "Dispatch to $target"
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = ready, onClick = ::go,
+            )
         }
     }
     // The browser opens beside the folder chosen (in the folder it is in), else at home.
