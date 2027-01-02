@@ -537,7 +537,7 @@ private fun SpaceRow(
     val status = slot.status
     Row(
         Modifier.fillMaxWidth().background(if (on) c.selected else androidx.compose.ui.graphics.Color.Transparent)
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .combinedClickable(onClickLabel = "Show its chat", onLongClickLabel = "Notify", onLongClick = onHold, onClick = onClick)
             .semantics(mergeDescendants = true) {
                 selected = on
@@ -546,11 +546,17 @@ private fun SpaceRow(
             .padding(horizontal = Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            slot.name, style = MaterialTheme.typography.titleMedium,
-            color = if (on) c.accent else if (off) c.muted else c.strong,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                slot.name, style = MaterialTheme.typography.titleMedium,
+                color = if (on) c.accent else if (off) c.muted else c.strong,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                machineLabel, style = MaterialTheme.typography.bodySmall,
+                color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (off) {
             Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(Space.s))
