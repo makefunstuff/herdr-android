@@ -141,7 +141,7 @@ fun HeldList(
 
 /** The quick replies over the composer, one tap each to send; the pencil at the end edits them. */
 @Composable
-fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?) {
+fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() -> Unit)?, actionLabel: String = "Send") {
     val c = Herdr.colors
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -150,7 +150,7 @@ fun QuickReplyRow(replies: List<String>, onReply: (String) -> Unit, onEdit: (() 
     ) {
         replies.forEach { r ->
             Box(
-                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Send", onClick = { onReply(r) }),
+                Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = actionLabel, onClick = { onReply(r) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

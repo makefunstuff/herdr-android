@@ -325,6 +325,18 @@ fun ChatComposer(
                         },
                     )
                 }
+                if (voiceLabel != null && status != null && !hearing) {
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.muted,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.s)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(start = Space.xs, end = Space.xxs, bottom = Space.xxs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -339,25 +351,13 @@ fun ChatComposer(
                         if (!labeledMic) Spacer(Modifier.weight(1f))
                     }
                     if (voice != null && voiceLabel != null && !dictating) {
-                        // Status and the labeled mic share one flexible row. The mic is unweighted
-                        // here, so Send stays flush right and the pill gets all remaining width.
+                        // The labeled mic gets one flexible row, so Send stays flush right and
+                        // the pill gets all remaining width; status is on its own line above.
                         Row(
                             Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            if (status != null && !hearing) {
-                                Text(
-                                    status,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = c.muted,
-                                    textAlign = TextAlign.End,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false).padding(horizontal = Space.s)
-                                        .semantics { liveRegion = LiveRegionMode.Polite },
-                                )
-                            }
                             // While it hears, the row is the recording's (its time and what letting go does).
                             if (!hearing) trailing?.invoke(this)
                             ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)

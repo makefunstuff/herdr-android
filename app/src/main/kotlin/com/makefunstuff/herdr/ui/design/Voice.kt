@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,11 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -82,6 +86,7 @@ val VoiceRecorder.State.hearing: Boolean get() = this is VoiceRecorder.State.Rec
 fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Boolean, talks: Boolean = false, label: String? = null) {
     val c = Herdr.colors
     val view = LocalView.current
+    var rootX by mutableFloatStateOf(0f)
     val density = LocalDensity.current
     val rec = state as? VoiceRecorder.State.Recording
     val halo by animateDpAsState(if (rec != null) 32.dp + 14.dp * rec.level else 32.dp, tween(120), label = "halo")
@@ -115,7 +120,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         Modifier.then(
             if (label != null) Modifier.heightIn(min = 48.dp).width(labeledWidth)
             else Modifier.size(48.dp),
-        ).clip(pill)
+        ).onGloballyPositioned { rootX = it.positionInRoot().x }.clip(pill)
             .pointerInput(recorder, enabled) {
                 if (!enabled) return@pointerInput
                 val cancelAt = CANCEL_SLIDE.toPx()
@@ -123,6 +128,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     val down = awaitFirstDown()
                     down.consume()
                     view.confirmTap()
+                    val downRootX = rootX + down.position.x
                     recorder.down()
                     var upAt: Long? = null
                     while (true) {
@@ -133,17 +139,20 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                             change.consume()
                             break
                         }
-                        recorder.slide(cancel = change.position.x - down.position.x < -cancelAt)
+                        recorder.slide(cancel = (rootX + change.position.x) - downRootX < -cancelAt)
                         change.consume()
                     }
                     // A gesture taken away (another window) counts as a long hold: what was said goes.
                     recorder.up(heldFor = upAt?.let { it - down.uptimeMillis } ?: Long.MAX_VALUE)
                 }
             }
-            .semantics {
+            .semantics(mergeDescendants = label != null) {
                 role = Role.Button
                 contentDescription = description
-                if (state.hearing) stateDescription = "Recording"
+                if (state.hearing) {
+                    stateDescription = "Recording"
+                    liveRegion = LiveRegionMode.Polite
+                }
                 // TalkBack's double tap: a tap, which starts it and, the next time, sends it.
                 if (enabled) onClick(label = if (rec != null) "Send" else if (talks) "Talk to type" else "Record") { recorder.down(); recorder.up(0); true }
                 if (enabled && talks && rec == null) customActions = listOf(CustomAccessibilityAction("Record a voice message") { recorder.record(); true })
@@ -182,7 +191,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     // meaning to an ellipsis; normal-scale labels still stay on one line.
                     maxLines = if (rec != null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier.weight(1f).clearAndSetSemantics {},
                 )
             }
         } else if (rec != null) {

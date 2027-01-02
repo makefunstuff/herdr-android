@@ -117,6 +117,7 @@ import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.NewLine
 import com.makefunstuff.herdr.ui.design.NewestButton
+import com.makefunstuff.herdr.ui.design.Notice
 import com.makefunstuff.herdr.ui.design.rememberStickToBottom
 import com.makefunstuff.herdr.ui.common.StatusDot
 import androidx.compose.foundation.background
@@ -632,7 +633,12 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         Column(Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize().imePadding().navigationBarsPadding()) {
             // Only an offline banner here; the status itself is in the header's dot and word.
             if (!typing && !host.online) {
-                StatusStrip(status, agent?.statusLabel, null, online = false)
+                Notice(
+                    "Offline · showing the last known state",
+                    modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.xs),
+                    color = Herdr.colors.notice,
+                    icon = HerdrIcons.Clock,
+                )
             }
             away?.let { a -> AwayCard(a, onHide = { awayHidden = true }, modifier = Modifier.padding(horizontal = Space.screen).padding(top = Space.s)) }
             val sizes by container.textSizes.state.collectAsStateWithLifecycle()
@@ -885,7 +891,10 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                                     // Quick steering replies, even while a question waits: one tap
                                     // puts the words in the box — never sent straight into the
                                     // agent's menu. Send routes them through sendSteering.
-                                    if (steerChips) QuickReplyRow(replies.shown, onReply = { steeringDraft = it }, onEdit = null)
+                                    if (steerChips) QuickReplyRow(
+                                        replies.shown, onReply = { steeringDraft = it }, onEdit = null,
+                                        actionLabel = "Fill steering box",
+                                    )
                                 }
                             }) else null,
                         )
@@ -998,39 +1007,6 @@ internal fun clock(at: Long, now: Long, zone: ZoneId): String {
 
 /** "No, tell it…" being written: the option to press once the words go, on this question. */
 private class Telling(val prompt: BlockedPrompt, val index: Int)
-
-/** Under the bar: the agent's state in its colour, and what it is doing. */
-@Composable
-private fun StatusStrip(status: AgentStatus, label: String?, activity: String?, online: Boolean) {
-    val c = Herdr.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().background(c.card).padding(horizontal = Space.screen, vertical = Space.s),
-    ) {
-        StatusDot(status.color())
-        Spacer(Modifier.width(Space.s))
-        Text(
-            when (status) {
-                AgentStatus.Unknown -> label?.takeIf { it != "unknown" } ?: "Status unknown"
-                else -> status.title()
-            },
-            style = MaterialTheme.typography.labelLarge,
-            color = status.color(),
-        )
-        if (activity != null && status != AgentStatus.Blocked) {
-            Text(
-                " · $activity",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (!online) Text("offline", style = MaterialTheme.typography.labelMedium, color = c.faint)
-    }
-}
 
 @Composable
 private fun KeyRow(onKeys: (List<String>) -> Unit) {

@@ -35,7 +35,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
@@ -182,33 +185,22 @@ fun SessionHeader(
             // Keep the status out of the title's row: at large font scales it must not starve
             // the title when the header also has back, action and overflow buttons.
             if (statusWord != null || subtitle != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 14.dp),
-                ) {
-                    if (statusWord != null) {
-                        Text(
-                            statusWord,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (subtitle != null) {
+                Text(
+                    buildAnnotatedString {
                         if (statusWord != null) {
-                            Text("·", style = MaterialTheme.typography.labelMedium, color = c.muted, modifier = Modifier.padding(horizontal = Space.xs))
+                            withStyle(SpanStyle(color = statusColor)) { append(statusWord) }
                         }
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = c.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                        if (subtitle != null) {
+                            withStyle(SpanStyle(color = c.muted)) {
+                                append(if (statusWord != null) " · $subtitle" else subtitle)
+                            }
+                        }
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp),
+                )
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)

@@ -521,7 +521,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
             val termPalette = remember(hc) { hc.terminalPalette() }
             // Decision Deck: the terminal sits in a rounded framed surface with a screen margin.
             Surface(
-                color = hc.panel,
+                color = Color(termPalette.background),
                 shape = RoundedCornerShape(Radius.l),
                 border = BorderStroke(1.dp, hc.line),
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.xs),
