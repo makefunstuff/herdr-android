@@ -54,13 +54,13 @@ import com.makefunstuff.herdr.ui.theme.Space
 private fun rememberDiff(session: HostSession, spot: CodeSpot, src: String, store: CodeStore): Load<List<FileDiff>> {
     if (src.startsWith("commit:")) {
         val sha = src.removePrefix("commit:")
-        return when (val l = rememberLoad(commitKey(spot, sha), store.cache) { session.code().show(spot.dir, sha) }) {
+        return when (val l = rememberLoad(commitKey(spot, sha), store.cache, fresh = spot.fresh) { session.code().show(spot.dir, sha) }) {
             is Load.Ready -> Load.Ready(l.value.files)
             is Load.Failed -> l
             Load.Loading -> Load.Loading
         }
     }
-    val l = rememberLoad(changesKey(spot, src), store.cache) {
+    val l = rememberLoad(changesKey(spot, src), store.cache, fresh = spot.fresh) {
         if (src == DiffSource.UNCOMMITTED) session.code().changes(spot.dir, "", DiffScope.Uncommitted)
         else session.code().changes(spot.dir, src.removePrefix("base:"), DiffScope.Base)
     }
@@ -179,6 +179,7 @@ fun DiffScreen(nav: NavController, spot: CodeSpot, src: String, path: String) {
             draft = NoteDraft(f.path, start, end, quote = quote(rows, range), language = "diff", source = DiffSource.words(src), oldSide = old),
             onDismiss = { commenting = false },
             onDone = { commenting = false; chosen = null; anchor = null },
+            onHandoff = { text -> handoffToAgent(nav, container.drafts, spot, text) },
         )
     }
 }
@@ -215,7 +216,7 @@ fun CommitScreen(nav: NavController, spot: CodeSpot, sha: String) {
         return
     }
     val context = LocalContext.current
-    val commit = rememberLoad(commitKey(spot, sha), container.code.cache) { session.code().show(spot.dir, sha) }
+    val commit = rememberLoad(commitKey(spot, sha), container.code.cache, fresh = spot.fresh) { session.code().show(spot.dir, sha) }
     val c = Herdr.colors
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),

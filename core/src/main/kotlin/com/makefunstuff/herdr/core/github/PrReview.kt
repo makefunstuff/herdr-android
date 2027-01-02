@@ -27,9 +27,15 @@ data class PrRef(val owner: String, val name: String, val number: Int) {
     val repo: String get() = "$owner/$name"
 
     companion object {
-        private val LINK = Regex("""github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)""")
+        private val PR_PATH = Regex("""^/([^/]+)/([^/]+)/pull/(\d+)(?:/.*)?$""")
 
-        fun parse(url: String): PrRef? = LINK.find(url)?.let { m -> PrRef(m.groupValues[1], m.groupValues[2], m.groupValues[3].toInt()) }
+        fun parse(url: String): PrRef? {
+            val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return null
+            if (uri.scheme?.lowercase() !in setOf("http", "https") || !uri.host.equals("github.com", ignoreCase = true)) return null
+            val match = PR_PATH.matchEntire(uri.rawPath.orEmpty()) ?: return null
+            val number = match.groupValues[3].toIntOrNull() ?: return null
+            return PrRef(match.groupValues[1], match.groupValues[2], number)
+        }
     }
 }
 

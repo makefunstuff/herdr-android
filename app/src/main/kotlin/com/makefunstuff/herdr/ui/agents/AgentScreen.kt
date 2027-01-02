@@ -314,13 +314,39 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         when (p) {
             is PromptPress.Option -> {
                 if (asked == null) return
+                if (!asked.complete || asked.fullRequest) {
+                    context.toast("Review the full request in the terminal menu before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                    return
+                }
+                if (asked.requiresExplicitReview(p.index)) {
+                    context.toast("Review the full permission scope in the terminal before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                    return
+                }
                 val choose = { answer { api -> AgentInput.choose(api, paneId, asked, p.index, named) } }
-                // "Yes, and don't ask again" changes what the agent may do for good: the fingerprint first, when that is on.
-                if (asked.role(p.index) == OptionRole.Always) guard.run(Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?", command(asked), choose)
-                else choose()
+                when {
+                    // Scoped and permanent grants use the same guard as the Decision Deck.
+                    shouldGuardAlways(asked, p.index) -> guard.run(
+                        Guarded.AlwaysAllow, "${asked.shortLabel(p.index)}?",
+                        listOfNotNull(
+                            asked.options[p.index].description?.takeIf { it.isNotBlank() }, asked.evidenceSummary(),
+                        ).joinToString("; "), choose,
+                    )
+                    isAmbiguousApproval(asked, p.index) -> {
+                        context.toast("Review the full request in the terminal menu before choosing")
+                        panes.open(nav, Routes.terminal(machineId, paneId))
+                    }
+                    else -> choose()
+                }
             }
             is PromptPress.Tell -> if (asked != null) { telling = Telling(asked, p.index); reply() }
-            is PromptPress.Ticks -> if (asked != null) answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }
+            is PromptPress.Ticks -> if (asked != null) {
+                if (p.indices.any { asked.needsGuard(it) || asked.requiresExplicitReview(it) }) {
+                    context.toast("Review every selected permission scope in the terminal before choosing")
+                    panes.open(nav, Routes.terminal(machineId, paneId))
+                } else answer { api -> AgentInput.tick(api, paneId, asked, p.indices, named) }
+            }
             is PromptPress.Key -> {
                 keys(listOf(p.key))
                 if (p.reply) { amending = true; reply() }
@@ -336,6 +362,17 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         // The pictures are named in front of what you typed.
         val text = if (reply == null) tray.message(typed) else reply
         if (text.isEmpty() || sending || (reply == null && tray.waiting)) return
+        // A follow-up (recovered after a denial, or handed over from Inspect diff & steer) was written
+        // as the next prompt, not as an answer. While the agent asks something it stays in the box:
+        // typed into that menu, its Enter would pick whatever is highlighted there.
+        val recovered = reply == null && container.drafts.hasFollowUp(chatKey)
+        // An explicit "No, tell it…" (telling) sends No first and then the words as the next prompt
+        // (AgentInput.refuseAndTell), which is safe with a follow-up draft; only a raw send or an
+        // implicit "Type something" answer would be typed into the menu.
+        if (recovered && status == AgentStatus.Blocked && telling == null) {
+            context.toast("Answer the agent's question first. Your message stays here.")
+            return
+        }
         // You wrote: what happened while you were away is behind you.
         awayHidden = true
         val at = container.clock()
@@ -345,6 +382,8 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
             if (reply == null) {
                 draft = DraftStore.afterSend(draft, typed)
                 tray.sent(pictures)
+                // Held, it goes only as a prompt ([sendHeld]).
+                container.drafts.clearFollowUp(chatKey)
             }
             return
         }
@@ -364,12 +403,15 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
                 when {
                     tell != null -> AgentInput.refuseAndTell(api, paneId, tell.prompt, tell.index, text, named = agent != null)
                     own != null -> AgentInput.typeAnswer(api, paneId, own, text, named = agent != null)
+                    // Only as a prompt: if the agent started asking meanwhile, the message is kept, not typed.
+                    recovered -> AgentInput.sendPromptOnly(api, paneId, text)
                     else -> AgentInput.send(api, paneId, text, named = agent != null, blocked = blocked)
                 }
             }.onSuccess {
                 if (reply == null) {
                     draft = DraftStore.afterSend(draft, typed)
                     tray.sent(pictures)
+                    if (recovered) container.drafts.clearFollowUp(chatKey)
                 }
                 telling = null
                 amending = false
@@ -424,7 +466,13 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
         chat.addPending(m.text)
         stick.sent()
         scope.launch {
-            runCatching { AgentInput.send(session.awaitAgent(paneId), paneId, m.text, named = agent != null, blocked = false) }
+            runCatching {
+                // A held message waits while the agent asks ([Held.canSend]); it is never typed into a
+                // question that came up between the tap and the send.
+                val api = session.awaitAgent(paneId)
+                if (agent != null) AgentInput.sendPromptOnly(api, paneId, m.text)
+                else AgentInput.send(api, paneId, m.text, named = false, blocked = false)
+            }
                 .onFailure {
                     container.composer.restore(chatKey, claimed)
                     chat.dropPending(m.text)
@@ -700,12 +748,6 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     TabMenuDialogs(tabMenu)
     if (attachMenu) AttachMenu(attach, tray, online = host.online, onDismiss = { attachMenu = false })
 }
-
-/** The command a question is about, for the fingerprint's prompt: codex's `$ …` line, or the line under Claude's tool header. */
-private fun command(p: BlockedPrompt): String =
-    p.details.firstOrNull { it.startsWith("$ ") }
-        ?: p.details.getOrNull(1)?.takeIf { p.details[0].split(' ').size <= 3 }
-        ?: p.question
 
 /** When a turn started: `10:05` today, `Oct 16, 09:12` before, on the phone's clock. */
 internal fun clock(at: Long, now: Long, zone: ZoneId): String {

@@ -56,7 +56,11 @@ class PrReviewTest {
         assertEquals(ref, PrRef.parse("https://github.com/example/herdr-android/pull/142"))
         assertEquals(PrRef("o", "r.js", 7), PrRef.parse("https://github.com/o/r.js/pull/7/files"))
         assertNull(PrRef.parse("https://gitlab.com/o/r/-/merge_requests/7"))
+        assertNull(PrRef.parse("https://enterprise.github.com/o/r/pull/7"))
+        assertNull(PrRef.parse("https://github.com.evil/o/r/pull/7"))
+        assertEquals(PrRef("o", "r", 7), PrRef.parse("https://github.com/o/r/pull/7?diff=split"))
         assertNull(PrRef.parse(""))
+        assertNull(PrRef.parse("https://github.com/o/r/pull/999999999999999999999999"))
     }
 
     @Test

@@ -77,7 +77,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String = "") {
+fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String = "", boardMode: Boolean? = null) {
     val container = LocalContainer.current
     val panes = LocalPanes.current
     val context = LocalContext.current
@@ -85,7 +85,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val starts by container.starts.state.collectAsStateWithLifecycle()
     var words by rememberSaveable { mutableStateOf(text) }
-    var board by rememberSaveable { mutableStateOf(starts.board) }
+    var board by rememberSaveable { mutableStateOf(boardMode ?: starts.board) }
     var chosen by rememberSaveable { mutableStateOf(machineId ?: starts.machine) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
     var kind by rememberSaveable { mutableStateOf<String?>(null) }

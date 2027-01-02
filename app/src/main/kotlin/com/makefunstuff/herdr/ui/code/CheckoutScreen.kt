@@ -92,8 +92,8 @@ fun CheckoutScreen(nav: NavController, spot: CodeSpot, tab: CheckoutTab) {
         return
     }
     val host by session.state.collectAsStateWithLifecycle()
-    var again by remember { mutableIntStateOf(0) }
-    val info = rememberLoad(infoKey(spot), container.code.cache, again) {
+    var again by remember { mutableIntStateOf(if (spot.fresh) 1 else 0) }
+    val info = rememberLoad(infoKey(spot), container.code.cache, again, fresh = spot.fresh) {
         session.code().info(spot.dir).also { i ->
             // Known under its top folder too, for the screens opened from here.
             container.code.cache.put(infoKey(spot.copy(dir = i.top)), i)
@@ -106,14 +106,22 @@ fun CheckoutScreen(nav: NavController, spot: CodeSpot, tab: CheckoutTab) {
         is Load.Failed -> Frame(nav, spot.dir.trimEnd('/').substringAfterLast('/'), host.machine.label) {
             ErrorState("Couldn't open ${host.shortPath(spot.dir)}", info.message, onRetry = { again++ })
         }
-        is Load.Ready -> Checkout(nav, session, host, spot.copy(dir = info.value.top), info.value, tab, onRefresh = {
-            container.code.cache.drop("files:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("status:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("changes:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("log:${spot.machine}:${info.value.top}")
-            container.code.cache.drop("file:${spot.machine}:${info.value.top}:")
-            again++
-        }, again = again)
+        is Load.Ready -> {
+            val root = info.value.top
+            // The first route may start at an agent's subdirectory. Resolve its Git root
+            // once; later navigation to another checkout must not rewrite that origin.
+            val routed = if (spot.chatDir != null && spot.dir.trimEnd('/') == spot.chatDir.trimEnd('/')) {
+                spot.copy(dir = root, chatDir = root)
+            } else spot.copy(dir = root)
+            Checkout(nav, session, host, routed, info.value, tab, onRefresh = {
+                container.code.cache.drop("files:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("status:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("changes:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("log:${spot.machine}:${info.value.top}")
+                container.code.cache.drop("file:${spot.machine}:${info.value.top}:")
+                again++
+            }, again = again)
+        }
     }
 }
 
@@ -185,7 +193,7 @@ private fun Checkout(
 
 @Composable
 internal fun FilesTab(nav: NavController, session: HostSession, spot: CodeSpot, store: CodeStore, again: Int) {
-    val files = rememberLoad("files:${spot.machine}:${spot.dir}", store.cache, again) { FileTree(session.code().files(spot.dir)) }
+    val files = rememberLoad("files:${spot.machine}:${spot.dir}", store.cache, again, fresh = spot.fresh) { FileTree(session.code().files(spot.dir)) }
     var folder by rememberSaveable(spot.dir) { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     BackHandler(enabled = folder.isNotEmpty() && query.isEmpty()) { folder = folder.substringBeforeLast('/', "") }
@@ -324,9 +332,9 @@ object DiffSource {
 @Composable
 internal fun ChangesTab(nav: NavController, session: HostSession, spot: CodeSpot, info: CheckoutInfo, store: CodeStore, again: Int) {
     var uncommitted by rememberSaveable { mutableStateOf(info.base.isEmpty()) }
-    val status = rememberLoad("status:${spot.machine}:${spot.dir}", store.cache, again) { session.code().status(spot.dir) }
+    val status = rememberLoad("status:${spot.machine}:${spot.dir}", store.cache, again, fresh = spot.fresh) { session.code().status(spot.dir) }
     val src = if (uncommitted) DiffSource.UNCOMMITTED else DiffSource.base(info.base)
-    val changes = rememberLoad(changesKey(spot, src), store.cache, again) {
+    val changes = rememberLoad(changesKey(spot, src), store.cache, again, fresh = spot.fresh) {
         session.code().changes(spot.dir, info.base, if (uncommitted) DiffScope.Uncommitted else DiffScope.Base)
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Space.screen, end = Space.screen, bottom = Space.xxl)) {
@@ -419,7 +427,7 @@ private fun StatusCard(status: Load<GitStatus>, info: CheckoutInfo) {
 
 @Composable
 private fun HistoryTab(nav: NavController, session: HostSession, spot: CodeSpot, info: CheckoutInfo, store: CodeStore, again: Int) {
-    val log = rememberLoad("log:${spot.machine}:${spot.dir}", store.cache, again) { session.code().log(spot.dir, info.base) }
+    val log = rememberLoad("log:${spot.machine}:${spot.dir}", store.cache, again, fresh = spot.fresh) { session.code().log(spot.dir, info.base) }
     when (log) {
         Load.Loading -> Box(Modifier.fillMaxSize()) { LoadingState("Reading the history", Modifier.align(Alignment.Center)) }
         is Load.Failed -> ErrorMessage(log.message, Modifier.padding(Space.screen))

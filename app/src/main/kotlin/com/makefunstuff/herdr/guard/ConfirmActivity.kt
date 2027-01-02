@@ -38,14 +38,17 @@ class ConfirmActivity : FragmentActivity() {
         lifecycleScope.launch {
             val go = when {
                 guarded == null || !store.wants(guarded) -> true
-                store.unlock.canAsk() -> store.ask(title(alert, action), alert.text)
+                store.unlock.canAsk() -> store.ask(title(alert, action), confirmationText(alert, action))
                 guarded.confirmed -> true
-                else -> confirmHere(title(alert, action), alert.text)
+                else -> confirmHere(title(alert, action), confirmationText(alert, action))
             }
             if (go) startForegroundService(WorkService.act(this@ConfirmActivity, json, index, confirmed = true))
             finish()
         }
     }
+
+    private fun confirmationText(alert: Alert, action: AlertAction): String =
+        if (Guarded.of(action.guard) == Guarded.AlwaysAllow) alert.detail.ifBlank { alert.text } else alert.text
 
     private fun title(alert: Alert, action: AlertAction): String = when (Guarded.of(action.guard)) {
         Guarded.Merge -> "Approve and merge ${alert.title}?"

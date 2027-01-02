@@ -270,28 +270,227 @@ fun scenes(): List<Scene> = listOf(
     // agents at work as one line with a bar, finished ones new until seen. The tall one shows all of it; then answering
     // from the card, the filter row, Mark seen, the + menu, and the agent's long-press sheet.
     Scene("agents", setup = { home() }),
+    Scene("agents-disabled", setup = { machines = machines.map { it.copy(enabled = false) } }),
     Scene("agents-all", heightDp = 1500, setup = { home() }),
     // devbox on Shepherdr 3: its tasks that ask or are ready wait on Needs you too, answered or accepted from the card.
     Scene("agents-v2", heightDp = 1700, setup = { home(); v2() }),
-    Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
+    Scene("agents-v2-answer", heightDp = 1700, setup = { home(); v2() }, actions = { tapText("List"); settle(); tapText("Show when each machine last answered"); settle(); tapText("Last answered 2 min ago") }),
     // A Ready task's Accept on its card: the Accept card first.
-    Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapExact("Accept") }),
-    Scene("agents-reply", setup = { home() }, actions = { tapText("Reply") }),
+    Scene("agents-v2-accept", heightDp = 1500, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision"); settle(); tapExact("Accept") }),
+    Scene("agents-reply", setup = { home() }, actions = { settle(6); tapLabel("Show List view"); tapText("Reply") }),
     // Answered from its card: the question is read again and answered, the approved task leaves the list.
-    Scene("agents-yes", setup = { home() }, actions = { tapText("Yes") }),
+    Scene("agents-yes", setup = { home() }, actions = { settle(); tapExact("Yes") }),
     // A two-option menu with a permanent allow on a card: it carries the fingerprint, and asks before it presses.
     Scene("agents-always-confirm", setup = {
         home(); screenLock = false
         host(DEVBOX).screens += API_AGENT to " Allow the extension to run git push?\n\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
-    }, actions = { tapText("Always allow") }),
-    Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("Working 3") }),
+    }, actions = { settle(); tapLabel("Always allow"); settle(); tapLowestExact("Always allow") }),
+    // The Decision Stack: a bash permission card is the default home() queue; a question with
+    // one-tap option cards, a ready PR card, the queue-clear card, and the List view toggle.
+    Scene("deck-question", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which phrasing for offline machines?\n\n→ Recommended · clearer when SSH drops\n  Shorter, fits narrow cards\n"
+    }),
+    Scene("deck-trust", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"
+    }),
+    Scene("deck-context", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n Environment: local\n Working directory: /repo/app\n╌╌╌╌╌╌╌╌\n npm run db:migrate\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+    }),
+    Scene("deck-scope", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git push\n Allow it?\n→ Yes\n    Allows all commands in this directory\n  No\n"
+    }),
+    Scene("deck-script", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+    }),
+    Scene("deck-path-question", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to "/srv/api\n Which region?\n❯ 1. East\n  2. West\n"
+    }),
+    Scene("deck-patch", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: migrations/0042_jobs_created_at.sql
+@@
+-CREATE INDEX jobs_created_at ON jobs(created_at);
++CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(created_at);
+*** End Patch
+PATCH
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+"""
+    }),
+    Scene("deck-patch-wrapped", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: a.sql
+@@
+-old
++CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(
+created_at);
+*** End Patch
+PATCH
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+"""
+    }),
+    Scene("deck-frequency", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " How often should we log?\n→ Always\n  Never\n"
+    }),
+    // A scope no wording list knows: the bare Yes is not taken for one use, the request is read in the chat.
+    Scene("deck-unknown-scope", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"
+    }),
+    // A command continued on a second line with no rule around it: both lines, and the full request in the chat.
+    Scene("deck-continued", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " $ git status &&\n   terraform plan\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+    }),
+    // Scope words under an ordinary question are its choices.
+    Scene("deck-retry-policy", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
+    }),
+    // A scope-only choice under a permission: a grant with the guard, never a one-tap approval.
+    Scene("deck-grant-scope", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git push\n Do you want to proceed?\n→ For this project\n  Deny\n"
+    }),
+    Scene("deck-blanket", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n"
+    }),
+    Scene("deck-permission-model", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Which permission model should we use?\n→ Roles\n  Groups\n"
+    }),
+    Scene("deck-patch-script", setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to """
+────────────────────────────────────────────────────────────────────────────────
+ Bash command
+ Apply the migration and push
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ apply_patch <<'PATCH'
+ *** Begin Patch
+ *** Update File: a.sql
+@@
+-old
++new
+*** End Patch
+PATCH
+ git push
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+"""
+    }),
+    Scene("deck-ready", heightDp = 1500, setup = { home(); v2() }, actions = { repeat(1) { settle(); tapLabel("Next decision") } }),
+    // Its link says #142 and GitHub has it, but its board names #143 now: neither one's checks are shown as its own.
+    Scene("deck-pr-conflict", setup = {
+        home(); v2(); github()
+        host(DEVBOX).shepherdr!!.checksUnknown = setOf("AND-20")
+        host(DEVBOX).shepherdr!!.prFor = mapOf(
+            "AND-20" to JsonObject(mapOf("number" to JsonPrimitive(143), "url" to JsonPrimitive("https://github.com/demo/api-server/pull/143"))),
+        )
+    }, actions = { settle(); tapLabel("Next decision") }),
+    // More decisions than the bar has room for: its segments are shared, the counter stays exact.
+    Scene("deck-long-queue", widthDp = 390, heightDp = 844, setup = {
+        home(); v2()
+        val sh = host(DEVBOX).shepherdr!!
+        val tasks = sh.snapshot["tasks"] as JsonArray
+        val ready = tasks.first { it.jsonObject["id"]?.jsonPrimitive?.content == "AND-20" }.jsonObject
+        val more = (1..40).map { n -> JsonObject(ready - "pr" + mapOf("id" to JsonPrimitive("AND-${100 + n}"), "name" to JsonPrimitive("Tidy module $n"))) }
+        sh.snapshot = JsonObject(sh.snapshot + ("tasks" to JsonArray(tasks + more)))
+    }, actions = { repeat(6) { settle(); tapLabel("Next decision") } }),
+    Scene("deck-layout", widthDp = 390, heightDp = 844, setup = { home(); v2() }, actions = { settle(); tapLabel("Next decision") }),
+    Scene("deck-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).refuse = null; host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
+    Scene("deck-checking-clear", setup = { home(); host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working"); host(Demo.MINI).snapshot = Demo.devbox(home = true, apiStatus = "working") }),
+    Scene("deck-empty-verified", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }),
+    Scene("deck-board-missing", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it.copy(taskSource = "shepherdr") else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }),
+    Scene("deck-unreachable", heightDp = 1200, setup = {
+        home(); v2()
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        val sh = host(DEVBOX).shepherdr!!
+        val places = (sh.snapshot["places"] as JsonArray).map { element ->
+            val place = element.jsonObject
+            if (place["id"]?.jsonPrimitive?.content == DemoV2.HOME)
+                JsonObject(place + ("unreachableSince" to JsonPrimitive("2026-12-31T00:00:00Z"))) else place
+        }
+        sh.snapshot = JsonObject(sh.snapshot + mapOf(
+            "places" to JsonArray(places), "tasks" to JsonArray(emptyList()),
+            "needs" to JsonArray(emptyList()), "asks" to JsonObject(emptyMap()),
+        ))
+    }),
+    Scene("deck-disabled-cached", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+        host(Demo.MINI).snapshot = Demo.devbox(apiStatus = "blocked")
+    }),
+    Scene("deck-empty-list", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }, actions = { tapText("List") }),
+    Scene("deck-empty-toggle", setup = {
+        machines = machines.map { if (it.id == DEVBOX) it else it.copy(enabled = false) }
+        host(DEVBOX).snapshot = Demo.snapshot()
+        host(DEVBOX).shepherdr = null
+        host(DEVBOX).shp = null
+        host(DEVBOX).refuse = null
+    }, actions = { tapText("List"); settle(); tapText("Stack") }),
+    Scene("deck-list", heightDp = 1500, setup = { home() }, actions = { tapText("List") }),
+    // Stack -> List -> Stack: the toggle stays reachable in List view.
+    Scene("deck-back-to-stack", setup = { home() }, actions = { tapText("List"); tapText("Stack") }),
+    Scene("agents-filter", heightDp = 1500, setup = { home() }, actions = { tapText("List"); tapText("Working 3") }),
     Scene("tasks-new", setup = { home(); shepherdr() }, actions = { tapLabel("New task, Assistant or agent") }),
     // An agent asking for a secret by name: its own item under Needs you, then the masked box (empty, then dots: a
     // made-up value, never a real one), and the list once it is kept.
     Scene("tasks-secret", heightDp = 1700, setup = { home(); secretAsk() }),
-    Scene("secret-sheet", setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it") }),
-    Scene("secret-sheet-typed", setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it"); type("demo-not-a-real-token") }),
-    Scene("secret-kept", heightDp = 1700, setup = { home(); secretAsk() }, actions = { settle(); tapExact("Give it"); type("demo-not-a-real-token"); tapExact("Save") }),
+    Scene("secret-sheet", setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it") }),
+    Scene("secret-sheet-typed", setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it"); type("demo-not-a-real-token") }),
+    Scene("secret-kept", heightDp = 1700, setup = { home(); secretAsk() }, actions = { settle(); tapText("List"); tapExact("Give it"); type("demo-not-a-real-token"); tapExact("Save") }),
     Scene("agents-seen", heightDp = 1500, setup = { home() }, actions = { tapText("Mark all seen") }),
     // Triage: the eval pinned on top, its space (llm-eval) set to Notify Off: a crossed-out bell; the profile still new in Done.
     Scene("agents-triage", heightDp = 1500, setup = { home(); triage = Demo.triage(); push = Demo.notify() }),
@@ -299,15 +498,15 @@ fun scenes(): List<Scene> = listOf(
     Scene("agents-swipe", heightDp = 1500, setup = { home() }, actions = { drag("Long-context eval", 0.85f to 0.5f, 0.15f to 0.5f) }),
     Scene("agents-swiped-seen", heightDp = 1500, setup = { home() }, actions = { drag("Profile the data loader", 0.1f to 0.5f, 0.7f to 0.5f) }),
     // The same in the long-press sheet: Mark seen, Pin, and its space's Notify (All / Needs me / Off), here picked Off.
-    Scene("agent-triage", heightDp = 1500, setup = { home() }, actions = { longPressText("Profile the data loader") }),
-    Scene("agent-notify", heightDp = 1500, setup = { home() }, actions = { longPressText("Profile the data loader"); tapExact("Off") }),
-    Scene("agent-actions", setup = { home() }, actions = { longPressText("Speed up /jobs") }),
+    Scene("agent-triage", heightDp = 1500, setup = { home() }, actions = { tapText("List"); longPressText("Profile the data loader") }),
+    Scene("agent-notify", heightDp = 1500, setup = { home() }, actions = { tapText("List"); longPressText("Profile the data loader"); tapExact("Off") }),
+    Scene("agent-actions", setup = { home() }, actions = { tapText("List"); longPressText("Speed up /jobs") }),
     // TalkBack: everything behind a long press offered as actions on the card or row (read from the app's semantics,
     // drawn as TalkBack's Actions menu): a question's answers first, then its terminal, why this state, the sheet;
     // a row's triage; a board card's actions. One carried out: why this state.
-    Scene("agent-talkback", setup = { home() }, actions = { talkback("Speed up /jobs") }),
-    Scene("agent-line-talkback", heightDp = 1500, setup = { home() }, actions = { talkback("Profile the data loader") }),
-    Scene("agent-why", setup = { home(); host(DEVBOX).on("agent.explain") { Demo.explain() } }, actions = { talkbackDo("Speed up /jobs", "Why this state?") }),
+    Scene("agent-talkback", setup = { home() }, actions = { tapText("List"); talkback("Speed up /jobs") }),
+    Scene("agent-line-talkback", heightDp = 1500, setup = { home() }, actions = { tapText("List"); talkback("Profile the data loader") }),
+    Scene("agent-why", setup = { home(); host(DEVBOX).on("agent.explain") { Demo.explain() } }, actions = { tapText("List"); talkbackDo("Speed up /jobs", "Why this state?") }),
     // In a chat, another agent starts asking: one line drops from the top (never for the chat that is open).
     Scene("pill", route = Routes.agent(DEVBOX, APP_AGENT), setup = { host(DEVBOX).snapshot = Demo.devbox(apiStatus = "working") }, actions = { ctx ->
         ctx.data.host(DEVBOX).snapshot = Demo.devbox()
@@ -487,6 +686,10 @@ fun scenes(): List<Scene> = listOf(
     // An agent's chat: its transcript, a blocked agent's question, a Codex transcript.
     Scene("chat", route = Routes.agent(DEVBOX, APP_AGENT)),
     Scene("chat-blocked", route = Routes.agent(DEVBOX, API_AGENT)),
+    Scene("chat-trust", route = Routes.agent(DEVBOX, API_AGENT), setup = {
+        home()
+        host(DEVBOX).screens += API_AGENT to " Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"
+    }),
     // An agent at work on a board task: the title bar names the task, the agent and where it runs under it.
     Scene("chat-task", route = Routes.agent(DEVBOX, APP_AGENT), setup = { home() }),
     // The question docked over the composer, made for thumbs: "No, tell it…" folds it while the reply is written;
@@ -798,7 +1001,7 @@ fun scenes(): List<Scene> = listOf(
     // chip, Shepherdr's own second line and the minutes left), a task as its agent's chat with its cards answered in
     // it, Accept's card, and adding a task, which goes to a space's Assistant.
     Scene("board-v2", route = Routes.board(DEVBOX), setup = { v2() }),
-    Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("DONE · 2") }),
+    Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("Done · 2") }),
     Scene("task-v2-asks", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }),
     Scene("task-v2-answered", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Seen 2 min ago") }),
     Scene("task-v2-multi", route = Routes.board(DEVBOX, "AND-24"), setup = { v2() }, actions = { tapText("Key bar"); tapText("Alert rules") }),
@@ -822,50 +1025,50 @@ fun scenes(): List<Scene> = listOf(
     // One not started yet has no chat: its details, with Close in ⋯ and nothing under the thumb.
     // 3.1's task view tabs: the task's worktree's Files and Changes (a file opens full screen, where chosen lines go to
     // the task's agent), its pull request with its checks, and a task whose folder is gone.
-    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("FILES") }),
-    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("CHANGES") }),
+    Scene("task-v2-files", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Files") }),
+    Scene("task-v2-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Changes") }),
     // Its pull request to review, read with gh on devbox: Approve, Request changes, Comment, checks, threads, the conversation.
-    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("PULL REQUEST") }),
-    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapText("PULL REQUEST") }),
+    Scene("task-v2-pr", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request") }),
+    Scene("task-v2-pr-all", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = { tapText("Pull request") }),
     Scene("task-v2-pr-resolved", route = Routes.board(DEVBOX, "AND-20"), heightDp = 2000, setup = { v2(); github() }, actions = {
-        tapText("PULL REQUEST"); settle(); tapText("limit_test.go:12")
+        tapText("Pull request"); settle(); tapText("limit_test.go:12")
     }),
-    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("PULL REQUEST"); settle(); tapExact("Approve") }),
+    Scene("task-v2-pr-approve", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = { tapText("Pull request"); settle(); tapExact("Approve") }),
     Scene("task-v2-pr-changes", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github() }, actions = {
-        tapText("PULL REQUEST"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
+        tapText("Pull request"); settle(); tapExact("Request changes"); type("Round Retry-After up to whole seconds.")
     }),
     Scene("task-v2-pr-reply", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("PULL REQUEST"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
+        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now; note it in the setting's help.")
     }),
     // Posted: the reply shows in its thread on the next read.
     Scene("task-v2-pr-replied", route = Routes.board(DEVBOX, "AND-20"), heightDp = 1700, setup = { v2(); github() }, actions = {
-        tapText("PULL REQUEST"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
+        tapText("Pull request"); settle(); tapLabel("Reply to limit.go:41"); type("Per instance is fine for now."); tapExact("Post reply"); settle()
     }),
     // GitHub refuses it (its own pull request, a protected branch): the sheet stays, with what was written.
     Scene("task-v2-pr-refused", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); github(); host(DEVBOX).github?.refuseReview = "Can not approve your own pull request" }, actions = {
-        tapText("PULL REQUEST"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
+        tapText("Pull request"); settle(); tapExact("Approve"); tapLastExact("Approve"); settle()
     }),
     // The person's own pull request: GitHub takes comments only, so there's no Approve.
-    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapText("PULL REQUEST") }),
+    Scene("task-v2-pr-own", route = Routes.board(DEVBOX, "AND-20"), setup = { v2(); host(DEVBOX).github = DemoGitHub.board(viewer = "herdr-bot") }, actions = { tapText("Pull request") }),
     // No gh on the machine: the board's own answer, and why there's no review.
-    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("PULL REQUEST") }),
-    Scene("shp-task-pr", route = Routes.board(DEVBOX, "APP-2"), setup = { shp(); github() }, actions = { tapText("PULL REQUEST") }),
+    Scene("task-v2-pr-no-gh", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Pull request") }),
+    Scene("shp-task-pr", route = Routes.board(DEVBOX, "APP-2"), setup = { shp(); github() }, actions = { tapText("Pull request") }),
     // Its Browser (3.1's, through the service's relay): AND-19's agent checking its dev server, live; a touch takes it
     // over (a touch on the page, at the top of the tab); AND-20's not open now, with Open browser; and a task on another machine, which can't be watched from here.
-    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("BROWSER") }),
-    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("BROWSER"); drag("The task's browser", 0.5f to 0.1f) }),
-    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("BROWSER") }),
-    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapText("BROWSER") }),
+    Scene("task-v2-browser", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser") }),
+    Scene("task-v2-browser-driving", route = Routes.board(DEVBOX, "AND-19"), setup = { v2() }, actions = { tapText("Browser"); drag("The task's browser", 0.5f to 0.1f) }),
+    Scene("task-v2-browser-closed", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }, actions = { tapText("Browser") }),
+    Scene("task-v2-browser-elsewhere", route = Routes.board(DEVBOX, "AND-18"), setup = { v2(); elsewhere("AND-18", "vm") }, actions = { tapText("Browser") }),
     Scene(
         "task-v2-comment", route = Routes.codeFile(CodeSpot(DEVBOX, FakeCode.TASK, task = "AND-20", taskName = "AND-20"), CARD, line = 33), setup = { v2() },
         actions = { tapLabel("line 37"); tapLabel("line 38"); tapText("Comment"); type("Say when it was last answered, not when it was read.") },
     ),
-    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapText("FILES") }),
+    Scene("task-v2-no-folder", route = Routes.board(DEVBOX, "AND-18"), setup = { v2() }, actions = { tapText("Files") }),
     Scene("task-v2-todo", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }),
     Scene("task-v2-todo-menu", route = Routes.board(DEVBOX, "AND-23"), setup = { v2() }, actions = { tapLabel("More") }),
     Scene("board-v2-add", route = Routes.board(DEVBOX), setup = { v2() }, actions = { tapLabel("Add a task") }),
     // A space's heading opens that space's Assistant chat.
-    Scene("board-v2-coordinator", route = Routes.board(DEVBOX), setup = { v2() }, actions = { tapText("HERDR-ANDROID · 2") }),
+    Scene("board-v2-coordinator", route = Routes.board(DEVBOX), setup = { v2() }, actions = { tapText("herdr-android · 2") }),
 
     // A chat floating over other apps as a bubble: offered in the agent's menu and the Coordinator's bar, Android's
     // bubbles not yet allowed for the app, and the bubble's own window (an agent's chat, the Coordinator), which
@@ -916,6 +1119,13 @@ fun scenes(): List<Scene> = listOf(
             type("Show this in the notice colour when it is older than an hour, so a stale card stands out.")
         },
     ),
+    Scene(
+        "code-comment-readonly", route = Routes.codeFile(TASK_CODE.copy(readOnly = true), CARD, line = 33),
+        actions = {
+            tapLabel("line 37"); tapLabel("line 38"); tapText("Comment")
+            type("Check this migration before running it.")
+        },
+    ),
     Scene("code-view", route = Routes.codeFile(TASK_CODE, CARD), actions = { tapLabel("Text size and wrapping") }),
     Scene("code-wrapped", route = Routes.codeFile(TASK_CODE, CARD), setup = { codeView = CodeView(wrap = true, textSize = 15) }),
     Scene("code-markdown", route = Routes.codeFile(TASK_CODE, "README.md")),
@@ -959,7 +1169,8 @@ fun scenes(): List<Scene> = listOf(
     // sidebar, the app beside them. A landscape tablet on Tasks, then with a chat open from it; an open foldable with
     // a terminal; the Chat tab beside the spaces.
     Scene("wide-empty", widthDp = 1280, heightDp = 800, setup = { home() }),
-    Scene("wide", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { tapText("Speed up /jobs") }),
+    Scene("wide", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { tapText("Open chat") }),
+    Scene("wide-fleet", widthDp = 1280, heightDp = 800, setup = { home() }, actions = { settle(); tapText("Fleet"); settle() }),
     Scene("wide-terminal", route = Routes.terminal(DEVBOX, APP_SHELL), widthDp = 840, heightDp = 940),
     // A space tapped in the sidebar shows in the Chat tab, also from a screen the tab had open (issue #101: the
     // terminal opened from herdr-android's chat stayed, though website was marked as picked).
@@ -975,11 +1186,11 @@ fun scenes(): List<Scene> = listOf(
     ),
     Scene(
         "rotate-narrow", widthDp = 1280, heightDp = 800, resize = 412 to 892,
-        actions = { tapText("Speed up /jobs"); tapLabel("More"); tapText("Show keys") },
+        actions = { tapText("Open chat"); tapLabel("More"); tapText("Show keys") },
     ),
 
     // Settings (at the foot of the spaces drawer) and the SSH key's dialogs.
-    Scene("settings", actions = { tapLabel("Spaces"); tapText("SETTINGS") }),
+    Scene("settings", actions = { tapLabel("Spaces"); tapText("Settings") }),
     // Settings › Autopilot on devbox (Settings lists a row for each machine on Shepherdr 3): its heartbeat, schedule and
     // events; a schedule of its own words; one herdr-task can't read, refused in its words.
     Scene("settings-autopilot", route = Routes.SETTINGS, heightDp = 1900, setup = { shepherdr() }),

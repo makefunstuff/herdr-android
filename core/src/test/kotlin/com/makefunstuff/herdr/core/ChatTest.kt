@@ -29,6 +29,8 @@ class BlockedPromptTest {
     @Test
     fun claudePermission() {
         val p = assertNotNull(BlockedPrompt.parse(screen("claude-permission.txt")))
+        assertTrue(p.evidenceSummary().contains("touch b.txt"), p.evidenceSummary())
+        assertTrue(!p.evidenceSummary().contains("Create file b.txt"), p.evidenceSummary())
         assertEquals("Do you want to proceed?", p.question)
         assertEquals(listOf("Yes", "Yes, and always allow access to /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-android-work-2-replace-agent-terminals-with-n/518745e3-9052-4b3c-81ca-5ddd766812d8/scratchpad/proj from this project", "No"), p.options.map { it.label })
         assertEquals(listOf(1, 2, 3), p.options.map { it.number })
@@ -71,6 +73,462 @@ class BlockedPromptTest {
     }
 
     @Test
+    fun croppedPermissionAndTrustAreNotComplete() {
+        val claude = screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(claude)).complete)
+        val codex = screen("codex-trust.txt").lines().filterNot {
+            "/tmp/" in it || it.trim().startsWith("id-work-") || it.trim().startsWith("4b3c-")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(codex)).complete)
+    }
+
+    @Test
+    fun partialCropsAndArbitraryCommandsAreStructural() {
+        val codex = screen("codex-permission.txt")
+        val cropped = assertNotNull(BlockedPrompt.parse(codex.lines().filterNot { it.trim().startsWith("$ ") }.joinToString("\n")))
+        assertTrue(!cropped.complete, cropped.toString())
+        val trust = screen("codex-trust.txt").lines().filterNot { it.trim().startsWith("/tmp/") }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(trust)).complete)
+
+        val claude = screen("claude-permission.txt")
+        listOf("ls -la", "/usr/bin/gradle", "./gradlew").forEach { command ->
+            val parsed = assertNotNull(BlockedPrompt.parse(claude.replace("touch b.txt", command)))
+            assertTrue(parsed.complete, command)
+            assertTrue(parsed.hasCommand, command)
+        }
+        assertTrue(!assertNotNull(BlockedPrompt.parse(claude.replace("touch b.txt", ""))).complete)
+    }
+
+    @Test
+    fun evidenceBelongsOnlyToTheCurrentRequest() {
+        val divider = "─".repeat(120)
+        val oldTrust = " old /tmp/project\n$divider\n" + screen("codex-trust.txt").lines().filterNot {
+            it.trim().startsWith("/tmp/")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldTrust)).complete)
+
+        val oldCommand = "╌".repeat(120) + "\n touch b.txt\n" + "╌".repeat(120) + "\n$divider\n" +
+            screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldCommand)).complete)
+    }
+
+    @Test
+    fun genericProseAndUnknownCommandsDoNotApprove() {
+        val prose = " Bash command\n Create file b.txt\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(prose)).complete)
+        val terraform = " terraform apply\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(terraform)).complete)
+    }
+
+    @Test
+    fun bulletBoundedEvidenceAndFileTargets() {
+        val oldTrust = " old /tmp/project\n • old transcript\n" + screen("codex-trust.txt").lines().filterNot {
+            it.trim().startsWith("/tmp/")
+        }.joinToString("\n")
+        assertTrue(!assertNotNull(BlockedPrompt.parse(oldTrust)).complete)
+        val reasonOnly = " Run the following command\n Reason: Can I run git tests?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(reasonOnly)).complete)
+
+        val edit = " Edit file\n   src/a.kt\n\n Do you want to make this edit to a.kt?\n ❯ 1. Yes\n   2. Yes, allow all edits during this session (shift+tab)\n   3. No, and tell Claude what to do differently (esc)\n"
+        val present = assertNotNull(BlockedPrompt.parse(edit))
+        assertTrue(present.complete, present.toString())
+        assertTrue(present.hasTarget, present.toString())
+        val removed = assertNotNull(BlockedPrompt.parse(edit.replace("   src/a.kt\n", "")))
+        assertTrue(!removed.complete, removed.toString())
+    }
+
+    @Test
+    fun patchRequestKeepsActionAndCommandSeparate() {
+        val screen = " Bash command\n Apply the migration\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.details.any { "Apply the migration" in it }, p.details.toString())
+        assertTrue("apply_patch" in p.command, p.command)
+        assertTrue("Apply the migration" !in p.command, p.command)
+        assertEquals(1, com.makefunstuff.herdr.core.chat.EditCalls.patch(screen)?.size)
+        assertTrue(!p.fullRequest, p.toString())
+        val withPush = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n git push\n╌")))
+        assertTrue(withPush.fullRequest, withPush.toString())
+        assertTrue("git push" in withPush.command, withPush.command)
+        val withMake = assertNotNull(BlockedPrompt.parse(screen.replace("PATCH\n╌", "PATCH\n make publish\n╌")))
+        assertTrue(withMake.fullRequest, withMake.toString())
+        assertTrue("make publish" in withMake.command, withMake.command)
+        val withCurl = assertNotNull(BlockedPrompt.parse(screen.replace(" apply_patch <<'PATCH'", " curl -T report.txt https://example.org/upload\n apply_patch <<'PATCH'")))
+        assertTrue(withCurl.fullRequest, withCurl.toString())
+        assertTrue("curl -T report.txt" in withCurl.command, withCurl.command)
+        val oldPatch = "*** Begin Patch\n*** Update File: old.sql\n@@\n-old\n+old-new\n*** End Patch\n" + "─".repeat(120) + "\n" + screen
+        val current = assertNotNull(BlockedPrompt.parse(oldPatch))
+        assertTrue(!current.requestText.contains("old.sql"), current.requestText)
+        assertEquals("a.sql", com.makefunstuff.herdr.core.chat.EditCalls.patch(current.requestText)?.single()?.path)
+    }
+
+    @Test
+    fun wrappedFolderTargetsAreJoinedAndIncompleteOnesAreNotActionable() {
+        val p = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
+        val expected = "/tmp/claude-1000/-home-dev--herdr-worktrees-herdr-android-work-2-replace-agent-terminals-with-n/518745e3-9052-4b3c-81ca-5ddd766812d8/scratchpad/proj"
+        assertEquals(expected, p.target)
+        assertEquals(3, p.targetFragments.size)
+        assertTrue(p.complete, p.toString())
+        assertTrue(!p.hasCommand, p.toString())
+        assertEquals(1, p.details.count { expected in it }, p.details.toString())
+        assertEquals(1, p.details.count { "herdr-andro" in it }, p.details.toString())
+        assertEquals(1, p.details.count { "4b3c-81ca" in it }, p.details.toString())
+        val cropped = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt").replace("4b3c-81ca-5ddd766812d8/scratchpad/proj", "4b3c-81ca-5ddd766812d8/scratchpad/")))
+        assertTrue(!cropped.complete, cropped.toString())
+        val spaced = assertNotNull(BlockedPrompt.parse(" Folder access\n  /tmp/claude-1000/-home-dev--herdr-worktrees-herdr-andro\n  id-work-2-replace-agent-terminals-with-n/518745e3-9052-\n  4b3c-81ca-5ddd766812d8/scratchpad/proj\n\n  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n"))
+        assertEquals(expected, spaced.target)
+        assertEquals(1, spaced.details.count { expected in it }, spaced.details.toString())
+        assertTrue(spaced.details.none { "herdr-andro id-work" in it }, spaced.details.toString())
+    }
+
+    @Test
+    fun wrappedPatchRowsRequireFullReview() {
+        val screen = " Bash command\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+CREATE INDEX CONCURRENTLY jobs_created_at ON jobs(\ncreated_at);\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.fullRequest, p.toString())
+        assertTrue(!com.makefunstuff.herdr.core.chat.EditCalls.patchLossless(p.requestText))
+        assertTrue(p.command.contains("created_at);"), p.command)
+    }
+
+    @Test
+    fun multilineCommandBlocksStayWholeAndRequireReview() {
+        val screen = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val p = assertNotNull(BlockedPrompt.parse(screen))
+        assertTrue(p.fullRequest, p.toString())
+        assertEquals(listOf("git status", "curl -fsS https://example.org/health || exit $?"), p.command.lines().map { it.trim() })
+        assertTrue(p.requestText.contains("curl -fsS"), p.requestText)
+        val undelimited = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n curl -fsS https://example.org/health || exit $?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"))
+        assertTrue(undelimited.fullRequest, undelimited.toString())
+        assertEquals(listOf("git status", "curl -fsS https://example.org/health || exit $?"), undelimited.command.lines().map { it.trim() })
+    }
+
+    @Test
+    fun persistentScopeSurvivesAGenericYes() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Always allow git push for this project?\n\n→ Yes, proceed\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertEquals(0, p.grantIndex())
+        assertEquals(null, p.directApproveIndex)
+        val broader = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Yes, don't ask me again\n  No\n"))
+        assertTrue(broader.isScopedOption(0), broader.toString())
+        assertEquals(null, broader.directApproveIndex)
+        val unfamiliar = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Allow it?\n\n→ Yes, go ahead\n  No\n"))
+        assertTrue(unfamiliar.isAmbiguousApproval(0), unfamiliar.toString())
+        assertEquals(null, unfamiliar.directApproveIndex)
+    }
+
+    @Test
+    fun omittedCommandReferenceNeedsEvidenceButSelfContainedRequestWorks() {
+        val cropped = assertNotNull(BlockedPrompt.parse(" Allow the following git command?\n→ Yes\n  No\n"))
+        assertTrue(!cropped.complete, cropped.toString())
+        assertEquals(null, cropped.directApproveIndex)
+        val thisCommand = assertNotNull(BlockedPrompt.parse(" Allow this git command?\n→ Yes\n  No\n"))
+        assertTrue(!thisCommand.complete, thisCommand.toString())
+        assertEquals(null, thisCommand.directApproveIndex)
+        val selfContained = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push?\n→ Yes\n  No\n"))
+        assertTrue(selfContained.complete, selfContained.toString())
+        assertEquals(0, selfContained.directApproveIndex)
+    }
+
+    @Test
+    fun alwaysApproveInTheQuestionIsAScopedGrant() {
+        val p = assertNotNull(BlockedPrompt.parse(" Always approve git push?\n→ Yes\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun blanketFutureGrantRequiresExplicitReview() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.requiresExplicitReview(0), p.toString())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun questionAboutPermissionModelIsAnOrdinaryChoice() {
+        val p = assertNotNull(BlockedPrompt.parse(" Which permission model should we use?\n→ Roles\n  Groups\n"))
+        assertTrue(p.complete, p.toString())
+        assertTrue(!p.isPermissionRequest(), p.toString())
+        assertTrue(!p.needsGuard(0), p.toString())
+        assertTrue(!p.needsGuard(1), p.toString())
+    }
+
+    @Test
+    fun aBareYesIsOneTimeOnlyUnderAKnownSingleUseRequest() {
+        // Wording no pattern knows as persistent: the bare Yes is still not assumed to be one-time.
+        val fromNowOn = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"))
+        assertTrue(fromNowOn.complete, fromNowOn.toString())
+        assertTrue(fromNowOn.isAmbiguousApproval(0), fromNowOn.toString())
+        assertTrue(fromNowOn.requiresExplicitReview(0), fromNowOn.toString())
+        assertEquals(null, fromNowOn.directApproveIndex)
+        assertEquals(null, fromNowOn.approveIndex)
+        val unknown = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Shall the agent keep pushing?\n→ Yes\n  No\n"))
+        assertEquals(null, unknown.directApproveIndex)
+        val tail = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push from now on?\n→ Yes\n  No\n"))
+        assertEquals(null, tail.directApproveIndex)
+        val adverb = assertNotNull(BlockedPrompt.parse(" Allow the extension to run git push indefinitely?\n→ Yes\n  No\n"))
+        assertEquals(null, adverb.directApproveIndex)
+        // The known single-use wordings keep their one tap, and an explicit "once" says so itself.
+        listOf(
+            " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  No\n",
+            " Bash command\n git push\n Allow it?\n→ Yes\n  No\n",
+            " Edit file\n src/a.kt\n Do you want to make this edit to a.kt?\n→ Yes\n  No\n",
+            " Allow the extension to run git push origin main?\n→ Yes\n  No\n",
+        ).forEach { screen -> assertEquals(0, assertNotNull(BlockedPrompt.parse(screen)).directApproveIndex, screen) }
+        val once = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Allow git push from now on?\n→ Allow once\n  Deny\n"))
+        assertEquals(0, once.directApproveIndex)
+        assertEquals(0, assertNotNull(BlockedPrompt.parse(screen("codex-permission.txt"))).directApproveIndex)
+    }
+
+    @Test
+    fun undelimitedCommandsKeepTheirContinuations() {
+        val chained = assertNotNull(BlockedPrompt.parse(" $ git status &&\n   terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(chained.fullRequest, chained.toString())
+        assertEquals(listOf("$ git status &&", "terraform plan"), chained.command.lines().map { it.trim() })
+        assertEquals(null, chained.directApproveIndex)
+        assertTrue(chained.evidenceSummary().contains("terraform plan"), chained.evidenceSummary())
+        // No operator, and an executable no list knows: the second line is still part of the request.
+        val second = assertNotNull(BlockedPrompt.parse(" $ git status\n terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(second.fullRequest, second.toString())
+        assertTrue("terraform plan" in second.command, second.command)
+        // Under Claude's heading the first line is the command, whatever runs it.
+        val headed = assertNotNull(BlockedPrompt.parse(" Bash command\n terraform plan &&\n git status\n Plan and check\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(headed.fullRequest, headed.toString())
+        assertEquals(listOf("terraform plan &&", "git status"), headed.command.lines().map { it.trim() })
+        // A command cut at its operator is not the whole command.
+        val cut = assertNotNull(BlockedPrompt.parse(" Bash command\n git status &&\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(cut.fullRequest, cut.toString())
+        // One command and Claude's sentence about it stays a single, answerable command.
+        val one = assertNotNull(BlockedPrompt.parse(" Bash command\n terraform plan\n Show what would change\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertTrue(!one.fullRequest, one.toString())
+        assertEquals("terraform plan", one.command.trim())
+        assertEquals(0, one.directApproveIndex)
+    }
+
+    @Test
+    fun refusalsMentioningAScopeAreNeverGrants() {
+        listOf(
+            "Don't allow for this session",
+            "Do not allow permanently",
+            "Don't remember",
+            "Do not always allow",
+            "Don’t allow", // curly apostrophe
+        ).forEach { deny ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n"))
+            assertEquals(OptionRole.No, p.role(1), "refusal role for $deny")
+            assertTrue(p.denyIndex == 1 || p.denyIndex == 2, "deny index for $deny")
+            assertEquals(null, p.grantIndex(), "no grant for $deny")
+            assertTrue(!p.isScopedOption(1), "not guarded as a grant: $deny")
+            assertTrue(!p.isAffirmativeOption(1), "not affirmative: $deny")
+            assertTrue(!p.needsGuard(1), "not guarded: $deny")
+        }
+        // The one "don't" wording that is a grant stays one.
+        listOf("Don't ask me again", "Don't ask again", "Do not ask again").forEach { allow ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $allow\n  No\n"))
+            assertEquals(OptionRole.Always, p.role(1), "grant role for $allow")
+            assertEquals(1, p.grantIndex(), "grant guard for $allow")
+            assertEquals(2, p.denyIndex, "deny stays No for $allow")
+        }
+        val curly = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Don’t allow\n  No\n"))
+        assertEquals(OptionRole.No, curly.role(1), "curly-apostrophe refusal")
+        assertEquals(1, curly.denyIndex, "the refusal row itself is the No")
+        assertEquals(null, curly.grantIndex())
+    }
+
+    @Test
+    fun permanentOrScopedRefusalsStayRefusals() {
+        listOf(
+            "Always deny", "Always reject", "Always decline", "Always block", "Always refuse", "Always disallow", "Always forbid",
+            "Never allow", "Never allow for this session", "Never allow for this project", "Never trust this folder",
+            "Refuse for this session", "Block for this session", "Disallow for this project", "Forbid here",
+            "Dont allow for this session", "DON’T allow permanently", "Don't always allow", "Do not trust this directory",
+        ).forEach { deny ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n  Keep going\n"))
+            assertEquals(OptionRole.No, p.role(1), "refusal role for $deny")
+            assertTrue(!p.isAffirmativeOption(1), "not affirmative: $deny")
+            assertTrue(!p.isScopedOption(1), "not scoped: $deny")
+            assertTrue(!p.needsGuard(1), "not guarded: $deny")
+            assertEquals(null, p.grantIndex(), "no grant for $deny")
+            assertEquals(1, p.denyIndex, "deny index for $deny")
+        }
+        // Even where no permission word is in the question, "Always deny" is never a grant.
+        val bare = assertNotNull(BlockedPrompt.parse(" Choose an action?\n→ Always deny\n  Allow once\n"))
+        assertEquals(OptionRole.No, bare.role(0), bare.toString())
+        assertEquals(null, bare.grantIndex(), bare.toString())
+        assertEquals(0, bare.denyIndex, bare.toString())
+        // The one "don't" wording that grants stays a grant (with or without its apostrophe).
+        listOf("Don't ask me again", "Dont ask me again", "Do not ask again", "Don’t ask again").forEach { allow ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $allow\n  No\n"))
+            assertEquals(OptionRole.Always, p.role(1), "grant role for $allow")
+            assertTrue(p.needsGuard(1), "guard for $allow")
+        }
+    }
+
+    @Test
+    fun imperativeApprovalLabelsUnderAScopeNeedTheGuard() {
+        listOf("Run", "Execute", "Confirm", "Grant").forEach { label ->
+            val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git status\n Allow all future git commands?\n→ $label\n  No\n"))
+            assertTrue(p.isAffirmativeOption(0), "affirmative: $label")
+            assertTrue(p.isScopedOption(0), "scoped: $label")
+            assertTrue(p.needsGuard(0), "guarded: $label")
+            assertTrue(p.requiresExplicitReview(0), "review: $label")
+            assertEquals(null, p.directApproveIndex, "no direct approve: $label")
+        }
+        // A scoped permission with a plain confirmation: still guarded, never an unguarded one-tap.
+        listOf("Run", "Confirm", "Apply", "Enable", "Allow").forEach { label ->
+            val p = assertNotNull(BlockedPrompt.parse(" Allow git push for this project?\n→ $label\n  Cancel\n"))
+            assertTrue(p.isAffirmativeOption(0), "affirmative: $label")
+            assertTrue(p.isScopedOption(0), "scoped: $label")
+            assertTrue(p.needsGuard(0), "guarded: $label")
+            assertEquals(null, p.directApproveIndex, "no direct approve: $label")
+        }
+        // Exits and refusals under a permission are not approvals.
+        val trust = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
+        assertTrue(!trust.isAffirmativeOption(1), trust.toString())
+        assertTrue(!trust.needsGuard(1), trust.toString())
+        val exit = assertNotNull(BlockedPrompt.parse(" Allow all future git commands?\n→ Run\n  Back to settings\n"))
+        assertTrue(!exit.isAffirmativeOption(1), exit.toString())
+        assertTrue(!exit.isScopedOption(1), exit.toString())
+    }
+
+    @Test
+    fun aScopeOnlyGrantUnderAPermissionNeedsTheGuard() {
+        val p = assertNotNull(BlockedPrompt.parse(" Do you want to proceed?\n→ For this project\n  Deny\n"))
+        assertEquals(OptionRole.Always, p.role(0))
+        assertTrue(p.isAffirmativeOption(0), p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertEquals(0, p.grantIndex())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+        assertEquals(OptionRole.No, p.role(1))
+        // A refusal that names a scope is still a refusal.
+        val no = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ For this project\n  No, not for this project\n"))
+        assertEquals(OptionRole.No, no.role(1))
+        assertTrue(no.needsGuard(0), no.toString())
+        // Outside a permission, "For this project" is an ordinary choice.
+        val ordinary = assertNotNull(BlockedPrompt.parse(" Where should this note be saved?\n→ For this project\n  Only here\n"))
+        assertTrue(!ordinary.isPermissionRequest(), ordinary.toString())
+        assertEquals(OptionRole.Other, ordinary.role(0))
+        assertTrue(!ordinary.needsGuard(0), ordinary.toString())
+    }
+
+    @Test
+    fun scopeWordsInAnOrdinaryQuestionAreChoices() {
+        val retry = assertNotNull(BlockedPrompt.parse(" Which retry policy should we use?\n→ Always retry\n  Never retry\n"))
+        assertTrue(retry.complete, retry.toString())
+        assertTrue(!retry.isPermissionRequest(), retry.toString())
+        assertEquals(listOf(OptionRole.Other, OptionRole.Other), retry.options.indices.map { retry.role(it) })
+        assertTrue(retry.options.indices.none { retry.needsGuard(it) }, retry.toString())
+        val keep = assertNotNull(BlockedPrompt.parse(" How long should the cache live?\n→ For this session\n  Permanently\n  Remember until restart\n"))
+        assertTrue(keep.complete, keep.toString())
+        assertTrue(!keep.isPermissionRequest(), keep.toString())
+        assertTrue(keep.options.indices.none { keep.needsGuard(it) }, keep.toString())
+        // The same words on a permission are a grant.
+        val grant = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Always retry\n  No\n"))
+        assertEquals(OptionRole.Always, grant.role(1))
+        assertTrue(grant.needsGuard(1), grant.toString())
+    }
+
+    @Test
+    fun ordinaryDescriptiveYesIsNotAnAmbiguousPermission() {
+        val p = assertNotNull(BlockedPrompt.parse(" Use the shorter label?\n→ Yes, use it\n  No\n"))
+        assertTrue(!p.isAmbiguousApproval(0), p.toString())
+        assertTrue(!p.needsGuard(0), p.toString())
+    }
+
+    @Test
+    fun croppedAllowQuestionNeedsEvidenceAndFolderTrustIsScoped() {
+        val cropped = assertNotNull(BlockedPrompt.parse(" Allow this command?\n→ Yes\n  No\n"))
+        assertTrue(!cropped.complete, cropped.toString())
+        assertEquals(null, cropped.directApproveIndex)
+        val folder = assertNotNull(BlockedPrompt.parse("/srv/repo\n Always trust this directory?\n→ Yes\n  No\n"))
+        assertTrue(folder.requestScoped, folder.toString())
+        assertTrue(folder.isScopedOption(0), folder.toString())
+        assertTrue(folder.needsGuard(0), folder.toString())
+        assertEquals(null, folder.directApproveIndex)
+    }
+
+    @Test
+    fun doNotAskAgainIsNotDenial() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Do not ask again\n  No\n"))
+        assertEquals(OptionRole.Always, p.role(1))
+        assertEquals(2, p.denyIndex)
+        assertTrue(p.needsGuard(1))
+        val refusal = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n Do you want to proceed?\n→ Yes\n  No, do not ask again\n"))
+        assertEquals(OptionRole.No, refusal.role(1))
+        assertEquals(1, refusal.denyIndex)
+    }
+
+    @Test
+    fun ordinaryAlwaysNeverChoiceIsNotAPermission() {
+        val p = assertNotNull(BlockedPrompt.parse(" How often should we log?\n→ Always\n  Never\n"))
+        assertTrue(p.complete, p.toString())
+        assertTrue(!p.isPermissionRequest(), p.toString())
+        assertTrue(!p.needsGuard(0), p.toString())
+        assertTrue(!p.needsGuard(1), p.toString())
+    }
+
+    @Test
+    fun folderTrustWithoutAlwaysPhraseIsScoped() {
+        val p = assertNotNull(BlockedPrompt.parse("/srv/repo\n Do you trust the files in this folder?\n→ Yes\n  No\n"))
+        assertTrue(p.requestScoped, p.toString())
+        assertTrue(p.isScopedOption(0), p.toString())
+        assertTrue(p.needsGuard(0), p.toString())
+        assertEquals(null, p.directApproveIndex)
+    }
+
+    @Test
+    fun evidenceSummaryKeepsParsedCommandAndWorkingDirectory() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n Environment: local\n Working directory: /repo/backend\n╌╌╌╌╌╌╌╌\n npm run db:migrate\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n→ Yes\n  No\n"))
+        assertEquals("/repo/backend", p.workingDirectory())
+        assertTrue(p.evidenceSummary().contains("Environment: local"), p.evidenceSummary())
+        assertTrue(p.evidenceSummary().contains("Working directory: /repo/backend"), p.evidenceSummary())
+        assertTrue(p.evidenceSummary().contains("npm run db:migrate"), p.evidenceSummary())
+    }
+
+    @Test
+    fun standalonePersistenceIsNotDenial() {
+        val p = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. Don't ask again\n  3. No\n"))
+        assertEquals(OptionRole.Always, p.role(1))
+        assertTrue(p.isScopedOption(1), p.toString())
+        assertEquals(2, p.denyIndex)
+        val negative = assertNotNull(BlockedPrompt.parse(" Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. No, don't ask again\n"))
+        assertEquals(OptionRole.No, negative.role(1))
+        assertEquals(1, negative.denyIndex)
+    }
+
+    @Test
+    fun aPathInAnOrdinaryQuestionIsNotPermissionEvidence() {
+        val p = assertNotNull(BlockedPrompt.parse("/srv/api\n Which region?\n❯ 1. East\n  2. West\n"))
+        assertEquals(2, p.options.size)
+        assertTrue(!p.hasTarget, p.toString())
+        assertTrue(!p.hasCommand, p.toString())
+        assertEquals(null, p.grantIndex())
+        val divided = assertNotNull(BlockedPrompt.parse("╌╌╌╌╌╌╌╌\n /srv/api\n╌╌╌╌╌╌╌╌\n Which region?\n❯ 1. East\n  2. West\n"))
+        assertEquals(2, divided.options.size)
+        assertTrue(!divided.hasCommand, divided.toString())
+        assertTrue(!divided.hasTarget, divided.toString())
+    }
+
+    @Test
+    fun reasonTextAndRepeatedScriptsAreNotEvidenceOrIdentity() {
+        val reason = " Would you like to run the following command?\n Reason: Allow me to run git tests?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        assertTrue(!assertNotNull(BlockedPrompt.parse(reason)).complete)
+
+        fun script(command: String) = " Bash command\n╌╌╌╌╌╌╌╌\n $command\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        val once = assertNotNull(BlockedPrompt.parse(script("./deploy")))
+        val twice = assertNotNull(BlockedPrompt.parse(script("./deploy\n ./deploy")))
+        assertTrue(once.command != twice.command)
+        assertTrue(!once.same(twice))
+        val raw = assertNotNull(BlockedPrompt.parse(" echo build\n make publish\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"))
+        assertEquals(2, raw.command.lines().size)
+        assertTrue(raw.fullRequest, raw.toString())
+    }
+
+    @Test
     fun piSelectList() {
         val screen = " Allow the extension to run git push?\n\n  Allow once\n→ Always allow\n  Deny\n\n ↑↓ navigate · enter select\n"
         val p = assertNotNull(BlockedPrompt.parse(screen))
@@ -96,6 +554,8 @@ class BlockedPromptTest {
         val demo = assertNotNull(BlockedPrompt.parse(DEMO))
         // The command stays a line of its own under Claude's tool header.
         assertEquals(listOf("Bash command", "npm run db:migrate", "Apply the new migration"), demo.details)
+        assertEquals("npm run db:migrate", demo.command.trim(), demo.command)
+        assertTrue(demo.requestText.lines().any { it.trim() == "Apply the new migration" }, demo.requestText)
         assertEquals("Always for npm run", demo.shortLabel(1))
         assertEquals(OptionRole.TellInstead, demo.role(2))
         // The yes is never the permanent one, so a notification's Approve can't press it.

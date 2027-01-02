@@ -134,11 +134,15 @@ class HomeTest {
 
     /** A machine whose agent asks [screen]'s question while [status]; keys pressed are kept. */
     private class Screen(var status: String, var screen: String) : ApiCaller {
+        var sequence: Long = 1
         val keys = mutableListOf<String>()
+        /** Every method called, in order. */
+        val calls = mutableListOf<String>()
         override suspend fun call(method: String, params: JsonObject, timeoutMs: Long): JsonObject {
+            calls += method
             val result = when (method) {
                 "session.snapshot" -> """{"type":"session_snapshot","snapshot":{"version":"0.9.5","protocol":22,"workspaces":[],"tabs":[],"panes":[],"layouts":[],"agents":[
-                    {"terminal_id":"t","agent":"claude","agent_status":"$status","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":1}]}}"""
+                    {"terminal_id":"t","agent":"claude","agent_status":"$status","workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":false,"revision":1,"state_change_seq":$sequence}]}}"""
                 "pane.read" -> """{"type":"pane_read","read":{"pane_id":"w1:p1","source":"visible","text":${JsonPrimitive(screen)},"revision":1}}"""
                 "agent.send_keys", "pane.send_keys" -> {
                     keys += params.toString(); """{"type":"ok"}"""
@@ -158,6 +162,138 @@ class HomeTest {
         |  3. No, and tell Claude what to do differently
         |Esc to cancel · Tab to amend
     """.trimMargin()
+
+    @Test
+    fun aNotificationRechecksDescriptionsAndGrantScope() = runBlocking {
+        val original = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+        val changed = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n    For this session\n  2. No\n"
+        val shown = BlockedPrompt.parse(original)!!
+        val live = BlockedPrompt.parse(changed)!!
+        assertTrue(shown.identity() != live.identity())
+        val stale = Screen("blocked", changed)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(stale)), "w1:p1", shown.question, 0, "Yes", shown.details,
+                promptIdentity = shown.identity(), guard = "", expectedSequence = 1,
+            )
+        }
+        assertTrue(stale.keys.isEmpty())
+
+        val unguarded = Screen("blocked", changed)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(unguarded)), "w1:p1", live.question, 0, "Yes", live.details,
+                promptIdentity = live.identity(), guard = "", expectedSequence = 1,
+            )
+        }
+        assertTrue(unguarded.keys.isEmpty())
+
+        val describedScreen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n    Allows all commands in this directory\n  No\n"
+        val described = BlockedPrompt.parse(describedScreen)!!
+        assertTrue(described.needsGuard(0))
+        assertEquals(null, described.directApproveIndex)
+        val describedFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(describedFake)), "w1:p1", described.question, 0, "Yes", described.details,
+                promptIdentity = described.identity(), guard = "", expectedSequence = 1,
+            )
+        }
+        assertTrue(describedFake.keys.isEmpty())
+        val staleDescribedFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(staleDescribedFake)), "w1:p1", described.question, 0, "Yes", described.details,
+                promptIdentity = described.identity(), guard = "always", expectedSequence = 1,
+            )
+        }
+        assertTrue(staleDescribedFake.keys.isEmpty())
+        val chatFake = Screen("blocked", describedScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(ClassicAgentPort(HerdrApi(chatFake)), "w1:p1", described, 0, named = true)
+        }
+        assertTrue(chatFake.keys.isEmpty())
+        val unknownScreen = " Bash command\n git push\n Allow it?\n→ Allow for somewhere else\n  No\n"
+        val unknown = BlockedPrompt.parse(unknownScreen)!!
+        val unknownFake = Screen("blocked", unknownScreen)
+        assertFailsWith<IOException> {
+            AgentInput.choose(ClassicAgentPort(HerdrApi(unknownFake)), "w1:p1", unknown, 0, named = true)
+        }
+        assertTrue(unknownFake.keys.isEmpty())
+    }
+
+    @Test
+    fun aHandoffFollowUpWaitingOnAPermissionEmitsNoTextOrKeys() = runBlocking {
+        // "Inspect diff & steer" left a comment in the chat draft; a Bash permission with Yes
+        // highlighted is up. Sending the draft must not reach the terminal in any form.
+        val permission = " Bash command\n git push\n Do you want to proceed?\n❯ 1. Yes\n  2. No\n"
+        val blocked = Screen("blocked", permission)
+        assertFailsWith<AgentInput.StillAsking> {
+            AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(blocked)), "w1:p1", "Please add a test for the retry case.")
+        }
+        assertTrue(blocked.calls.none { it == "pane.send_text" || it == "agent.prompt" || it == "agent.send_keys" || it == "pane.send_keys" }, blocked.calls.toString())
+        assertTrue(blocked.keys.isEmpty())
+    }
+
+    @Test
+    fun aPromptOnlyMessageIsNeverTypedIntoAQuestion() = runBlocking {
+        // A follow-up recovered after a denial, while another menu is up: nothing reaches the pane.
+        val asking = Screen("blocked", menu)
+        assertFailsWith<AgentInput.StillAsking> {
+            AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(asking)), "w1:p1", "Use the staging database instead")
+        }
+        assertTrue(asking.keys.isEmpty())
+        assertTrue(asking.calls.none { it == "pane.send_text" || it == "agent.prompt" }, asking.calls.toString())
+        // At rest it goes as the next prompt, and only so.
+        val idle = Screen("idle", "")
+        AgentInput.sendPromptOnly(ClassicAgentPort(HerdrApi(idle)), "w1:p1", "Use the staging database instead")
+        assertEquals(1, idle.calls.count { it == "agent.prompt" })
+        assertTrue(idle.calls.none { it == "pane.send_text" } && idle.keys.isEmpty(), idle.calls.toString())
+    }
+
+    @Test
+    fun multiSelectGrantCannotBypassReview() = runBlocking {
+        val screen = " Bash command\n git push\n Allow it?\n→ [ ] Always allow git push\n  [ ] Allow once\n\n ↑↓ move · space toggle · enter submit\n"
+        val prompt = BlockedPrompt.parse(screen)!!
+        assertTrue(prompt.multiSelect)
+        assertTrue(prompt.needsGuard(0))
+        val fake = Screen("blocked", screen)
+        assertFailsWith<IOException> {
+            AgentInput.tick(ClassicAgentPort(HerdrApi(fake)), "w1:p1", prompt, setOf(0), named = true)
+        }
+        assertTrue(fake.keys.isEmpty())
+    }
+
+    @Test
+    fun aPlainYesDoesNotInheritAnotherOptionsGuard() = runBlocking {
+        val shown = BlockedPrompt.parse(menu)!!
+        val fake = Screen("blocked", menu)
+        AgentInput.choose(
+            ClassicAgentPort(HerdrApi(fake)), "w1:p1", shown.question, 0, "Yes", shown.details,
+            promptIdentity = shown.identity(), guard = "", expectedSequence = 1,
+        )
+        assertEquals(1, fake.keys.size)
+    }
+
+    @Test
+    fun aDelayedNotificationCannotAnswerAnIdenticalLaterSequence() = runBlocking {
+        val shown = BlockedPrompt.parse(menu)!!
+        val original = Screen("blocked", menu).apply { sequence = 7 }
+        AgentInput.choose(
+            ClassicAgentPort(HerdrApi(original)), "w1:p1", shown.question, 0, "Yes", shown.details,
+            promptIdentity = shown.identity(), guard = "", expectedSequence = 7,
+        )
+        assertEquals(1, original.keys.size)
+
+        val later = Screen("blocked", menu).apply { sequence = 8 }
+        assertFailsWith<IOException> {
+            AgentInput.choose(
+                ClassicAgentPort(HerdrApi(later)), "w1:p1", shown.question, 0, "Yes", shown.details,
+                promptIdentity = shown.identity(), guard = "", expectedSequence = 7,
+            )
+        }
+        assertTrue(later.keys.isEmpty())
+    }
 
     @Test
     fun anAnswerReadsTheScreenAgainFirst() = runBlocking {

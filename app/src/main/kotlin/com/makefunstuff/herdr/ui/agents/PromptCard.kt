@@ -1,6 +1,6 @@
 package com.makefunstuff.herdr.ui.agents
 
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -60,7 +60,6 @@ import com.makefunstuff.herdr.ui.design.PrimaryButton
 import com.makefunstuff.herdr.ui.design.SecondaryButton
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
-import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
 
 /** A press on the prompt card; the chat carries it out, on the same question only. */
@@ -99,7 +98,7 @@ fun PromptCard(
     modifier: Modifier = Modifier,
 ) {
     val c = Herdr.colors
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
     Surface(
         color = c.card,
         // Framed in the blocked red: the chat's status line over it already says it needs you.
@@ -147,7 +146,7 @@ fun PromptCard(
 @Composable
 fun PromptBar(question: String, telling: Boolean, onOpen: () -> Unit, onCancelTell: () -> Unit, modifier: Modifier = Modifier) {
     val c = Herdr.colors
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
     Surface(
         color = c.card,
         border = BorderStroke(1.dp, c.lineStrong),
@@ -170,7 +169,7 @@ fun PromptBar(question: String, telling: Boolean, onOpen: () -> Unit, onCancelTe
             }
             if (telling) {
                 Box(
-                    Modifier.size(48.dp).clip(RectangleShape).clickable(role = Role.Button, onClick = onCancelTell)
+                    Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).clickable(role = Role.Button, onClick = onCancelTell)
                         .semantics { contentDescription = "Keep the question" },
                     contentAlignment = Alignment.Center,
                 ) { Icon(HerdrIcons.X, null, tint = c.muted, modifier = Modifier.size(18.dp)) }
@@ -185,8 +184,8 @@ fun PromptBar(question: String, telling: Boolean, onOpen: () -> Unit, onCancelTe
 
 /** A permission to give: few short choices with a yes among them, as buttons. Claude's own questions list their options. */
 private fun approval(p: BlockedPrompt): Boolean =
-    !p.multiSelect && p.steps.isEmpty() && p.customIndex == null && p.options.size <= 4 &&
-        p.options.none { it.description != null } && p.approveIndex != null
+    p.complete && !p.multiSelect && p.steps.isEmpty() && !p.fullRequest && p.customIndex == null && p.options.size <= 4 &&
+        p.options.none { it.description != null } && p.directApproveIndex != null
 
 /** The command or the folder it asks about, in the one mono box; three lines until it is opened. */
 @Composable
@@ -204,8 +203,8 @@ private fun Details(lines: List<String>) {
             shown.joinToString("\n"),
             style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = c.text,
-            modifier = Modifier.fillMaxWidth().clip(RectangleShape).background(c.ground)
-                .border(1.dp, c.line, RectangleShape).padding(horizontal = Space.m, vertical = Space.s),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).background(c.ground)
+                .border(1.dp, c.line, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).padding(horizontal = Space.m, vertical = Space.s),
         )
     }
     if (details.size > 3 && !all) {
@@ -225,7 +224,7 @@ private fun Details(lines: List<String>) {
  */
 @Composable
 private fun Approval(p: BlockedPrompt, answering: Boolean, alwaysGuarded: Boolean, onPress: (PromptPress) -> Unit) {
-    val yes = p.approveIndex!!
+    val yes = p.directApproveIndex!!
     val always = p.options.indices.filter { it != yes && p.role(it) == OptionRole.Always }
     val rest = p.options.indices.filter { it != yes && it !in always }
     val keys = p.hintKeys
@@ -273,7 +272,7 @@ private fun Options(p: BlockedPrompt, answering: Boolean, onPress: (PromptPress)
             val box = p.multiSelect && option.checked != null
             val on = i in ticked
             val pointed = i == p.selected
-            val row = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RectangleShape)
+            val row = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
                 .background(if (pointed && !p.multiSelect) c.hover else Color.Transparent)
             Row(
                 (if (box) row.toggleable(on, enabled = !answering, role = Role.Checkbox) { ticked = if (it) ticked + i else ticked - i }
@@ -283,16 +282,16 @@ private fun Options(p: BlockedPrompt, answering: Boolean, onPress: (PromptPress)
             ) {
                 if (box) {
                     Box(
-                        Modifier.size(22.dp).clip(RectangleShape)
+                        Modifier.size(22.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
                             .background(if (on) c.primary else Color.Transparent)
-                            .border(1.dp, if (on) c.primary else c.lineStrong, RectangleShape),
+                            .border(1.dp, if (on) c.primary else c.lineStrong, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)),
                         contentAlignment = Alignment.Center,
                     ) { if (on) Icon(HerdrIcons.Check, null, tint = c.onPrimary, modifier = Modifier.size(14.dp)) }
                 } else {
                     // The menu's number as a keycap (`.prompt-card-option`).
                     Box(
-                        Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).clip(RectangleShape)
-                            .border(1.dp, c.lineStrong, RectangleShape).padding(horizontal = 5.dp),
+                        Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
+                            .border(1.dp, c.lineStrong, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).padding(horizontal = 5.dp),
                         contentAlignment = Alignment.Center,
                     ) { Text(option.number?.toString() ?: "${i + 1}", style = CodeStyle.copy(fontSize = 11.sp, lineHeight = 14.sp), color = c.muted) }
                 }
@@ -342,14 +341,14 @@ private fun Steps(steps: List<PromptStep>) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
         steps.forEachIndexed { i, s ->
             Row(
-                Modifier.clip(RectangleShape).background(if (s.current) c.hover else Color.Transparent)
-                    .border(1.dp, if (s.current) c.lineStrong else c.line, RectangleShape)
+                Modifier.clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).background(if (s.current) c.hover else Color.Transparent)
+                    .border(1.dp, if (s.current) c.lineStrong else c.line, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
                     .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp)
                     .semantics { stateDescription = when { s.answered -> "answered"; s.current -> "asked now"; else -> "" } },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(20.dp).clip(RectangleShape).background(if (s.answered) c.tint(c.done) else c.card),
+                    Modifier.size(20.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).background(if (s.answered) c.tint(c.done) else c.card),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {

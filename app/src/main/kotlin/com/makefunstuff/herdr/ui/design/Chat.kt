@@ -1,6 +1,6 @@
 package com.makefunstuff.herdr.ui.design
 
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxScope
@@ -65,7 +65,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import com.makefunstuff.herdr.ui.theme.CodeStyle
-import com.makefunstuff.herdr.ui.theme.Radius
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,9 +93,9 @@ import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
 
 /** Your chat turns (`.chat-turn-user`): `--radius-lg` on all four corners. */
-val BubbleShape = RectangleShape
+val BubbleShape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
 /** The Coordinator's replies, in the same shape. */
-val ReplyBubbleShape = RectangleShape
+val ReplyBubbleShape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
 
 /**
  * The message composer at the bottom of a chat, the web UI's input card (`.composer-surface`):
@@ -171,7 +170,7 @@ fun ChatComposer(
     val hearing = voiceState.hearing || dictating
     val canSend = enabled && !sending && !holdSend && !hearing && (draft.isNotBlank() || attached)
     val showStop = stop != null && draft.isBlank() && !attached && !sending && !hearing
-    val card = RectangleShape
+    val card = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
     val fade = Space.xxl
 
     fun send() {
@@ -377,7 +376,7 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
     val strong = kind == ComposerActionKind.Stop || kind == ComposerActionKind.Done || kind == ComposerActionKind.Writing
     val fill = if (strong) c.strong else c.primary
     Box(
-        Modifier.size(48.dp).clip(RectangleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -385,12 +384,12 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
             Modifier.size(32.dp)
                 // Send with nothing to send: the amber circle, faded (the web UI's disabled opacity).
                 .alpha(if (kind == ComposerActionKind.Send && !enabled) 0.4f else 1f)
-                .background(fill, RectangleShape),
+                .background(fill, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)),
             contentAlignment = Alignment.Center,
         ) {
             when (kind) {
                 ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(16.dp))
-                ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
+                ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, androidx.compose.ui.graphics.RectangleShape))
                 ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(16.dp))
                 ComposerActionKind.Writing -> CircularProgressIndicator(
                     Modifier.size(14.dp), color = c.ground, strokeWidth = 2.dp, trackColor = c.ground.copy(alpha = 0.25f),
@@ -412,7 +411,7 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
 fun ComposerIconButton(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Herdr.colors
     Box(
-        Modifier.size(48.dp).clip(RectangleShape)
+        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
@@ -429,7 +428,7 @@ fun ComposerIconButton(icon: ImageVector, description: String, enabled: Boolean 
 @Composable
 fun ComposerToggle(label: String, icon: ImageVector, checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Herdr.colors
-    val pill = RectangleShape
+    val pill = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.pill)
     val tone = when {
         !enabled -> c.off
         checked -> c.accent
@@ -503,18 +502,18 @@ fun RoundAction(icon: ImageVector, description: String, enabled: Boolean = true,
         else -> c.card to c.text
     }
     Box(
-        Modifier.size(48.dp).clip(RectangleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Box(
             Modifier.size(36.dp)
                 .then(if (!primary && !stop) Modifier else Modifier)
-                .background(fill, RectangleShape)
-                .then(if (!enabled || (!primary && !stop)) Modifier.border(1.dp, c.line, RectangleShape) else Modifier),
+                .background(fill, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
+                .then(if (!enabled || (!primary && !stop)) Modifier.border(1.dp, c.line, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            if (stop) Box(Modifier.size(12.dp).background(glyph, RectangleShape))
+            if (stop) Box(Modifier.size(12.dp).background(glyph, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)))
             else Icon(icon, null, tint = glyph, modifier = Modifier.size(18.dp))
         }
     }
@@ -524,7 +523,7 @@ fun RoundAction(icon: ImageVector, description: String, enabled: Boolean = true,
 @Composable
 fun KeyChip(label: String, onClick: () -> Unit) {
     val c = Herdr.colors
-    val shape = RectangleShape
+    val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
     Box(
         Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,

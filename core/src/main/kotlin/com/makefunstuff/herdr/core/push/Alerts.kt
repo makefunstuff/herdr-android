@@ -67,6 +67,8 @@ data class AlertAction(
     val hint: String = "",
     /** A [com.makefunstuff.herdr.core.guard.Guarded] key: the button asks for the fingerprint first, when that is on. */
     val guard: String = "",
+    /** The complete prompt shown when this action was created. */
+    val promptIdentity: String = "",
 ) {
     enum class Type {
         /** Picks an option of the agent's question. */
@@ -135,6 +137,12 @@ object Alerts {
             AgentStatus.Blocked -> {
                 val prompt = e.screen?.let { BlockedPrompt.parse(it) }
                 val question = prompt?.question ?: "Waiting for your answer"
+                val targetText = prompt?.target?.takeIf { it.isNotBlank() }.orEmpty()
+                val displayText = listOf(question, targetText).filter { it.isNotBlank() }.joinToString("\n")
+                val displayDetails = prompt?.details.orEmpty().filterNot { it in targetText.lines() }
+                val displayOptions = prompt?.options.orEmpty().mapNotNull { option ->
+                    option.description?.takeIf { it.isNotBlank() }?.let { "${option.label}: $it" }
+                }
                 AlertChange.Show(
                     Alert(
                         tag = tag,
@@ -142,8 +150,8 @@ object Alerts {
                         kind = Alert.Kind.NeedsYou,
                         machineId = machineId,
                         title = "$name needs you",
-                        text = question,
-                        detail = (listOf(question) + prompt?.details.orEmpty().take(4) + where).joinToString("\n"),
+                        text = displayText,
+                        detail = (listOf(displayText) + displayDetails + displayOptions + where).joinToString("\n"),
                         paneId = a.paneId,
                         agentName = name,
                         actions = choices(prompt) + AlertAction(AlertAction.Type.ReplyAgent, "Reply", hint = "Answer $name"),
@@ -175,16 +183,33 @@ object Alerts {
 
     /** Approve and Deny for a yes-or-no question; a short menu's own options; nothing for a longer one (a tap opens it). */
     private fun choices(prompt: BlockedPrompt?): List<AlertAction> {
-        if (prompt == null) return emptyList()
-        fun choose(i: Int, label: String) = AlertAction(
-            AlertAction.Type.Choose, label, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
-            // A permanent "don't ask again" changes what the agent may do for good.
-            guard = if (prompt.role(i) == OptionRole.Always) Guarded.AlwaysAllow.key else "",
-        )
+        if (prompt == null || !prompt.complete || prompt.fullRequest ||
+            prompt.requestText.contains("apply_patch") || prompt.requestText.contains("*** Begin Patch")
+        ) return emptyList()
+        fun choose(i: Int, label: String): AlertAction {
+            val guarded = prompt.needsGuard(i)
+            val description = prompt.options[i].description?.takeIf { it.isNotBlank() }
+            val displayedLabel = if (guarded && description != null) "$label — $description" else label
+            return AlertAction(
+                AlertAction.Type.Choose, displayedLabel, option = i, optionLabel = prompt.options[i].label, question = prompt.question, details = prompt.details,
+                promptIdentity = prompt.identity(),
+                // The same rule as the cards and the live key-sending revalidation.
+                guard = if (guarded) Guarded.AlwaysAllow.key else "",
+            )
+        }
         // A multiple choice or a form of several questions is answered in the chat.
         if (prompt.multiSelect || prompt.steps.isNotEmpty()) return emptyList()
-        if (prompt.yesNo) return listOf(choose(prompt.approveIndex!!, "Approve"), choose(prompt.denyIndex!!, "Deny"))
-        if (prompt.options.size <= 2) return prompt.options.indices.map { choose(it, short(prompt.shortLabel(it))) }
+        if (prompt.options.indices.any { prompt.requiresExplicitReview(it) }) return emptyList()
+        if (prompt.options.indices.any { prompt.isAmbiguousApproval(it) }) return emptyList()
+        if (prompt.yesNo) {
+            val yes = prompt.directApproveIndex ?: prompt.approveIndex!!
+            val label = if (prompt.directApproveIndex != null) "Approve" else prompt.options[yes].label
+            return listOf(choose(yes, label), choose(prompt.denyIndex!!, "Deny"))
+        }
+        if (prompt.options.size <= 2) return prompt.options.indices.map { i ->
+            val scoped = prompt.isScopedOption(i) || prompt.role(i) == OptionRole.Always
+            choose(i, if (scoped) prompt.options[i].label else short(prompt.shortLabel(i)))
+        }
         return emptyList()
     }
 

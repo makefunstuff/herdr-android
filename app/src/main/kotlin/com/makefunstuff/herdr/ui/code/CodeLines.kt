@@ -177,7 +177,7 @@ private fun Line(
         row.numbers.forEachIndexed { col, n ->
             Text(
                 n?.toString().orEmpty(), style = style, textAlign = TextAlign.End, maxLines = 1,
-                color = if (marked) c.accent else c.lineNumber,
+                color = if (marked) c.accentOnTint else c.lineNumber,
                 modifier = Modifier.width(gutter[col]).heightIn(min = 24.dp).clickable(onClickLabel = "Choose $what", onClick = onChoose)
                     .padding(end = Space.xs)
                     .semantics { contentDescription = if (chosen) "$what, chosen" else what },

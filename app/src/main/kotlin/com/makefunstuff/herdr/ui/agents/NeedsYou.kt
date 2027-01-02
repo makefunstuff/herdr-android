@@ -29,7 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,15 +75,18 @@ import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Space
 import com.makefunstuff.herdr.ui.theme.color
 
+/** Bumped when a submission is rejected as stale, so every prompt cache re-reads the screen. */
+object PromptInvalidation { var nonce: Int by androidx.compose.runtime.mutableIntStateOf(0) }
+
 /** What a blocked agent asks, read off its screen: the question, and the menu when the app could read one. */
-data class Asked(val question: String, val prompt: BlockedPrompt?)
+data class Asked(val question: String, val prompt: BlockedPrompt?, val screen: String = "")
 
 /** What [agent] asks now, read once per state change; null until read (or when nothing could be). */
 @Composable
 fun rememberAsked(agent: HomeAgent): Asked? {
     val container = LocalContainer.current
     val cache = remember { mutableStateMapOf<String, Asked>() }
-    val key = "${agent.key}/${agent.agent.stateChangeSeq}"
+    val key = "${agent.key}/${agent.agent.stateChangeSeq}/${PromptInvalidation.nonce}"
     LaunchedEffect(key) {
         val session = container.hosts.session(agent.machineId) ?: return@LaunchedEffect
         runCatching {
@@ -88,7 +94,10 @@ fun rememberAsked(agent: HomeAgent): Asked? {
             val prompt = BlockedPrompt.parse(text)
             // herdr-core's agents also say what they ask (OSC 7501's msg): the question when the screen shows none we know.
             val said = agent.agent.title?.takeIf { HcMapping.address(agent.agent.paneId) != null }
-            cache[key] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt)
+            cache[key] = Asked(prompt?.question ?: PromptGuess.question(text) ?: said ?: return@runCatching, prompt, text)
+            val identityKey = "${agent.key}/${agent.agent.stateChangeSeq}"
+            if (prompt != null) container.promptIdentities[identityKey] = prompt.identity()
+            else container.promptIdentities.remove(identityKey)
         }
     }
     return cache[key]
@@ -199,7 +208,7 @@ fun QuestionCard(
     onOpen: () -> Unit,
     onMenu: () -> Unit,
     onChoose: (BlockedPrompt, Int) -> Unit,
-    onReply: () -> Unit,
+    onReply: (com.makefunstuff.herdr.core.chat.BlockedPrompt?, ReplyMode) -> Unit,
     /** The rest of its long-press sheet (terminal, why this state, mute, …), for TalkBack after its answers. */
     more: List<CustomAccessibilityAction> = emptyList(),
 ) {
@@ -209,15 +218,19 @@ fun QuestionCard(
     val prompt = asked?.prompt
     // What its buttons do, first: TalkBack offers the answers without finding each button.
     val answers = if (busy != null) emptyList() else when {
-        prompt != null && prompt.yesNo -> listOf(
-            CustomAccessibilityAction("Answer yes") { onChoose(prompt, prompt.approveIndex!!); true },
-            CustomAccessibilityAction("Answer no") { onChoose(prompt, prompt.denyIndex!!); true },
-        )
+        prompt != null && prompt.yesNo -> buildList {
+            prompt.directApproveIndex?.let { i ->
+                add(CustomAccessibilityAction("Answer yes") { onChoose(prompt, i); true })
+            }
+            prompt.denyIndex?.let { i ->
+                add(CustomAccessibilityAction("Answer no") { onChoose(prompt, i); true })
+            }
+        }
         prompt != null && prompt.options.size <= 2 -> prompt.options.indices.map { i ->
             CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { onChoose(prompt, i); true }
         }
         else -> emptyList()
-    } + CustomAccessibilityAction("Reply…") { onReply(); true }
+    } + CustomAccessibilityAction("Reply…") { onReply(asked?.prompt, ReplyMode.Deny); true }
     WaitingCard(selected, onOpen, onMenu, "Open chat", answers + more) {
         CardHead(
             mark = { AgentMark(a.agent ?: a.displayName) },
@@ -252,8 +265,13 @@ fun QuestionCard(
         ) {
             when {
                 prompt != null && prompt.yesNo -> {
-                    AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose(prompt, prompt.approveIndex!!) }
-                    AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose(prompt, prompt.denyIndex!!) }
+                    prompt.directApproveIndex?.let { i ->
+                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose(prompt, i) }
+                    }
+                    prompt.denyIndex?.let { i ->
+                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose(prompt, i) }
+                    }
+                    if (prompt.directApproveIndex == null) AnswerButton("Open", null, primary = false, enabled = true) { onOpen() }
                 }
                 prompt != null && prompt.options.size <= 2 -> prompt.options.forEachIndexed { i, o ->
                     // A permanent allow carries the fingerprint, as it asks for one first.
@@ -264,7 +282,7 @@ fun QuestionCard(
                     ) { onChoose(prompt, i) }
                 }
             }
-            AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = onReply)
+            AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(asked?.prompt, if (asked?.prompt?.options?.indices?.any { asked.prompt.role(it) == OptionRole.TellInstead } == true) ReplyMode.Deny else ReplyMode.Custom) })
             // Always there at the end of the row, as on a task's card: a tap on the card's blank space isn't found.
             AnswerButton("Open", null, primary = false, enabled = true, onClick = onOpen)
         }
@@ -490,8 +508,8 @@ fun WaitingRow(
     onGive: () -> Unit,
     onMerge: () -> Unit,
     onChoose: ((BlockedPrompt, Int) -> Unit)? = null,
-    /** Reply in words, with the question quoted, without opening its chat. */
-    onReply: (() -> Unit)? = null,
+    /** Reply in words, with the question quoted, without opening its chat. Carries the prompt as displayed. */
+    onReply: ((com.makefunstuff.herdr.core.chat.BlockedPrompt?, ReplyMode) -> Unit)? = null,
     /** Its long-press sheet (Open terminal, why this state, the rest), or null where it has none. */
     onMenu: (() -> Unit)? = null,
     /** What its long-press sheet offers besides the row's own actions, as TalkBack's actions. */
@@ -513,12 +531,18 @@ fun WaitingRow(
     val question: String?
     val asked = if (w is Waiting.Question) rememberAsked(w.agent) else null
     // The answers its card could send in one tap: a yes/no, or a menu of two. More than that is read in the chat.
-    val prompt = asked?.prompt?.takeIf { onChoose != null && busy == null && (it.yesNo || it.options.size in 1..2) }
-    val answers = if (prompt == null) emptyList() else if (prompt.yesNo) listOf(
-        CustomAccessibilityAction("Answer yes") { onChoose?.invoke(prompt, prompt.approveIndex!!); true },
-        CustomAccessibilityAction("Answer no") { onChoose?.invoke(prompt, prompt.denyIndex!!); true },
-    ) else prompt.options.indices.map { i ->
-        CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { onChoose?.invoke(prompt, i); true }
+    val prompt = asked?.prompt?.takeIf { onChoose != null && busy == null && isSimplePrompt(it) && !isPermission(it) && (it.yesNo || it.options.size in 1..2) && it.grantIndex() == null }
+    fun answerTap(i: Int) {
+        val p = prompt ?: return
+        when (p.role(i)) {
+            OptionRole.TellInstead -> if (onReply != null) onReply?.invoke(p, ReplyMode.Deny) else onChoose?.invoke(p, i)
+            OptionRole.Custom -> if (onReply != null) onReply?.invoke(p, ReplyMode.Custom) else onOpen()
+            OptionRole.Chat -> onOpen()
+            else -> if (p.isAffirmativeOption(i) && isPermission(p) && p.directApproveIndex != i) onOpen() else onChoose?.invoke(p, i)
+        }
+    }
+    val answers = if (prompt == null) emptyList() else prompt.options.indices.map { i ->
+        CustomAccessibilityAction("Answer: ${prompt.shortLabel(i)}") { answerTap(i); true }
     }
     when (w) {
         is Waiting.Question -> {
@@ -581,16 +605,27 @@ fun WaitingRow(
             ) {
                 when {
                     prompt.yesNo -> {
-                        AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { onChoose?.invoke(prompt, prompt.approveIndex!!) }
-                        AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { onChoose?.invoke(prompt, prompt.denyIndex!!) }
+                        prompt.directApproveIndex?.let { i ->
+                            AnswerButton("Yes", HerdrIcons.Check, primary = true, enabled = true) { answerTap(i) }
+                        }
+                        prompt.denyIndex?.let { i ->
+                            AnswerButton("No", HerdrIcons.X, primary = false, enabled = true) { answerTap(i) }
+                        }
+                        if (prompt.directApproveIndex == null) AnswerButton("Open", null, primary = false, enabled = true) { onOpen() }
                     }
                     else -> prompt.options.forEachIndexed { i, _ ->
-                        // A permanent allow carries the fingerprint, as it asks for one first.
-                        val always = prompt.role(i) == OptionRole.Always
-                        AnswerButton(
-                            prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
-                            if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,
-                        ) { onChoose?.invoke(prompt, i) }
+                        when (prompt.role(i)) {
+                            OptionRole.TellInstead -> if (onReply != null) AnswerButton(prompt.shortLabel(i), HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(prompt, ReplyMode.Deny) })
+                            OptionRole.Custom -> if (onReply != null) AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = { onReply?.invoke(prompt, ReplyMode.Custom) })
+                            OptionRole.Chat -> AnswerButton("Open", null, primary = false, enabled = true, onClick = onOpen)
+                            else -> {
+                                val always = prompt.role(i) == OptionRole.Always
+                                AnswerButton(
+                                    prompt.shortLabel(i).let { if (it.length <= 24) it else it.take(23).trimEnd() + "…" },
+                                    if (always) HerdrIcons.FingerprintPattern else null, primary = i == 0 && !always, enabled = true,
+                                ) { onChoose?.invoke(prompt, i) }
+                            }
+                        }
                     }
                 }
             }
@@ -600,7 +635,16 @@ fun WaitingRow(
             busy != null -> Unit
             w is Waiting.Task && w.task.status == WorkStatus.Ready -> AnswerButton("Accept", HerdrIcons.Check, primary = true, enabled = true, onClick = onMerge)
             w is Waiting.Secret -> AnswerButton("Give it", HerdrIcons.KeyRound, primary = true, enabled = true, onClick = onGive)
-            w is Waiting.Question && onReply != null -> AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = onReply)
+            w is Waiting.Question && onReply != null && replyEligible(asked?.prompt) -> {
+                // As the dock: a tell-instead row is a No, a custom row a "type something" answer; with both
+                // the button opens the chat, so a generic Reply never sends No in place of an answer.
+                val p = asked?.prompt
+                val hasDeny = p?.options?.indices?.any { p.role(it) == OptionRole.TellInstead } == true
+                val hasCustom = p?.customIndex != null
+                AnswerButton("Reply", HerdrIcons.Reply, primary = false, enabled = true, onClick = {
+                    if (hasDeny != hasCustom) onReply?.invoke(p, if (hasDeny) ReplyMode.Deny else ReplyMode.Custom) else onOpen()
+                })
+            }
             w is Waiting.Task && w.task.status == WorkStatus.Need && w.agent != null -> Text("Answer", style = MaterialTheme.typography.labelMedium, color = c.accent)
             else -> Icon(HerdrIcons.ChevronRight, null, tint = c.muted, modifier = Modifier.size(18.dp))
         }

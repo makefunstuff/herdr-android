@@ -166,9 +166,11 @@ internal fun WorkBoardScreen(
     val view = LocalView.current
     val owner = LocalLifecycleOwner.current
     val state by session.state.collectAsStateWithLifecycle()
-    var board by remember { mutableStateOf(container.boards.lists.value[machineId]?.work) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var loaded by remember { mutableStateOf(board != null) }
+    // Which board it is: shp's or Shepherdr's. Switched, the other one's tasks are not shown as this one's.
+    val sourceKind = state.boardApi::class
+    var board by remember(sourceKind) { mutableStateOf(container.boards.lists.value[machineId]?.takeIf { it.sameSource(state) }?.work) }
+    var problem by remember(sourceKind) { mutableStateOf<String?>(null) }
+    var loaded by remember(sourceKind) { mutableStateOf(board != null) }
     var openId by rememberSaveable { mutableStateOf(openTask) }
     var pending by remember { mutableStateOf<WorkPending?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -177,25 +179,45 @@ internal fun WorkBoardScreen(
     var showDone by rememberSaveable { mutableStateOf(false) }
     val readNow = remember { Channel<Unit>(Channel.CONFLATED) }
 
-    fun got(o: WorkOverview) {
+    /** [o], read from a board [api] while the session stood as [from]: another source or connection is dropped. */
+    fun got(o: WorkOverview, from: com.makefunstuff.herdr.core.host.HostState, api: com.makefunstuff.herdr.core.board.BoardApi) {
+        val now = session.state.value
+        if (api::class != now.boardApi::class || from.connectionId != now.connectionId) return
         board = o
         problem = null
         loaded = true
-        container.boards.put(machineId, o)
+        container.boards.put(machineId, o, from, api)
         container.tally.tasks(machineId, o.tasks)
     }
 
     // Followed while the screen is in front: the live link's snapshots, and a read now after an action.
-    LaunchedEffect(machineId, state.online) {
+    LaunchedEffect(machineId, state.online, state.connectionId, sourceKind) {
         if (!state.online) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             coroutineScope {
                 launch {
-                    for (x in readNow) runCatching { session.awaitWorkBoard().overview() }.onSuccess(::got)
+                    for (x in readNow) runCatching {
+                        val b = session.awaitWorkBoard()
+                        val from = session.state.value
+                        if (from.boardApi::class != b.api::class) return@runCatching null
+                        val o = b.overview()
+                        // A reconnect or source switch while it read makes this answer unusable.
+                        val after = session.state.value
+                        if (after.connectionId != from.connectionId || after.boardApi::class != b.api::class) null
+                        else Triple(o, from, b.api)
+                    }.onSuccess { r -> if (r != null) got(r.first, r.second, r.third) }
                 }
                 while (true) {
                     try {
-                        session.awaitWorkBoard().overviews().collect(::got)
+                        val b = session.awaitWorkBoard()
+                        val from = session.state.value
+                        if (from.boardApi::class != b.api::class) {
+                            delay(500)
+                            continue
+                        }
+                        // The effect's keys include the connection and source: a reconnect cancels
+                        // and restarts it, so this snapshot's origin cannot go stale across one.
+                        b.overviews().collect { snapshot -> got(snapshot, from, b.api) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (t: Throwable) {
@@ -222,7 +244,7 @@ internal fun WorkBoardScreen(
     }
 
     /** The Ready task whose Accept card is up. */
-    var acceptFor by remember { mutableStateOf<WorkTask?>(null) }
+    var acceptFor by remember(sourceKind) { mutableStateOf<WorkTask?>(null) }
     // Shepherdr's Accept: its card first, which says what you approve; the fingerprint then.
     fun merge(t: WorkTask) {
         acceptFor = t
@@ -420,7 +442,10 @@ internal fun WorkBoardScreen(
 }
 
 /** The pull request's number in [pr]'s address, or null when it isn't one. */
-internal fun prNumberOf(pr: String): String? = pr.substringAfterLast('/').takeIf { "/pull/" in pr && it.isNotEmpty() && it.all(Char::isDigit) }
+internal fun prNumberOf(pr: String): String? =
+    com.makefunstuff.herdr.core.github.PrRef.parse(pr)?.number?.toString()
+        ?: Regex("""/pull/(\d+)(?:[/?#]|$)""").find(pr)?.groupValues?.get(1)
+        ?: pr.trim().removePrefix("#").removePrefix("pr:").takeIf { it.matches(Regex("""^[1-9]\d*$""")) }
 
 /** What the Add panel and Start work say about adding a task on Shepherdr 3. */
 internal const val ADD_THROUGH_COORDINATOR =

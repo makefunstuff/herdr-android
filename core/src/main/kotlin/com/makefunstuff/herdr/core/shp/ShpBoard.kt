@@ -12,6 +12,7 @@ import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.board.WorkTask
 import com.makefunstuff.herdr.core.board.WorkTaskDetails
 import com.makefunstuff.herdr.core.board.WorkTasks
+import com.makefunstuff.herdr.core.shepherdr.TaskFolder
 import com.makefunstuff.herdr.core.shepherdr.V2Question
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +64,13 @@ class ShpBoard(private val client: ShpClient, private val machineId: String, pri
     }
 
     override suspend fun approve(task: WorkTask): String = client.accept(task.id)
+
+    /** The task's worktree, when shp has one; other folder sources stay unsupported. */
+    override suspend fun folder(task: WorkTask): TaskFolder {
+        val worktree = client.show(task.id).head.worktree
+        if (worktree.isBlank()) throw IOException("This task has no worktree to inspect")
+        return TaskFolder(worktree)
+    }
 
     /** Answers an ask with `shp say`: shp closes it only once hc confirms the send. */
     override suspend fun answer(answer: CardAnswer): String {

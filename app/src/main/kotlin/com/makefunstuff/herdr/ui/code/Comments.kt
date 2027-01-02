@@ -28,12 +28,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.makefunstuff.herdr.Routes
 import com.makefunstuff.herdr.core.chat.AgentInput
 import com.makefunstuff.herdr.core.code.CheckoutInfo
 import com.makefunstuff.herdr.core.code.ReviewNote
 import com.makefunstuff.herdr.core.code.ReviewNotes
 import com.makefunstuff.herdr.core.host.HostSession
 import com.makefunstuff.herdr.core.host.HostState
+import com.makefunstuff.herdr.data.DraftStore
 import com.makefunstuff.herdr.ui.common.EmptyState
 import com.makefunstuff.herdr.ui.common.LocalContainer
 import com.makefunstuff.herdr.ui.common.toast
@@ -88,6 +90,19 @@ sealed interface NoteTarget {
  * Who can get comments on [top]: the task it was opened from, when [board] (its machine's session) runs Shepherdr,
  * then the agents at work in it (the one it was opened from first).
  */
+/**
+ * Opens the originating agent's chat with feedback in its draft; sending still needs a separate tap.
+ * It is marked as a follow-up: while the agent asks something the draft waits, and Send gives it only
+ * as the next prompt, never as an answer typed into a permission menu.
+ */
+fun handoffToAgent(nav: NavController, drafts: DraftStore, spot: CodeSpot, text: String) {
+    if (!spot.canHandoffToChat()) return
+    val machine = spot.chatMachine ?: spot.machine
+    val pane = spot.chatPane ?: spot.pane ?: return
+    drafts.addFollowUp(DraftStore.agent(machine, pane), text)
+    nav.navigate(Routes.agent(machine, pane))
+}
+
 fun noteTargets(host: HostState, top: String, spot: CodeSpot, board: HostSession? = null): List<NoteTarget> {
     val agents = host.agentsIn(top, spot.pane)
     val names = agents.groupingBy { it.shownName }.eachCount()
@@ -102,7 +117,8 @@ fun noteTargets(host: HostState, top: String, spot: CodeSpot, board: HostSession
 }
 
 /** Sends [text] to [target] on [session]'s machine. */
-suspend fun deliver(session: HostSession, target: NoteTarget, text: String) {
+suspend fun deliver(session: HostSession, target: NoteTarget, text: String, readOnly: Boolean = false) {
+    if (readOnly && target is NoteTarget.Agent) throw java.io.IOException("Read-only inspection: comments are kept for later, never sent to an agent.")
     when (target) {
         is NoteTarget.Agent -> AgentInput.send(session.awaitAgent(target.paneId), target.paneId, text, named = true, blocked = target.blocked)
         is NoteTarget.Task -> {
@@ -121,7 +137,14 @@ suspend fun deliver(session: HostSession, target: NoteTarget, text: String) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: () -> Unit, onDone: () -> Unit) {
+fun CommentSheet(
+    spot: CodeSpot,
+    host: HostState,
+    draft: NoteDraft,
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+    onHandoff: ((String) -> Unit)? = null,
+) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -153,7 +176,7 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                     "No agent works in this checkout and ${host.machine.label} has no work board, so there is no one to send it to now. Keep it with the comments for later.",
                     style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted,
                 )
-            } else {
+            } else if (!spot.readOnly) {
                 Column {
                     FieldLabel("Send to")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -161,17 +184,27 @@ fun CommentSheet(spot: CodeSpot, host: HostState, draft: NoteDraft, onDismiss: (
                     }
                 }
             }
+            if (spot.readOnly) {
+                Text(
+                    "Read-only inspection: comments are kept for later. Open a chat draft to review feedback; nothing is sent automatically.",
+                    style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted,
+                )
+            }
             Row(Modifier.fillMaxWidth().padding(top = Space.xs, bottom = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.End)) {
                 SecondaryButton("Keep for later", enabled = text.isNotBlank() && !sending) {
                     container.code.add(note())
                     context.toast("Kept with the comments")
                     onDone()
                 }
-                PrimaryButton(if (sending) "Sending…" else "Send", enabled = text.isNotBlank() && target != null && !sending) {
+                if (spot.readOnly && spot.canHandoffToChat() && onHandoff != null) PrimaryButton("Open chat draft", enabled = text.isNotBlank()) {
+                    onHandoff.invoke(ReviewNotes.message(listOf(note())))
+                    onDone()
+                }
+                if (!spot.readOnly) PrimaryButton(if (sending) "Sending…" else "Send", enabled = text.isNotBlank() && target != null && !sending) {
                     val to = target ?: return@PrimaryButton
                     sending = true
                     scope.launch {
-                        runCatching { deliver(session, to, ReviewNotes.message(listOf(note()))) }
+                        runCatching { deliver(session, to, ReviewNotes.message(listOf(note())), spot.readOnly) }
                             .onSuccess { context.toast("Sent to ${to.label}"); onDone() }
                             .onFailure { context.toast(it.message ?: "Couldn't send it") }
                         sending = false
@@ -240,6 +273,16 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                     NoteCard(n, onEdit = { editing = n }, onDrop = { container.code.remove(listOf(n.id)) })
                 }
                 item(key = "send:$root") {
+                    if (spot.readOnly) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                            Text("Read-only inspection: open a chat draft to review feedback; nothing is sent automatically.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                            if (spot.canHandoffToChat() && root.trimEnd('/') == spot.dir.trimEnd('/')) PrimaryButton("Open chat draft", Modifier.fillMaxWidth()) {
+                                handoffToAgent(nav, container.drafts, spot, ReviewNotes.message(list))
+                            } else if (root.trimEnd('/') != spot.dir.trimEnd('/')) {
+                                Text("Open this checkout to hand off its comments.", style = MaterialTheme.typography.bodySmall, color = Herdr.colors.muted)
+                            }
+                        }
+                    } else {
                     val targets = noteTargets(host, root, spot, container.hosts.session(spot.board ?: spot.machine))
                     val target = targets.firstOrNull { it.key == chosen.value[root] } ?: targets.firstOrNull()
                     Column(Modifier.padding(top = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -268,12 +311,13 @@ fun NotesScreen(nav: NavController, spot: CodeSpot) {
                             val to = target ?: return@PrimaryButton
                             sending = root
                             scope.launch {
-                                runCatching { deliver(session, to, ReviewNotes.message(list)) }
+                                runCatching { deliver(session, to, ReviewNotes.message(list), spot.readOnly) }
                                     .onSuccess { container.code.remove(list.map { it.id }); context.toast("Sent to ${to.label}") }
                                     .onFailure { context.toast(it.message ?: "Couldn't send them") }
                                 sending = null
                             }
                         }
+                    }
                     }
                 }
             }

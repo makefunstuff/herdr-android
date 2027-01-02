@@ -56,7 +56,18 @@ data class CodeSpot(
     val pane: String? = null,
     /** The machine whose Shepherdr board holds [task], when it isn't [machine] (the task works on another machine). */
     val board: String? = null,
+    /** Inspection only: comments are kept for later, never sent to an agent. */
+    val readOnly: Boolean = false,
+    /** Read fresh on entry, ignoring the cache (a decision inspection). */
+    val fresh: Boolean = false,
+    /** The original chat, which can differ from the checkout machine and bare local pane. */
+    val chatMachine: String? = null,
+    val chatPane: String? = null,
+    val chatDir: String? = null,
 ) {
+    /** Whether feedback from this exact checkout may be handed to the originating chat. */
+    fun canHandoffToChat(): Boolean =
+        (chatPane ?: pane) != null && (chatDir == null || dir.trimEnd('/') == chatDir.trimEnd('/'))
     /** The route's query: `dir=…&task=…&tname=…&pane=…&board=…`. */
     fun query(): String = listOfNotNull(
         "dir=" + Uri.encode(dir),
@@ -64,11 +75,16 @@ data class CodeSpot(
         taskName?.let { "tname=" + Uri.encode(it) },
         pane?.let { "pane=" + Uri.encode(it) },
         board?.let { "board=" + Uri.encode(it) },
+        if (readOnly) "ro=1" else null,
+        if (fresh) "fresh=1" else null,
+        chatMachine?.let { "chatMachine=" + Uri.encode(it) },
+        chatPane?.let { "chatPane=" + Uri.encode(it) },
+        chatDir?.let { "chatDir=" + Uri.encode(it) },
     ).joinToString("&")
 
     companion object {
         /** The query's part of a route pattern. */
-        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}"
+        const val ARGS = "dir={dir}&task={task}&tname={tname}&pane={pane}&board={board}&ro={ro}&fresh={fresh}&chatMachine={chatMachine}&chatPane={chatPane}&chatDir={chatDir}"
 
         fun of(machine: String, arg: (String) -> String?) = CodeSpot(
             machine,
@@ -77,6 +93,11 @@ data class CodeSpot(
             taskName = arg("tname")?.let(Uri::decode)?.ifEmpty { null },
             pane = arg("pane")?.let(Uri::decode)?.ifEmpty { null },
             board = arg("board")?.let(Uri::decode)?.ifEmpty { null },
+            readOnly = arg("ro") == "1",
+            fresh = arg("fresh") == "1",
+            chatMachine = arg("chatMachine")?.let(Uri::decode)?.ifEmpty { null },
+            chatPane = arg("chatPane")?.let(Uri::decode)?.ifEmpty { null },
+            chatDir = arg("chatDir")?.let(Uri::decode)?.ifEmpty { null },
         )
     }
 }
@@ -98,10 +119,10 @@ sealed interface Load<out T> {
  * was read stays on screen. What was read is kept in [cache] for the next screen that asks.
  */
 @Composable
-fun <T : Any> rememberLoad(key: String, cache: CodeCache, again: Int = 0, read: suspend () -> T): Load<T> {
-    var state by remember(key) { mutableStateOf<Load<T>>(cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
-    LaunchedEffect(key, again) {
-        if (again == 0 && state is Load.Ready) return@LaunchedEffect
+fun <T : Any> rememberLoad(key: String, cache: CodeCache, again: Int = 0, fresh: Boolean = false, read: suspend () -> T): Load<T> {
+    var state by remember(key, fresh) { mutableStateOf<Load<T>>(if (fresh) Load.Loading else cache.get<T>(key)?.let { Load.Ready(it) } ?: Load.Loading) }
+    LaunchedEffect(key, again, fresh) {
+        if (again == 0 && state is Load.Ready && !fresh) return@LaunchedEffect
         if (state !is Load.Ready) state = Load.Loading
         state = try {
             withContext(Dispatchers.IO) { read() }.also { cache.put(key, it) }.let { Load.Ready(it) }
