@@ -48,8 +48,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -67,6 +71,7 @@ import com.makefunstuff.herdr.core.board.WorkStatus
 import com.makefunstuff.herdr.core.board.WorkTab
 import com.makefunstuff.herdr.core.hc.HcMapping
 import com.makefunstuff.herdr.core.hc.HcStart
+import com.makefunstuff.herdr.core.health.HealthClient
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.push.Notify
 import com.makefunstuff.herdr.ui.agents.AgentScreen
@@ -210,6 +215,23 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
     val shown = shownSpace(spaces, choice.key)
     val push by container.push.state.collectAsStateWithLifecycle()
     val health by container.health.latest.collectAsStateWithLifecycle()
+    val owner = LocalLifecycleOwner.current
+    // Take a quick health look for every online enabled host while the drawer is shown,
+    // so the Host Health Bar chips show live load instead of "—".
+    LaunchedEffect(spaces) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                spaces.filter { it.first.online && it.first.machine.enabled }.forEach { (host, _) ->
+                    runCatching {
+                        val session = container.hosts.session(host.machine.id) ?: return@forEach
+                        val conn = session.awaitConnection()
+                        container.health.add(host.machine.id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
+                    }
+                }
+                delay(30_000)
+            }
+        }
+    }
     var held by remember { mutableStateOf<Pair<SpaceSlot, String>?>(null) }
     var selectedHostId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()

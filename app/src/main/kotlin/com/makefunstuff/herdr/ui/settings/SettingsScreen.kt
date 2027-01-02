@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,10 +41,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.delay
 import com.makefunstuff.herdr.BuildConfig
 import com.makefunstuff.herdr.Routes
+import com.makefunstuff.herdr.core.health.HealthClient
+import com.makefunstuff.herdr.core.health.HealthSample
 import com.makefunstuff.herdr.core.host.HostState
 import com.makefunstuff.herdr.core.host.HostStatus
 import com.makefunstuff.herdr.core.push.QuietHours
@@ -79,6 +86,24 @@ fun SettingsScreen(nav: NavHostController) {
     val hosts by container.hosts.hosts.collectAsStateWithLifecycle()
     val usageLatest by container.usage.latest.collectAsStateWithLifecycle()
     val pushState by container.push.state.collectAsStateWithLifecycle()
+    val health by container.health.latest.collectAsStateWithLifecycle()
+    val owner = LocalLifecycleOwner.current
+    // Take a quick health look for every online enabled host while Settings is shown,
+    // so the SSH Hosts rows show live load.
+    LaunchedEffect(hosts) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                hosts.filter { it.online && it.machine.enabled }.forEach { host ->
+                    runCatching {
+                        val session = container.hosts.session(host.machine.id) ?: return@forEach
+                        val conn = session.awaitConnection()
+                        container.health.add(host.machine.id, HealthClient { cmd, t -> conn.run(cmd, t) }.quick())
+                    }
+                }
+                delay(30_000)
+            }
+        }
+    }
     var dialog by remember { mutableStateOf<KeyDialog?>(null) }
     // The key is not the first thing to change on most visits: it rests at the foot, folded until asked for.
     var keyOpen by rememberSaveable { mutableStateOf(false) }
@@ -96,6 +121,7 @@ fun SettingsScreen(nav: NavHostController) {
             // ---- Machines & Limits (Decision Deck Scope 3) ----
             MachinesLimitsSection(
                 hosts = hosts,
+                health = health,
                 usageLatest = usageLatest,
                 usageStore = container.usage,
                 quiet = pushState.quiet,
@@ -196,6 +222,7 @@ fun SettingsScreen(nav: NavHostController) {
 @Composable
 private fun MachinesLimitsSection(
     hosts: List<HostState>,
+    health: Map<String, HealthSample>,
     usageLatest: Map<String, UsageStore.Entry>,
     usageStore: UsageStore,
     quiet: QuietHours,
@@ -228,6 +255,7 @@ private fun MachinesLimitsSection(
 
         SshHostsCard(
             hosts = hosts,
+            health = health,
             onlineCount = onlineCount,
             onMachine = onMachine,
             onReconnect = onReconnect,
@@ -358,6 +386,7 @@ private fun SegmentedLimitMeter(
 @Composable
 private fun SshHostsCard(
     hosts: List<HostState>,
+    health: Map<String, HealthSample>,
     onlineCount: Int,
     onMachine: (String) -> Unit,
     onReconnect: (String) -> Unit,
@@ -388,6 +417,7 @@ private fun SshHostsCard(
                 hosts.forEachIndexed { index, host ->
                     HostRow(
                         host = host,
+                        sample = health[host.machine.id],
                         onClick = { onMachine(host.machine.id) },
                         onReconnect = { onReconnect(host.machine.id) },
                     )
@@ -404,6 +434,7 @@ private fun SshHostsCard(
 @Composable
 private fun HostRow(
     host: HostState,
+    sample: HealthSample?,
     onClick: () -> Unit,
     onReconnect: () -> Unit,
 ) {
@@ -436,7 +467,10 @@ private fun HostRow(
                 overflow = TextOverflow.Ellipsis,
             )
             val detail = when {
-                host.online -> host.machine.target
+                host.online -> {
+                    val load = sample?.let { (it.cpuBusy ?: it.loadPercent).coerceIn(0.0, 100.0) }
+                    if (load != null) "Load ${load.toInt()}%" else host.machine.target
+                }
                 answeredAt != null -> "Last answered ${answeredAgo(now - answeredAt!!)}"
                 else -> host.status.label()
             }
