@@ -341,7 +341,7 @@ private fun SegmentedLimitMeter(
             Text(
                 UsageRules.percent(percent),
                 style = MaterialTheme.typography.labelMedium,
-                color = color,
+                color = if (UsageRules.level(percent) >= 80) color else c.muted,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

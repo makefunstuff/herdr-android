@@ -330,7 +330,9 @@ private fun LimitMeter(l: UsageLimit, now: Long, zone: ZoneId) {
             Spacer(Modifier.width(Space.s))
             Text(
                 UsageRules.percent(l.percent),
-                style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (UsageRules.level(l.percent) >= 80) color else c.muted,
+                maxLines = 1,
             )
         }
         if (reset != null) {

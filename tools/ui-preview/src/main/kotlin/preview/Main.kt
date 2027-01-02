@@ -370,6 +370,9 @@ private fun ComposeUiTest.tap(node: androidx.compose.ui.test.SemanticsNodeIntera
 
 fun ComposeUiTest.longPressText(text: String) { node(hasText(text, substring = true)).performTouchInput { longClick() }; settle() }
 
+/** Long-press the first element showing exactly [text] (no substring match). */
+fun ComposeUiTest.longPressExact(text: String) { node(hasText(text, substring = false)).performTouchInput { longClick() }; settle() }
+
 /**
  * A finger on the element whose content description starts with [label], down on the first of
  * [points], through the others, and up: each a point as a fraction (0 to 1) of the element's width

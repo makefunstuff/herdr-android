@@ -483,7 +483,7 @@ private fun MachineLimitMeter(label: String, limit: com.makefunstuff.herdr.core.
             Text(
                 com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent),
                 style = MaterialTheme.typography.labelMedium,
-                color = color,
+                color = if (com.makefunstuff.herdr.core.usage.UsageRules.level(limit.percent) >= 80) color else c.muted,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
