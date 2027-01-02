@@ -203,6 +203,7 @@ fun shownSpace(spaces: List<Pair<HostState, List<SpaceSlot>>>, chosen: String?):
 fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val c = Herdr.colors
     val container = LocalContainer.current
+    val panes = com.makefunstuff.herdr.LocalPanes.current
     val spaces = rememberSpaces()
     val workBoards = rememberWorkBoards()
     val choice = LocalSpaceChoice.current
@@ -298,7 +299,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                     BlockedHeroCard(
                         slot = slot, agent = agent, machineLabel = host.machine.label,
                         off = push.rules.notifyOf(slot.key) == Notify.Off,
-                        onClick = { go(Routes.agent(host.machine.id, agent.paneId)) },
+                        onClick = { onClose(); panes.openAgent(nav, host.machine.id, agent, host.onShepherdr) },
                         onHold = { held = slot to host.machine.label },
                     )
                 }
@@ -316,7 +317,7 @@ fun SpacesDrawer(nav: NavController, onPick: (SpaceSlot) -> Unit, onClose: () ->
                     WorkingAgentGrid(
                         working = working,
                         isOff = { slot -> push.rules.notifyOf(slot.key) == Notify.Off },
-                        onPick = { (host, _, agent) -> go(Routes.agent(host.machine.id, agent.paneId)) },
+                        onPick = { (host, _, agent) -> onClose(); panes.openAgent(nav, host.machine.id, agent, host.onShepherdr) },
                         onHold = { (host, slot, _) -> held = slot to host.machine.label },
                     )
                 }
