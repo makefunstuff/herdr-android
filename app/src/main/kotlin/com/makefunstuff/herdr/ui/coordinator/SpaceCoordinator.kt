@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -768,6 +769,7 @@ private fun Words(
 ) {
     val c = Herdr.colors
     val mine = w.you
+    val bubbleText = if (mine) (if (c.dark) c.text else c.card) else c.text
     val split = remember(w.text, mine) { if (mine) Images.split(w.text) else Images.Split(emptyList(), w.text) }
     val quote = V2ReplyQuote(id = w.id, who = if (mine) "you" else "agent", text = w.text.take(120))
     Row(
@@ -789,7 +791,7 @@ private fun Words(
             }
             Surface(
                 color = if (mine) (if (c.dark) c.hover else c.strong) else Color.Transparent,
-                contentColor = if (mine) (if (c.dark) c.text else c.card) else c.text,
+                contentColor = bubbleText,
                 shape = if (mine) RoundedCornerShape(
                     topStart = Radius.l, topEnd = Radius.l,
                     bottomStart = Radius.l, bottomEnd = 6.dp,
@@ -806,7 +808,11 @@ private fun Words(
             ) {
                 Column(Modifier.padding(horizontal = if (mine) Space.l else Space.xs, vertical = if (mine) Space.m else Space.xs)) {
                     if (split.paths.isNotEmpty()) MessageImages(split.paths, Modifier.padding(bottom = if (split.text.isEmpty()) 0.dp else Space.s))
-                    if (split.text.isNotEmpty()) MarkdownText(split.text, style = MaterialTheme.typography.bodyLarge)
+                    if (split.text.isNotEmpty()) {
+                        if (mine) SelectionContainer {
+                            Text(split.text, style = MaterialTheme.typography.bodyLarge, color = bubbleText)
+                        } else MarkdownText(split.text, style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
             ReactionPills(w, reactions, Modifier.padding(top = Space.xs, start = Space.xs, end = Space.xs))

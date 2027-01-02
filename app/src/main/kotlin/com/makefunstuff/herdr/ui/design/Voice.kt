@@ -88,8 +88,8 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
     val pill = RoundedCornerShape(Radius.pill)
     val labelStyle = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
-    // Size the labeled pill for its longest state, so recording words never truncate and the
-    // layout cannot move under a holding finger.
+    // Size the labeled pill for its longest state at normal scale. Incoming constraints clamp it
+    // at large font scales without moving the pill under a holding finger.
     val labeledWidth = remember(label, density, measurer, labelStyle) {
         if (label == null) 0.dp else {
             val textWidth = listOf(label, "Let go to cancel", "Slide to cancel", "Tap to send")
@@ -153,7 +153,13 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
         if (label != null) {
             // Labeled: the measured pill keeps its width in every state. The tile swaps between
             // the mic and the same haloed recording circle as the unlabeled mic.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = Space.s)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp)
+                    .background(if (rec == null) c.hover else c.red.copy(alpha = 0.12f), pill)
+                    .hairline(pill, if (rec == null) c.line else c.red)
+                    .padding(horizontal = Space.s),
+            ) {
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     if (rec != null) {
                         Box(Modifier.size(halo).background(c.red.copy(alpha = 0.22f), pill))
@@ -162,7 +168,7 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                             else Box(Modifier.size(10.dp).background(c.ground, RectangleShape))
                         }
                     } else {
-                        Box(Modifier.size(36.dp).background(c.hover, pill), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                             Icon(HerdrIcons.Mic, null, tint = if (enabled) c.muted else c.off, modifier = Modifier.size(20.dp))
                         }
                     }
@@ -172,7 +178,9 @@ fun ComposerMic(recorder: VoiceRecorder, state: VoiceRecorder.State, enabled: Bo
                     labelText.orEmpty(),
                     style = labelStyle,
                     color = if (rec?.cancelling == true) c.red else if (enabled) c.text else c.off,
-                    maxLines = 1,
+                    // At large font scales the cancel instruction wraps instead of losing its
+                    // meaning to an ellipsis; normal-scale labels still stay on one line.
+                    maxLines = if (rec?.cancelling == true || rec?.held == true) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )

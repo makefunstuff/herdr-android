@@ -116,6 +116,19 @@ private fun SceneData.chatParity(between: Int = 0) {
     v2.chats = v2.chats + (key to JsonObject(c + ("messages" to JsonArray(msgs + talk + reply))))
 }
 
+/** A user bubble with Markdown that must remain readable on the light bubble's dark ground. */
+private fun SceneData.chatBubbleContrast() {
+    shepherdr()
+    val v2 = host(DEVBOX).shepherdr!!
+    val key = DemoV2.chat(DemoV2.APP)
+    val c = v2.chats.getValue(key)
+    val message = obj(
+        "id" to "contrast-you", "who" to "you", "at" to 9,
+        "text" to "**Bold** [link](https://example.com) `code`\n\n- item\n\n> quote",
+    )
+    v2.chats = v2.chats + (key to JsonObject(c + ("messages" to JsonArray(c.getValue("messages").jsonArray.toList() + message))))
+}
+
 /** An Assistant's chat whose log Shepherdr can't find on its machine: its notice, and the news lines it still has. */
 private fun SceneData.chatNotFound() {
     shepherdr()
@@ -729,6 +742,12 @@ PATCH
     Scene("session-diff-voice-cancel", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = {
         tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f, -2.5f to 0.6f)
     }),
+    // Large-font regression shots: Send stays visible beside the labeled mic, and the header's
+    // title keeps its space when the status word is also enlarged.
+    Scene("session-diff-voice-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = { tapExact("Diff") }),
+    Scene("session-diff-voice-held-large", route = Routes.agent(DEVBOX, API_AGENT), widthDp = 360, fontScale = 2f, setup = { replies() }, actions = {
+        tapExact("Diff"); hold("Hold to steer", 0.5f to 0.5f)
+    }),
     // One tap on a steering chip puts its words in the steering box (never into the agent's menu).
     Scene("session-diff-steer-chip", route = Routes.agent(DEVBOX, API_AGENT), setup = { replies() }, actions = { tapExact("Diff"); tapExact("continue") }),
     // Regression taps on the blocked Diff card: "No, tell it…" folds the card to its bar and
@@ -997,6 +1016,8 @@ PATCH
     // 3.1's chat conveniences: reactions and a reply's line, a held message's bar, a reaction given, a reply's line
     // pressed (it goes to what it answers, lit), and Find in chat with its count and lit matches.
     Scene("coordinator-v2-reactions", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }),
+    Scene("coordinator-v2-large", route = Routes.coordinator(DEVBOX, DemoV2.APP), widthDp = 360, fontScale = 2f, setup = { chatParity() }),
+    Scene("coordinator-v2-bubble-contrast", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatBubbleContrast() }),
     Scene("coordinator-v2-hold", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }, actions = { settle(); longPressText("The card stays put now") }),
     Scene("coordinator-v2-reacted", route = Routes.coordinator(DEVBOX, DemoV2.APP), setup = { chatParity() }, actions = {
         settle(); longPressText("The card stays put now"); tapLabel("React ✅"); waitForRead(4)
@@ -1041,6 +1062,7 @@ PATCH
     Scene("board-v2", route = Routes.board(DEVBOX), setup = { v2() }),
     Scene("board-v2-tall", route = Routes.board(DEVBOX), heightDp = 1700, setup = { v2() }, actions = { tapText("Done · 2") }),
     Scene("task-v2-asks", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }),
+    Scene("task-v2-large", route = Routes.board(DEVBOX, "AND-21"), widthDp = 360, fontScale = 2f, setup = { v2() }),
     Scene("task-v2-answered", route = Routes.board(DEVBOX, "AND-21"), setup = { v2() }, actions = { tapText("Seen 2 min ago") }),
     Scene("task-v2-multi", route = Routes.board(DEVBOX, "AND-24"), setup = { v2() }, actions = { tapText("Key bar"); tapText("Alert rules") }),
     Scene("task-v2-ready", route = Routes.board(DEVBOX, "AND-20"), setup = { v2() }),

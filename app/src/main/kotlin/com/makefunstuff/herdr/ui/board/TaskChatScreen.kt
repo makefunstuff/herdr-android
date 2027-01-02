@@ -565,14 +565,14 @@ private fun DetailPanel(title: String, onBack: () -> Unit, content: @Composable 
 @Composable
 private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: () -> Unit, onPr: () -> Unit) {
     val c = Herdr.colors
+    val prNumber = prNumberOf(t.pr)
     val line = if (t.status == WorkStatus.Ready) d?.facts?.let(::factsLine).orEmpty().ifEmpty { t.line } else t.line
     Column(Modifier.fillMaxWidth().background(c.panel)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = Space.screen, end = Space.screen, top = Space.xs, bottom = Space.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            prNumberOf(t.pr)?.let { n ->
-                Spacer(Modifier.width(Space.s))
+            prNumber?.let { n ->
                 Row(
                     Modifier.heightIn(min = 48.dp).clip(HerdrShapes.Pill).clickable(role = Role.Button, onClickLabel = "Open the pull request", onClick = onPr)
                         .padding(horizontal = Space.xs),
@@ -584,7 +584,7 @@ private fun TaskStrip(t: WorkTask, d: WorkTaskDetails?, busy: String?, onMerge: 
             }
             Text(
                 line, style = MaterialTheme.typography.labelMedium, color = c.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(start = Space.s),
+                modifier = Modifier.weight(1f).padding(start = if (prNumber != null) Space.s else 0.dp),
             )
             if (t.status == WorkStatus.Ready) PrimaryButton(onClick = onMerge, enabled = busy == null, modifier = Modifier.padding(start = Space.s)) {
                 Icon(HerdrIcons.GitMerge, null, Modifier.size(18.dp))

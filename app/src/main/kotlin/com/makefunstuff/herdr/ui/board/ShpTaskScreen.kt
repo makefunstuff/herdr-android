@@ -321,7 +321,7 @@ private fun ShpStrip(t: WorkTask, busy: String?, onMerge: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The status itself is in the header's dot and word, shown once.
-            Column(Modifier.weight(1f).padding(start = Space.s)) {
+            Column(Modifier.weight(1f)) {
                 if (t.line.isNotEmpty()) Text(t.line, style = MaterialTheme.typography.bodyMedium, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (p != null || t.left != null) Row(verticalAlignment = Alignment.CenterVertically) {
                     if (p != null) Progress(p, t.status.color(), Modifier.width(72.dp))

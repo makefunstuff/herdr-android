@@ -331,13 +331,10 @@ fun ChatComposer(
                     if (dictation != null && dictating) DictationInfo(dictation, dictState)
                     else if (voice != null && hearing) {
                         RecordingInfo(voice, voiceState, showHint = voiceLabel == null)
-                        // The labeled mic carries the state text itself; use the remaining space
-                        // between the timer and that pill instead of a second, truncated hint.
-                        if (voiceLabel != null) Spacer(Modifier.weight(1f))
                     }
                     else {
                         leading?.invoke(this)
-                        Spacer(Modifier.weight(1f))
+                        if (voice == null || voiceLabel == null) Spacer(Modifier.weight(1f))
                     }
                     if (status != null && !hearing) {
                         Text(
@@ -352,7 +349,17 @@ fun ChatComposer(
                     // While it hears, the row is the recording's (its time and what letting go does).
                     if (!hearing) trailing?.invoke(this)
                     // Always in this place, so a finger holding it through every state keeps it.
-                    if (voice != null && !dictating) ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
+                    if (voice != null && !dictating) {
+                        if (voiceLabel != null) {
+                            // The labeled pill yields to the fixed recording info and Send action at
+                            // large font scales; its own width then clamps and ellipsizes.
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                                ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
+                            }
+                        } else {
+                            ComposerMic(voice, voiceState, enabled = enabled, talks = dictation != null, label = voiceLabel)
+                        }
+                    }
                     when {
                         dictState is Dictation.State.Writing -> ComposerAction(ComposerActionKind.Writing, "Writing it down…", enabled = false, onClick = {})
                         dictating -> ComposerAction(ComposerActionKind.Done, "Done: put it in the box", enabled = true, onClick = ::send)

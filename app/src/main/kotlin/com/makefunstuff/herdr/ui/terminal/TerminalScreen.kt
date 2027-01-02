@@ -553,7 +553,7 @@ fun TerminalScreen(nav: NavController, machineId: String, paneId: String) {
                         v.keepScreenOn = bar.keepScreenOn
                         if (kotlin.math.abs(v.fontSizeSp - sizes.terminal) > 0.01f) v.setFontSizeSp(sizes.terminal)
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(Space.xs),
                 )
                 // What classic herdr's version says about a pane that won't draw; herdr-core's terminals have none of it.
                 val herdr = state.herdr?.takeIf { core == null }

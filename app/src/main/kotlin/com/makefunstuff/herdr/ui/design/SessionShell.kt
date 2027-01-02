@@ -153,7 +153,7 @@ fun SessionHeader(
             Spacer(Modifier.width(Space.s))
         }
         Column(
-            Modifier.weight(1f).then(
+            Modifier.weight(1f).heightIn(min = 48.dp).then(
                 if (onTitle != null) Modifier.combinedClickable(
                     onClickLabel = titleAction, onClick = onTitle,
                     onLongClick = change?.let { { it.open() } },
@@ -164,9 +164,10 @@ fun SessionHeader(
                     onLongClick("Change this screen") { change.open(); true }
                 } else Modifier,
             ),
+            verticalArrangement = Arrangement.Center,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Decorative: the visible status word beside the title is the announcement.
+                // Decorative: the visible status word below the title is the announcement.
                 Box(Modifier.size(7.dp).background(statusColor, RoundedCornerShape(Radius.pill)))
                 Spacer(Modifier.width(7.dp))
                 Text(
@@ -175,30 +176,37 @@ fun SessionHeader(
                     color = c.strong,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    // The status word stays visible beside it, so the title yields first.
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
-                // The status is a word as well as a colour, never colour alone.
-                if (statusWord != null) {
-                    Spacer(Modifier.width(Space.xs))
-                    Text(
-                        statusWord,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = c.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            // Keep the status out of the title's row: at large font scales it must not starve
+            // the title when the header also has back, action and overflow buttons.
+            if (statusWord != null || subtitle != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(start = 14.dp),
-                )
+                ) {
+                    if (statusWord != null) {
+                        Text(
+                            statusWord,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (subtitle != null) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = c.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(start = if (statusWord != null) Space.xs else 0.dp),
+                        )
+                    }
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, content = actions)
