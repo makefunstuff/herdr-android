@@ -185,7 +185,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     // Key on the listening boolean, not the full state (which changes every tick).
     LaunchedEffect(dictation, listening) {
         if (listening) {
-            while (dictation.state?.value is Dictation.State.Listening) {
+            while (dictation.state.value is Dictation.State.Listening) {
                 dictation.tick()
                 kotlinx.coroutines.delay(150)
             }
@@ -211,10 +211,15 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     // Fully locked: also while dictating, for the CTA, brief field, chips, and mode pills.
     val fullyLocked = locked || dictating
 
-    fun askCoordinator(s: HostSession, m: String, words: String, body: String, to: WorkSpace) {
+    fun askCoordinator(s: HostSession, m: String, words: String, to: WorkSpace) {
         val (title, desc) = StartWork.task(words)
         // When startNow is on, ask the coordinator to start the worktree right away.
-        val brief = if (startNow) "$body\n\nStart the worktree now — begin working on this task immediately." else body
+        // Use desc (from StartWork.task) as the body, with tray images prepended if any.
+        val base = tray?.message(desc) ?: desc
+        val brief = listOfNotNull(
+            base.takeIf { it.isNotBlank() },
+            "Start the worktree now — begin working on this task immediately.".takeIf { startNow },
+        ).joinToString("\n\n")
         val pictures = tray?.images.orEmpty()
         busy = true
         scope.launch {
@@ -295,7 +300,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         val wordsTrimmed = words.trim()
         val body = tray?.message(wordsTrimmed) ?: wordsTrimmed
         if (body.isBlank()) return
-        if (v2) askCoordinator(s, m, wordsTrimmed, body, space ?: return)
+        if (v2) askCoordinator(s, m, wordsTrimmed, space ?: return)
         else if (shpBoard) {
             context.toast("simple-herdr-projects boards can't be dispatched from here. Use the board directly.")
         }
@@ -416,9 +421,9 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             }
             // Attached screenshot thumbnails with remove controls.
             tray?.let { ComposerTray(it) }
-            // Dictation error notice.
+            // Dictation error notice (dismissible).
             dictError?.let { err ->
-                Notice(err, icon = HerdrIcons.CircleAlert, color = c.red)
+                com.makefunstuff.herdr.ui.design.DictationNotice(err, dictation::dismiss)
             }
             // Upload in progress notice.
             if (uploading) {
@@ -489,7 +494,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     val options = listOf("Auto") + list
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                         options.forEach { k ->
-                            val isSelected = if (k == "Auto") effectiveKind == "Auto" || effectiveKind == null else effectiveKind == k
+                            val isSelected = if (k == "Auto") effectiveKind == "Auto" || effectiveKind == null || effectiveKind !in list else effectiveKind == k
                             HerdrChip(
                                 selected = isSelected,
                                 onClick = { if (!fullyLocked) kind = if (k == "Auto") "Auto" else k },

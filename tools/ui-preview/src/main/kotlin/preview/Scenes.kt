@@ -977,13 +977,13 @@ PATCH
         actions = { tapExact("Agent now"); settle(); tapLabel("Dictate") },
     ),
     Scene(
-        "spaces-filter", route = Routes.CHAT, setup = { real() },
-        actions = { settle(); tapLabel("Spaces"); settle(); tapText("devbox"); settle(); tapText("devbox") },
+        "spaces-filter", route = Routes.CHAT, setup = { home() },
+        actions = { settle(); tapLabel("Spaces"); settle(); tapText("gpu-box"); settle() },
     ),
     Scene(
         "start-runner", route = Routes.start(DEVBOX, "Run the flaky upload test"),
         setup = { home() },
-        actions = { tapExact("Agent now"); settle() },
+        actions = { tapExact("Agent now"); settle(); tapExact("codex"); settle() },
     ),
 
     // On Shepherdr 3 each space has its own Assistant: herdr-android's chat with its tasks' news lines, a task's plan

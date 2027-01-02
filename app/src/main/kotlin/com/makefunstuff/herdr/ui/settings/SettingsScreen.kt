@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -335,6 +336,7 @@ private fun SegmentedLimitMeter(
                 color = c.text,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 UsageRules.percent(percent),
@@ -418,7 +420,7 @@ private fun HostRow(
         is HostStatus.Attention -> c.red
         HostStatus.Stopped -> c.off
     }
-    val now = System.currentTimeMillis()
+    val now = container.clock()
 
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick)
@@ -432,6 +434,7 @@ private fun HostRow(
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (host.online) c.strong else c.muted,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             val detail = when {
                 host.online -> host.machine.target
@@ -443,6 +446,7 @@ private fun HostRow(
                 style = MaterialTheme.typography.labelMedium,
                 color = c.muted,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (!host.online && host.machine.enabled) {

@@ -532,7 +532,7 @@ private fun SpaceRow(
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         if (off) {
-            Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(14.dp))
+            Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(Space.s))
         }
         val program = slot.lead?.let { it.agent ?: it.displayName }
@@ -599,7 +599,7 @@ private fun BlockedHeroCard(
                 }
                 if (off) {
                     Spacer(Modifier.width(Space.xs))
-                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(14.dp))
+                    Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(14.dp))
                 }
             }
             Spacer(Modifier.height(Space.xxs))
@@ -672,7 +672,7 @@ private fun WorkingAgentTile(
                 )
                 if (off) {
                     Spacer(Modifier.width(Space.xxs))
-                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(12.dp))
+                    Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(12.dp))
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -757,7 +757,7 @@ private fun SummaryTile(
                 Text(label, style = MaterialTheme.typography.labelSmall, color = color)
                 if (off) {
                     Spacer(Modifier.width(Space.xxs))
-                    Icon(HerdrIcons.BellOff, null, tint = c.muted, modifier = Modifier.size(12.dp))
+                    Icon(HerdrIcons.BellOff, contentDescription = "Notifications off", tint = c.muted, modifier = Modifier.size(12.dp))
                 }
             }
             Spacer(Modifier.weight(1f))

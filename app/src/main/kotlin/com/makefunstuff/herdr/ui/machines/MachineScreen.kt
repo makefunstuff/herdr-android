@@ -478,6 +478,7 @@ private fun MachineLimitMeter(label: String, limit: com.makefunstuff.herdr.core.
                 color = c.text,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 com.makefunstuff.herdr.core.usage.UsageRules.percent(limit.percent),
