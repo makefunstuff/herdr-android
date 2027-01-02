@@ -384,6 +384,7 @@ internal fun SpaceCoordinator(nav: NavController, machineId: String, session: Ho
                 onTitle = { nav.navigate(Routes.machine(machineId)) },
                 titleAction = "Open ${state.machine.label}'s spaces",
                 onMore = { chatMenu = true },
+                moreLabel = "Chat actions",
                 actions = {
                     pilot.shown?.let { p -> AutopilotBarSwitch(p.on, enabled = state.online && board != null, onFlip = pilot.flip) }
                     assistantTerminal?.let { pane ->

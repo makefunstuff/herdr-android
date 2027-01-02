@@ -113,6 +113,7 @@ fun SessionHeader(
     onTitle: (() -> Unit)? = null,
     titleAction: String = "Open",
     onMore: (() -> Unit)? = null,
+    moreLabel: String = "More",
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -201,7 +202,7 @@ fun SessionHeader(
             }
         }
         if (onMore != null) {
-            BarIcon(HerdrIcons.Ellipsis, "More", onMore)
+            BarIcon(HerdrIcons.Ellipsis, moreLabel, onMore)
         }
         if (more != null) {
             Row(verticalAlignment = Alignment.CenterVertically, content = more)

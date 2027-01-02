@@ -337,6 +337,7 @@ internal fun TaskChatScreen(
                         onTitle = if (t.space.isNotEmpty()) ({ panes.open(nav, Routes.coordinator(machineId, t.space)) }) else null,
                         titleAction = "Open ${space.ifEmpty { "its space" }}'s Assistant",
                         onMore = { sheet = TaskSheet.Menu },
+                        moreLabel = "Details and more",
                     ) {
                         if (t.chat.isNotEmpty() && t.status != WorkStatus.Done) BarIcon(
                             HerdrIcons.Phone, if (callHere && call.on) "End the call" else "Call ${t.name}",

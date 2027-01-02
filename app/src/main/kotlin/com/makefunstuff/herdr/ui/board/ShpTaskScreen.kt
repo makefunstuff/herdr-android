@@ -183,6 +183,7 @@ internal fun ShpTaskScreen(
                     onBack = onBack,
                     backLabel = "Back to the board",
                     onMore = { sheet = ShpSheet.Menu },
+                    moreLabel = "Details and more",
                 )
             },
         ) { padding ->
