@@ -1,14 +1,17 @@
 package com.makefunstuff.herdr.ui.agents
 
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -37,6 +40,7 @@ import com.makefunstuff.herdr.core.code.Syntax
 import com.makefunstuff.herdr.ui.code.AddedRemoved
 import com.makefunstuff.herdr.ui.code.CodeRow
 import com.makefunstuff.herdr.ui.code.highlight
+import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.theme.CodeStyle
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
@@ -48,8 +52,9 @@ private const val FOLDED_LINES = 12
 private val DiffStyle = CodeStyle.copy(fontSize = 12.sp, lineHeight = 18.sp)
 
 /**
- * An edit as the chat shows it opened: the file, then its removed and added lines on red and green,
- * wrapped to the phone's width and coloured as code. A long one shows its first lines until "Show all".
+ * An edit as the Decision Deck's diff container: a rounded card with a file header (the path and
+ * a `+N -M` badge), then its removed and added lines on their state tints, wrapped to the phone's
+ * width and coloured as code. A long one shows its first lines until "Show all".
  */
 @Composable
 fun EditDiff(diff: FileDiff, key: String, modifier: Modifier = Modifier) {
@@ -61,18 +66,20 @@ fun EditDiff(diff: FileDiff, key: String, modifier: Modifier = Modifier) {
     val long = count > FOLDED_LINES + 3
     var all by rememberSaveable(key) { mutableStateOf(false) }
     val shown = if (all || !long) rows else rows.take(rows.indexOfNth(FOLDED_LINES) { it.kind != CodeRow.Kind.Hunk } + 1)
-    val shape = RectangleShape
-    Column(modifier.fillMaxWidth().clip(shape).background(c.panel).border(1.dp, c.line, shape)) {
-        Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.m, top = Space.s, bottom = Space.xs), verticalAlignment = Alignment.Top) {
+    val cardShape = RoundedCornerShape(Radius.l)
+    Column(modifier.fillMaxWidth().clip(cardShape).background(c.panel).hairline(cardShape, c.line)) {
+        // The file header: the path on the left, the +N -M badge on the right.
+        Row(Modifier.fillMaxWidth().padding(start = Space.m, end = Space.m, top = Space.s, bottom = Space.xs), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(ChatTurns.homePath(diff.path), style = DiffStyle, color = c.text)
+                Text(ChatTurns.homePath(diff.path), style = DiffStyle, color = c.strong)
                 changeWord(diff)?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = c.muted) }
             }
             Spacer(Modifier.width(Space.s))
-            AddedRemoved(diff.added, diff.removed, Modifier.padding(top = 1.dp))
+            AddedRemoved(diff.added, diff.removed)
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
         if (shown.isNotEmpty()) SelectionContainer {
-            Column(Modifier.fillMaxWidth().padding(bottom = if (long) 0.dp else Space.xs)) {
+            Column(Modifier.fillMaxWidth().padding(vertical = Space.xs)) {
                 shown.forEach { DiffRow(it, language) }
             }
         }

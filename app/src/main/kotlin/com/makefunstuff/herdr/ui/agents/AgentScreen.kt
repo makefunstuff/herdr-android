@@ -89,6 +89,9 @@ import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.ComposerIconButton
+import com.makefunstuff.herdr.ui.design.SessionHeader
+import com.makefunstuff.herdr.ui.design.SessionMode
+import com.makefunstuff.herdr.ui.design.SessionModeBar
 import com.makefunstuff.herdr.ui.common.rememberAttacher
 import com.makefunstuff.herdr.ui.images.AttachMenu
 import com.makefunstuff.herdr.ui.images.ChatImages
@@ -541,17 +544,30 @@ fun AgentScreen(nav: NavController, machineId: String, paneId: String) {
     // The quick replies, when on: for an empty box, while the agent isn't asking something.
     val chips = replies.on && replies.shown.isNotEmpty() && agent != null && draft.isEmpty() && tray.isEmpty && status != AgentStatus.Blocked && !typing
     val guardState by container.guard.state.collectAsStateWithLifecycle()
+    // The session's mode: Chat, Diff, Steps or Term, switched from the mode bar under the header.
+    var sessionMode by rememberSaveable(machineId, paneId) { mutableStateOf(SessionMode.Chat) }
     Scaffold(
         containerColor = Herdr.colors.ground,
         topBar = {
-            if (!typing) HerdrTopBar(
-                heading,
-                subtitle = contextLine.ifEmpty { null },
-                onBack = if (inBubble) null else ({ nav.popBackStack() }),
-                onTitle = openPlace, titleAction = placeAction,
-            ) {
-                QuietButton(onClick = { nav.navigate(Routes.terminal(machineId, paneId)) }) { Text("Terminal") }
-                BarIcon(HerdrIcons.Ellipsis, "More", { menu = true })
+            if (!typing) Column {
+                SessionHeader(
+                    title = heading,
+                    subtitle = contextLine.ifEmpty { null },
+                    statusColor = status.color(),
+                    onBack = if (inBubble) null else ({ nav.popBackStack() }),
+                    onFleet = if (inBubble) null else ({ nav.navigate(Routes.TASKS) }),
+                )
+                SessionModeBar(
+                    selected = sessionMode,
+                    onSelect = { mode ->
+                        sessionMode = mode
+                        when (mode) {
+                            SessionMode.Term -> nav.navigate(Routes.terminal(machineId, paneId))
+                            else -> {}
+                        }
+                    },
+                    modifier = Modifier.padding(bottom = Space.s),
+                )
             }
         },
     ) { padding ->

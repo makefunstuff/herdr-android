@@ -1,6 +1,7 @@
 package com.makefunstuff.herdr.ui.agents
 
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 import com.makefunstuff.herdr.ui.theme.Mono
 import com.makefunstuff.herdr.core.chat.VoiceNote
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -74,9 +76,12 @@ import com.makefunstuff.herdr.ui.design.BubbleShape
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.KeyChip
 import com.makefunstuff.herdr.ui.design.QuietButton
+import com.makefunstuff.herdr.ui.design.hairline
 import com.makefunstuff.herdr.ui.theme.Herdr
 import com.makefunstuff.herdr.ui.theme.Radius
 import com.makefunstuff.herdr.ui.theme.Space
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
 /** What the chat list shows: transcript items cut into turns, each turn's work folded under one header. */
 sealed interface ChatRow {
@@ -333,11 +338,16 @@ private fun UserBubble(item: ChatItem.User, pending: Boolean) {
     val text = remember(item.text, item.images) { if (item.images > 0) SentMatch.withoutMarks(split.text) else split.text }
     val long = text.length > 600 || text.count { it == '\n' } > 12
     Row(Modifier.fillMaxWidth().padding(start = 48.dp), horizontalArrangement = Arrangement.End) {
-        // Your turn: a neutral raised card (`.chat-turn-user`), never a wall of colour.
+        // Your turn: a warm elevated surface with asymmetric corners (18dp top, 6dp bottom-right),
+        // as the Decision Deck's chat prototype.
+        val bubbleShape = RoundedCornerShape(
+            topStart = Radius.l, topEnd = Radius.l,
+            bottomStart = Radius.l, bottomEnd = Radius.s,
+        )
         Surface(
-            color = Herdr.colors.card,
+            color = Herdr.colors.hover,
             contentColor = Herdr.colors.text,
-            shape = BubbleShape,
+            shape = bubbleShape,
             border = if (Herdr.colors.bubbleBorder.alpha > 0f) androidx.compose.foundation.BorderStroke(1.dp, Herdr.colors.bubbleBorder) else null,
             modifier = Modifier.alpha(if (pending) 0.6f else 1f).animateContentSize(),
         ) {
@@ -387,29 +397,61 @@ private fun NoticeLine(text: String) {
 }
 
 /**
- * A run of tool calls as the web UI's work block: quiet one-line rows on the prose edge (state,
- * verb, object), no card; a hairline under the run. Long runs show only their last few until opened.
+ * A run of tool calls as a rounded card with a header pill showing `● N steps · summary`, then the
+ * step rows inside. The header can fold the rows away to keep the chat prose calm.
  */
 @Composable
 private fun ToolGroup(tools: List<ChatItem.Tool>, lines: Map<String, ToolLine>) {
-    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(false) }
-    val hidden = if (showAll || tools.size <= 4) 0 else tools.size - 3
-    val line = Herdr.colors.line
-    Column(
-        Modifier.fillMaxWidth().animateContentSize().drawBehind {
-            drawLine(line, androidx.compose.ui.geometry.Offset(0f, size.height - 0.5f), androidx.compose.ui.geometry.Offset(size.width, size.height - 0.5f), 1.dp.toPx())
-        }.padding(bottom = Space.xs),
-    ) {
-        if (hidden > 0) {
+    var showAll by rememberSaveable(tools.first().id) { mutableStateOf(true) }
+    val c = Herdr.colors
+    val pillShape = RoundedCornerShape(Radius.pill)
+    val cardShape = RoundedCornerShape(Radius.m)
+    val firstTool = tools.first()
+    val summary = lines[firstTool.id]?.text
+        ?: firstTool.summary.lineSequence().firstOrNull().orEmpty()
+    val stepWord = if (tools.size == 1) "1 step" else "${tools.size} steps"
+    Column(Modifier.fillMaxWidth().animateContentSize()) {
+        // The header pill: a status dot, the step count and summary, and a chevron.
+        Row(
+            Modifier.clip(pillShape)
+                .background(c.card)
+                .hairline(pillShape, c.line)
+                .clickable { showAll = !showAll }
+                .padding(horizontal = Space.m, vertical = Space.s)
+                .semantics { contentDescription = "$stepWord: $summary" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val stateColor = when {
+                tools.any { it.state == ToolState.Failed } -> c.red
+                tools.any { it.state == ToolState.Running } -> c.working
+                else -> c.done
+            }
+            Box(Modifier.size(7.dp).background(stateColor, RoundedCornerShape(Radius.pill)))
+            Spacer(Modifier.width(Space.s))
             Text(
-                "▸ $hidden earlier actions",
-                style = MaterialTheme.typography.labelLarge,
-                color = Herdr.colors.muted,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RectangleShape).clickable { showAll = true }
-                    .padding(horizontal = Space.xs, vertical = Space.s),
+                "$stepWord · ${summary.take(40)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(Space.xs))
+            Icon(
+                if (showAll) HerdrIcons.ChevronUp else HerdrIcons.ChevronDown,
+                null, Modifier.size(14.dp), tint = c.muted,
             )
         }
-        tools.drop(hidden).forEach { ToolRow(it, lines[it.id]) }
+        if (showAll) {
+            Spacer(Modifier.height(Space.xs))
+            // The step rows inside a rounded card.
+            Column(
+                Modifier.fillMaxWidth().clip(cardShape).background(c.panel).hairline(cardShape, c.line)
+                    .padding(vertical = Space.xs),
+            ) {
+                tools.forEach { tool -> ToolRow(tool, lines[tool.id]) }
+            }
+        }
     }
 }
 

@@ -78,12 +78,10 @@ sealed interface PromptPress {
 
 /**
  * The question a blocked agent is asking, docked over the composer so it can't scroll away, as the
- * web UI's prompt card (`--bg-elevated`, a strong hairline, `--radius-xl`, its title the card's one
- * red) made for thumbs: the choices are buttons, Yes first and filled; a permanent "always" carries
- * the fingerprint when that asks; "No, tell it…" opens the reply; the agent's footer hints are real
- * Amend (Tab) and Cancel (Esc) buttons. A tag says what kind of action it is. A question of its own
- * (Claude's form) lists its options with their descriptions, boxes to tick and Submit for a multiple
- * choice, and chips for the steps of a form of several questions.
+ * Decision Deck's prompt card: a rounded card framed in the blocked red, with a `WAITING · TAG` mono
+ * label at the top, an inset mono command box, and the choices as thumb buttons — the primary
+ * vermilion action, an `Always` beside it, and `Deny`. An `Inspect diff ›` link deep-links to the
+ * diff view when there is one.
  *
  * The question and its details scroll inside the card when it is taller than the room it gets; the
  * buttons stay. [answering] holds the buttons while an answer is on its way.
@@ -96,29 +94,47 @@ fun PromptCard(
     alwaysGuarded: Boolean,
     onPress: (PromptPress) -> Unit,
     modifier: Modifier = Modifier,
+    onInspectDiff: (() -> Unit)? = null,
 ) {
     val c = Herdr.colors
-    val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
+    val shape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.l)
     Surface(
         color = c.card,
         // Framed in the blocked red: the chat's status line over it already says it needs you.
-        border = BorderStroke(1.dp, c.red),
+        border = BorderStroke(1.dp, c.red.copy(alpha = 0.5f)),
         shape = shape,
         modifier = modifier.fillMaxWidth().animateContentSize(),
     ) {
         Column(Modifier.padding(Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             val tag = remember(prompt) { prompt?.let { PromptTag.of(it) } }
-            if (answering || tag != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                if (answering) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.muted)
-                else if (tag != null) {
-                    Pill(
-                        tag.text,
+            // The WAITING · TAG header row, with the Inspect diff link on the right.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (answering) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = c.muted)
+                } else if (tag != null) {
+                    Text(
+                        "WAITING · ${tag.text.uppercase()}",
+                        style = MaterialTheme.typography.labelSmall,
                         color = when (tag.risk) {
                             PromptTag.Risk.Danger -> c.red
                             PromptTag.Risk.Caution -> c.notice
-                            PromptTag.Risk.Plain -> null
+                            PromptTag.Risk.Plain -> c.accent
                         },
+                    )
+                } else {
+                    Text(
+                        "WAITING",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = c.red,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (onInspectDiff != null) {
+                    Text(
+                        "Inspect diff ›",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = c.accent,
+                        modifier = Modifier.clickable { onInspectDiff() },
                     )
                 }
             }
@@ -127,7 +143,7 @@ fun PromptCard(
                 return@Column
             }
             if (prompt.steps.isNotEmpty()) Steps(prompt.steps)
-            // The words give way when the card is short: they scroll, the buttons stay.
+            // The question text.
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 Text(prompt.question, style = MaterialTheme.typography.bodyLarge, color = c.strong)
                 Details(prompt.details)
@@ -187,7 +203,7 @@ private fun approval(p: BlockedPrompt): Boolean =
     p.complete && !p.multiSelect && p.steps.isEmpty() && !p.fullRequest && p.customIndex == null && p.options.size <= 4 &&
         p.options.none { it.description != null } && p.directApproveIndex != null
 
-/** The command or the folder it asks about, in the one mono box; three lines until it is opened. */
+/** The command or the folder it asks about, in the one mono inset box; three lines until it is opened. */
 @Composable
 private fun Details(lines: List<String>) {
     if (lines.isEmpty()) return
@@ -198,13 +214,14 @@ private fun Details(lines: List<String>) {
     if (header != null) Text(header, style = MaterialTheme.typography.labelMedium, color = c.muted)
     var all by remember(details) { mutableStateOf(false) }
     val shown = if (all) details else details.take(3)
+    val boxShape = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.s)
     SelectionContainer {
         Text(
             shown.joinToString("\n"),
             style = CodeStyle.copy(fontSize = 12.sp, lineHeight = 18.sp),
             color = c.text,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).background(c.ground)
-                .border(1.dp, c.line, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).padding(horizontal = Space.m, vertical = Space.s),
+            modifier = Modifier.fillMaxWidth().clip(boxShape).background(c.input)
+                .border(1.dp, c.line, boxShape).padding(horizontal = Space.m, vertical = Space.s),
         )
     }
     if (details.size > 3 && !all) {

@@ -170,7 +170,9 @@ fun ChatComposer(
     val hearing = voiceState.hearing || dictating
     val canSend = enabled && !sending && !holdSend && !hearing && (draft.isNotBlank() || attached)
     val showStop = stop != null && draft.isBlank() && !attached && !sending && !hearing
-    val card = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)
+    // The Decision Deck's unified pill composer: one rounded pill on the elevated surface,
+    // with the attach, input, voice and send tiles inside it.
+    val card = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.xl)
     val fade = Space.xxl
 
     fun send() {
@@ -367,30 +369,32 @@ private val ComposerTextStyle = TextStyle(fontFamily = Sans, fontSize = 16.sp, l
 private enum class ComposerActionKind { Send, Stop, Sending, Done, Writing }
 
 /**
- * The composer's one round button (`.composer-action`): a compact 32dp circle in a 48dp target, the
- * same place and size for Send, Stop and an in-flight send, so only the glyph changes.
+ * The composer's one round button (`.composer-action`): a compact circle in a 48dp target, the
+ * same place and size for Send, Stop and an in-flight send, so only the glyph changes. The Decision
+ * Deck uses circles for these tiles.
  */
 @Composable
 private fun ComposerAction(kind: ComposerActionKind, description: String, enabled: Boolean, onClick: () -> Unit) {
     val c = Herdr.colors
     val strong = kind == ComposerActionKind.Stop || kind == ComposerActionKind.Done || kind == ComposerActionKind.Writing
     val fill = if (strong) c.strong else c.primary
+    val circle = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.pill)
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        Modifier.size(48.dp).clip(circle).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(32.dp)
-                // Send with nothing to send: the amber circle, faded (the web UI's disabled opacity).
+            Modifier.size(36.dp)
+                // Send with nothing to send: the vermilion circle, faded (the web UI's disabled opacity).
                 .alpha(if (kind == ComposerActionKind.Send && !enabled) 0.4f else 1f)
-                .background(fill, RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m)),
+                .background(fill, circle),
             contentAlignment = Alignment.Center,
         ) {
             when (kind) {
-                ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(16.dp))
+                ComposerActionKind.Send -> Icon(HerdrIcons.ArrowUp, null, tint = c.onPrimary, modifier = Modifier.size(18.dp))
                 ComposerActionKind.Stop -> Box(Modifier.size(10.dp).background(c.ground, androidx.compose.ui.graphics.RectangleShape))
-                ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(16.dp))
+                ComposerActionKind.Done -> Icon(HerdrIcons.Check, null, tint = c.ground, modifier = Modifier.size(18.dp))
                 ComposerActionKind.Writing -> CircularProgressIndicator(
                     Modifier.size(14.dp), color = c.ground, strokeWidth = 2.dp, trackColor = c.ground.copy(alpha = 0.25f),
                 )
@@ -404,14 +408,15 @@ private fun ComposerAction(kind: ComposerActionKind, description: String, enable
 
 /**
  * An icon button in the composer's row of controls (`.composer-controls .icon-button`): a 20dp
- * glyph in `--text-dim` in a 48dp round target, `--bg-hover` while pressed; `off` when disabled.
- * The attach button (Lucide `Plus`, "Attach files").
+ * glyph in `--text-dim` in a 48dp round target; `off` when disabled. The Decision Deck uses a
+ * circular tile for the attach button.
  */
 @Composable
 fun ComposerIconButton(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
     val c = Herdr.colors
+    val circle = RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.pill)
     Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(com.makefunstuff.herdr.ui.theme.Radius.m))
+        Modifier.size(48.dp).clip(circle)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
