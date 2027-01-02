@@ -1295,7 +1295,7 @@ PATCH
     Scene("settings-voice", route = Routes.SETTINGS, heightDp = 1700, setup = {
         voiceSettings = com.makefunstuff.herdr.data.VoiceSettingsStore.Settings(server = "http://devbox:18101", key = "sk-demo-key", speed = 1.2f)
     }, actions = { tapText("Test") }),
-    Scene("settings-new-key", route = Routes.SETTINGS, heightDp = 1900, actions = { tapText("SSH key"); tapText("New key") }),
+    Scene("settings-new-key", route = Routes.SETTINGS, heightDp = 1900, actions = { scrollToText("SSH key"); settle(); scrollToText("New key") }),
     Scene("key-setup", key = IdentityStore.State.Missing),
     // The fingerprint before what can't be undone, and the app lock: its settings (one action turned off, the lock
     // on), the same on a phone with no screen lock, the app locked, and a merge confirmed in the app without a screen lock.
