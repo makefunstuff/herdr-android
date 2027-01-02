@@ -74,7 +74,7 @@ Then pair with `python herdr-push pair`. If your user is an administrator, run i
 
 The [user guide](docs/GUIDE.md) has the details.
 
-- [**Tasks and Needs you**](docs/GUIDE.md#tasks-and-needs-you): opens as the Decision Stack, one card at a time across every machine, answered from the card; List shows everything.
+- [**Tasks and Needs you**](docs/GUIDE.md#tasks-and-needs-you): the Decision Stack opens by default with one card at a time across machines. Answer simple requests on the card or open chat for more complex ones. Switch to List to see everything.
 - [**Agent chats**](docs/GUIDE.md#agent-chats): read an agent's transcript (Claude Code, Codex, pi, omp, Qwen Code, OpenCode) in Chat, reply or answer with buttons, and switch to Diff, Steps or Term where available.
 - [**Pictures and voice**](docs/GUIDE.md#pictures-and-voice): send photos and screenshots, dictate, or send a voice message.
 - [**The Assistant and the board**](docs/GUIDE.md#the-assistant-and-the-board): talk to a space's Assistant, accept finished tasks, read artifacts, on [Shepherdr](https://github.com/eliasstravik/shepherdr) 3 or [simple-herdr-projects](https://github.com/makefunstuff/simple-herdr-projects).
