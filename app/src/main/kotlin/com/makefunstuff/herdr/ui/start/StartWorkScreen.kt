@@ -3,6 +3,8 @@ package com.makefunstuff.herdr.ui.start
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,6 +118,22 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     var busy by remember { mutableStateOf(false) }
     var startNow by rememberSaveable { mutableStateOf(starts.startNow) }
 
+    // Track every dispatch tray key used in this visit so they can all be cleared on real dismissal.
+    val dispatchKeys = remember { mutableSetOf<String>() }
+    /** Clear every dispatch tray used in this visit. */
+    fun clearTrays() {
+        dispatchKeys.forEach { key ->
+            container.images.current(key).forEach { container.images.remove(key, it.id) }
+        }
+        dispatchKeys.clear()
+    }
+    /** Dismiss the sheet: clear all dispatch trays used in this visit, then pop. Guarded against double-pop. */
+    fun dismiss() {
+        clearTrays()
+        if (nav.currentBackStackEntry?.destination?.route == Routes.START) nav.popBackStack()
+    }
+    BackHandler { dismiss() }
+
     // Where each way can run: a board task on a machine with a board, an agent on any machine online.
     val online = hosts.filter { it.online && it.machine.enabled }
     // An agent starts in classic herdr, else in herdr-core (the desktop app's `hc run`).
@@ -159,6 +178,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
 
     // Screenshot attach: use rememberImageTray for proper upload handling, keyed by session machine id.
     val draftKey = "dispatch-${mid ?: "none"}"
+    LaunchedEffect(draftKey) { dispatchKeys.add(draftKey) }
     val attachState = if (session != null) {
         key(session.machine.id) {
             val tray = rememberImageTray(draftKey, session.machine.id, session, host?.online == true)
@@ -304,11 +324,17 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         val wordsTrimmed = words.trim()
         val body = tray?.message(wordsTrimmed) ?: wordsTrimmed
         if (body.isBlank()) return
-        if (v2) askCoordinator(s, m, wordsTrimmed, space ?: return)
+        if (v2) {
+            askCoordinator(s, m, wordsTrimmed, space ?: return)
+            clearTrays()
+        }
         else if (shpBoard) {
             context.toast("simple-herdr-projects boards can't be dispatched from here. Use the board directly.")
         }
-        else if (!board) startAgent(s, m, wordsTrimmed, body, agentKind ?: return, place ?: return)
+        else if (!board) {
+            startAgent(s, m, wordsTrimmed, body, agentKind ?: return, place ?: return)
+            clearTrays()
+        }
     }
 
     val focus = remember { FocusRequester() }
@@ -322,11 +348,25 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             .background(c.panel)
             .statusBarsPadding().imePadding().navigationBarsPadding(),
     ) {
-        // Drag handle + title.
+        // Drag handle + title. The handle dismisses on a downward drag (accumulated, once per gesture).
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
             Box(
                 Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
-                    .clip(HerdrShapes.Pill).background(c.lineStrong),
+                    .clip(HerdrShapes.Pill).background(c.lineStrong)
+                    .pointerInput(Unit) {
+                        var dragAccum = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { dragAccum = 0f },
+                            onDragEnd = {
+                                if (dragAccum > 48.dp.toPx()) dismiss()
+                                dragAccum = 0f
+                            },
+                            onDragCancel = { dragAccum = 0f },
+                            onVerticalDrag = { _, dragAmount ->
+                                dragAccum += dragAmount
+                            },
+                        )
+                    },
             )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m),
@@ -347,7 +387,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                         style = CodeStyle, color = c.muted,
                     )
                 }
-                BarIcon(HerdrIcons.X, "Close", { nav.popBackStack() })
+                BarIcon(HerdrIcons.X, "Close", { dismiss() })
             }
         }
         if (online.isEmpty()) {
