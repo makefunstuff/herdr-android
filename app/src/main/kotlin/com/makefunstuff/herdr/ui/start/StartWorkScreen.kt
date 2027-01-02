@@ -119,13 +119,13 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     var startNow by rememberSaveable { mutableStateOf(starts.startNow) }
 
     // Track every dispatch tray key used in this visit so they can all be cleared on real dismissal.
-    val dispatchKeys = remember { mutableSetOf<String>() }
+    var dispatchKeys by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     /** Clear every dispatch tray used in this visit. */
     fun clearTrays() {
         dispatchKeys.forEach { key ->
             container.images.current(key).forEach { container.images.remove(key, it.id) }
         }
-        dispatchKeys.clear()
+        dispatchKeys = emptyList()
     }
     /** Dismiss the sheet: clear all dispatch trays used in this visit, then pop. Guarded against double-pop. */
     fun dismiss() {
@@ -178,7 +178,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
 
     // Screenshot attach: use rememberImageTray for proper upload handling, keyed by session machine id.
     val draftKey = "dispatch-${mid ?: "none"}"
-    LaunchedEffect(draftKey) { dispatchKeys.add(draftKey) }
+    LaunchedEffect(draftKey) { dispatchKeys = dispatchKeys + draftKey }
     val attachState = if (session != null) {
         key(session.machine.id) {
             val tray = rememberImageTray(draftKey, session.machine.id, session, host?.online == true)
@@ -250,6 +250,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             runCatching { s.awaitWorkBoard().addTask(to.id, title, brief) }
                 .onSuccess {
                     tray?.sent(pictures)
+                    clearTrays()
                     container.starts.started(m, null, board = true, startNow = startNow)
                     context.toast(it)
                     nav.popBackStack()
@@ -307,6 +308,7 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
             }
                 .onSuccess { pane ->
                     tray?.sent(pictures)
+                    clearTrays()
                     // herdr-core's start was recorded as soon as it ran.
                     if (classic) container.starts.started(m, dir, board = false, startNow = startNow, kind = k)
                     nav.popBackStack()
@@ -326,14 +328,12 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
         if (body.isBlank()) return
         if (v2) {
             askCoordinator(s, m, wordsTrimmed, space ?: return)
-            clearTrays()
         }
         else if (shpBoard) {
             context.toast("simple-herdr-projects boards can't be dispatched from here. Use the board directly.")
         }
         else if (!board) {
             startAgent(s, m, wordsTrimmed, body, agentKind ?: return, place ?: return)
-            clearTrays()
         }
     }
 
