@@ -4,13 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -79,6 +78,7 @@ import com.makefunstuff.herdr.ui.design.HerdrChip
 import com.makefunstuff.herdr.ui.design.HerdrField
 import com.makefunstuff.herdr.ui.design.HerdrIcons
 import com.makefunstuff.herdr.ui.design.HerdrShapes
+import com.makefunstuff.herdr.ui.design.HerdrSheet
 import com.makefunstuff.herdr.ui.design.HerdrSwitch
 import com.makefunstuff.herdr.ui.design.ListRow
 import com.makefunstuff.herdr.ui.design.LoadingState
@@ -340,34 +340,10 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (text.isEmpty()) runCatching { focus.requestFocus() } }
     val c = Herdr.colors
-    // Dispatch sheet: a rounded panel with a drag handle, machine/space chips,
-    // a brief field, mode picker, and a full-width vermilion CTA.
-    Column(
-        Modifier.fillMaxSize()
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-            .background(c.panel)
-            .statusBarsPadding().imePadding().navigationBarsPadding(),
-    ) {
-        // Drag handle + title. The handle dismisses on a downward drag (accumulated, once per gesture).
+    // Dispatch as a modal bottom sheet: bottom-aligned, scrim behind, standard drag handle.
+    HerdrSheet(onDismissRequest = { dismiss() }) label@ {
+        // Title.
         Column(Modifier.fillMaxWidth().padding(top = Space.s)) {
-            Box(
-                Modifier.align(Alignment.CenterHorizontally).width(42.dp).height(4.dp)
-                    .clip(HerdrShapes.Pill).background(c.lineStrong)
-                    .pointerInput(Unit) {
-                        var dragAccum = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { dragAccum = 0f },
-                            onDragEnd = {
-                                if (dragAccum > 48.dp.toPx()) dismiss()
-                                dragAccum = 0f
-                            },
-                            onDragCancel = { dragAccum = 0f },
-                            onVerticalDrag = { _, dragAmount ->
-                                dragAccum += dragAmount
-                            },
-                        )
-                    },
-            )
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Space.screen, vertical = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
@@ -396,10 +372,10 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                 if (hosts.isEmpty()) "Add a machine that runs herdr, and work can start there from here." else "Work starts once one of your machines answers.",
                 icon = HerdrIcons.Monitor,
             )
-            return
+            return@label
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Space.screen),
+            Modifier.fillMaxWidth().padding(horizontal = Space.screen),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             // Machine picker chips. Locked while busy/uploading/dictating.
@@ -428,39 +404,57 @@ fun StartWorkScreen(nav: NavController, machineId: String? = null, text: String 
                     enabled = !fullyLocked,
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    // Screenshot attach button.
-                    BarIcon(
-                        HerdrIcons.Camera, "Attach screenshot",
-                        enabled = attach != null && !uploading && !fullyLocked,
-                        onClick = { attach?.screenshot() },
-                    )
-                    // Dictate button. State from Dictation.state. Stays enabled while Listening so Stop works.
-                    BarIcon(
-                        when (dictState) {
-                            is Dictation.State.Listening, is Dictation.State.Writing -> HerdrIcons.Square
-                            else -> HerdrIcons.Mic
-                        },
-                        when (dictState) {
-                            is Dictation.State.Listening -> "Stop dictating"
-                            is Dictation.State.Writing -> "Writing…"
-                            else -> "Dictate"
-                        },
-                        enabled = !locked && dictState !is Dictation.State.Writing,
-                        onClick = {
-                            when (dictState) {
-                                is Dictation.State.Listening -> dictation.done()
-                                is Dictation.State.Writing -> { /* already done */ }
-                                else -> {
-                                    askMic { allowed ->
-                                        if (allowed) dictation.start { said ->
-                                            words = if (words.isBlank()) said else "$words $said"
+                    // Screenshot attach button with visible label.
+                    Row(
+                        Modifier.clickable(
+                            enabled = attach != null && !uploading && !fullyLocked,
+                            onClick = { attach?.screenshot() },
+                        ).padding(horizontal = Space.xs, vertical = Space.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(HerdrIcons.Camera, null, tint = if (attach != null && !uploading && !fullyLocked) c.text else c.faint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(Space.xxs))
+                        Text("Screenshot", style = MaterialTheme.typography.labelSmall, color = if (attach != null && !uploading && !fullyLocked) c.text else c.faint)
+                    }
+                    // Dictate button with visible label. State from Dictation.state.
+                    Row(
+                        Modifier.clickable(
+                            enabled = !locked && dictState !is Dictation.State.Writing,
+                            onClick = {
+                                when (dictState) {
+                                    is Dictation.State.Listening -> dictation.done()
+                                    is Dictation.State.Writing -> { /* already done */ }
+                                    else -> {
+                                        askMic { allowed ->
+                                            if (allowed) dictation.start { said ->
+                                                words = if (words.isBlank()) said else "$words $said"
+                                            }
+                                            else context.toast("Microphone permission is needed to dictate.")
                                         }
-                                        else context.toast("Microphone permission is needed to dictate.")
                                     }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        ).padding(horizontal = Space.xs, vertical = Space.xxs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            when (dictState) {
+                                is Dictation.State.Listening, is Dictation.State.Writing -> HerdrIcons.Square
+                                else -> HerdrIcons.Mic
+                            },
+                            null, tint = if (!locked && dictState !is Dictation.State.Writing) c.text else c.faint, modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(Space.xxs))
+                        Text(
+                            when (dictState) {
+                                is Dictation.State.Listening -> "Stop"
+                                is Dictation.State.Writing -> "Writing…"
+                                else -> "Dictate"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (!locked && dictState !is Dictation.State.Writing) c.text else c.faint,
+                        )
+                    }
                 }
             }
             // Attached screenshot thumbnails with remove controls.
