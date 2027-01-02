@@ -56,11 +56,10 @@ import com.makefunstuff.herdr.ui.common.toast
 import com.makefunstuff.herdr.ui.coordinator.ChatEmpty
 import com.makefunstuff.herdr.ui.coordinator.Working
 import com.makefunstuff.herdr.ui.design.ViewTabs
-import com.makefunstuff.herdr.ui.design.BarIcon
 import com.makefunstuff.herdr.ui.design.ChatComposer
 import com.makefunstuff.herdr.ui.design.ChatSurface
 import com.makefunstuff.herdr.ui.design.HerdrIcons
-import com.makefunstuff.herdr.ui.design.HerdrTopBar
+import com.makefunstuff.herdr.ui.design.SessionHeader
 import com.makefunstuff.herdr.ui.design.InfoLine
 import com.makefunstuff.herdr.ui.design.LoadingState
 import com.makefunstuff.herdr.ui.design.MenuRow
@@ -177,13 +176,14 @@ internal fun ShpTaskScreen(
         Scaffold(
             containerColor = c.ground,
             topBar = {
-                HerdrTopBar(
-                    t.title,
+                SessionHeader(
+                    title = t.title,
                     subtitle = listOfNotNull(t.name, space.ifEmpty { null }, state.machine.label).joinToString(" · "),
-                    onBack = onBack, backLabel = "Back to the board",
-                ) {
-                    BarIcon(HerdrIcons.Ellipsis, "Details and more", { sheet = ShpSheet.Menu })
-                }
+                    statusColor = t.status.color(),
+                    onBack = onBack,
+                    backLabel = "Back to the board",
+                    onMore = { sheet = ShpSheet.Menu },
+                )
             },
         ) { padding ->
             Column(Modifier.padding(padding).fillMaxSize().imePadding().navigationBarsPadding()) {
