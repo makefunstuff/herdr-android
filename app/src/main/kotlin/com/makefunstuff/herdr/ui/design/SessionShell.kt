@@ -107,6 +107,7 @@ fun SessionHeader(
     statusColor: Color,
     statusWord: String? = null,
     onBack: (() -> Unit)?,
+    backLabel: String = "Back",
     onFleet: (() -> Unit)? = null,
     fleetLabel: String = "Fleet",
     onTitle: (() -> Unit)? = null,
@@ -139,7 +140,7 @@ fun SessionHeader(
                     .background(c.card)
                     .hairline(RoundedCornerShape(Radius.m), c.line)
                     .clickable(role = Role.Button, onClick = onBack)
-                    .semantics { contentDescription = "Back" },
+                    .semantics { contentDescription = backLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(HerdrIcons.ArrowLeft, contentDescription = null, tint = c.text, modifier = Modifier.size(18.dp))
